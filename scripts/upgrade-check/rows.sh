@@ -49,9 +49,10 @@ for profile in "${profiles[@]}"; do
     fail "$profile: --dump-config exited non-zero"
     continue
   fi
-  enabled_rows "$root/dump.$profile.yml" | sort >"$actual"
   # An empty dump means the parser or the dump format broke, never that no row runs.
-  if [[ ! -s "$actual" ]]; then
+  if ! enabled_rows "$root/dump.$profile.yml" | sort >"$actual"; then
+    fail "$profile: could not read rows from --dump-config"
+  elif [[ ! -s "$actual" ]]; then
     fail "$profile: --dump-config listed no rows"
   elif diff -u <(grep -v '^#' "$expected" | sort) "$actual"; then
     echo "matches enabled-rows/$profile.txt ($(grep -c . "$actual") rows)"

@@ -279,6 +279,10 @@ expect_rows_fail "a row disabled by expression" "printf -- '- id: z\n  name: z\n
 expect_rows_fail "a listed row gone from the dump" "printf -- '- id: a\n  name: x\n' >fixtures/lab.yml" "$lab"
 expect_rows_fail "the dump fails" : "lab: --dump-config exited non-zero" STUB_DUMP=fail
 expect_rows_fail "an empty dump" : "lab: --dump-config listed no rows" STUB_DUMP=empty
+# A parser that fails fails that profile and moves on, instead of ending rows.sh under set -e.
+expect_rows_fail "the parser fails" "echo 'BEGIN { exit 2 }' >scripts/upgrade-check/enabled-rows.awk && cp bin/dsh-lab bin/dsh-new" \
+  "lab: could not read rows from --dump-config
+new: no enabled-rows/new.txt; write one by hand from its --dump-config"
 expect_rows_fail "a launcher with no list" "cp bin/dsh-lab bin/dsh-new" \
   "new: no enabled-rows/new.txt; write one by hand from its --dump-config"
 

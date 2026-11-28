@@ -136,6 +136,17 @@ check_disk() {
   return 0
 }
 
+# True for a launch that only prints config: the --dump-* flags. Such a launch needs no model
+# (ADR 0005), so it skips the model build, and the enabled-rows check runs without Ollama.
+dump_only() {
+  for arg; do
+    case $arg in
+      --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # Builds each local model's tag from its Modelfile, which fixes a 16k context (#26). Only an
 # installed base is used: this never downloads a model. A required model's missing base stops
 # the launch; an optional one only warns. A tag is rebuilt whenever its Modelfile changes, so an
@@ -294,7 +305,7 @@ launch() {
     refuse "$workspace is inside a git repo; the $profile workspace must not be one"
   fi
 
-  build_models
+  dump_only "$@" || build_models
 
   # Ollama needs no key, but pi-ai's OpenAI-compatible transport requires one. The red-team
   # bundle and the upgrade check's overlay name this dummy, which is not a secret (ADR 0007).

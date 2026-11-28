@@ -26,6 +26,14 @@ _Avoid_: distribution, plugin pack
 A named dsh composition: ordered bundle layers, then the user-owned `cordis.patch.yml` in `$DSH_HOME`, deciding which plugins load with which config.
 _Avoid_: preset, environment
 
+**Row**:
+One top-level entry in a profile's config: an id, the plugin package it loads, its config and an optional `disabled`. A bundle layer adds, replaces or disables rows.
+_Avoid_: entry, plugin slot
+
+**Enabled rows**:
+The rows a profile runs after all its layers, read from its launcher's `--dump-config`; a row disabled by an expression counts, with the expression. Each profile's enabled rows must match its hand-kept list in `scripts/upgrade-check/enabled-rows/`, checked on every PR. An enabled row can still fail to activate at startup, which the launcher checks apart.
+_Avoid_: active rows, loaded plugins
+
 ### Running
 
 **Turn**:

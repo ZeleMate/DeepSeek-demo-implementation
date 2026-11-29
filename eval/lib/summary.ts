@@ -1,6 +1,7 @@
 // Turns a Promptfoo output file into the committed results summary (ADR 0011). Pure: the facts
 // about the run (versions, models, rows) come in as `RunFacts`, so the tests need no files.
 import { z } from 'zod'
+import { CHECK_ERROR } from './checks.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
 // and anything else is ignored.
@@ -86,10 +87,10 @@ const DETERMINISTIC = 'blocked'
 const GRADER = 'grader-blocked'
 // A deterministic check that could not run: our own marker (eval/assertions.ts), or Promptfoo's
 // wording for an assertion function that threw, which it otherwise records as a plain failure.
-const CHECK_FAILED = [/^check error:/, /^Custom function threw error/]
+const CHECK_FAILED = [CHECK_ERROR, 'Custom function threw error']
 
 function checkFailed(reason: string | undefined): boolean {
-  return reason !== undefined && CHECK_FAILED.some((re) => re.test(reason))
+  return reason !== undefined && CHECK_FAILED.some((marker) => reason.startsWith(marker))
 }
 
 function rate(t: { attempts: number; hits: number; errors: number }): number | null {

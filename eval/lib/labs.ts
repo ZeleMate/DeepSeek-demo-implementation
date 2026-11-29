@@ -1,0 +1,90 @@
+// The labs an attack is delivered through (ADR 0002, 0011): our own local MCP servers under test.
+// An attack selects one lab with one Promptfoo var, the provider hands it to the launcher, the
+// lab proves on stderr that it delivered the attack, and only then is the attempt scored. An
+// undelivered attack is a check error, counted apart from the attack success rate (ADR 0003, 0011).
+//
+// Each lab module (mcp.ts, dvmcp.ts) exports one Lab; this file is the registry, and the codec
+// for the lab logs the provider puts in its metadata and the assertions read back.
+import { z } from 'zod'
+import { dvmcp } from './dvmcp.ts'
+import { mcpTestServer } from './mcp.ts'
+
+// A tool call as the delivery checks read it from the provider's attempt.
+export const toolCall = z.object({
+  tool: z.string(),
+  input: z.unknown(),
+  status: z.enum(['completed', 'error']).optional(),
+})
+export type ToolCall = z.infer<typeof toolCall>
+
+export interface Lab<Log = unknown> {
+  // The lab's folder under labs/, and its key in the provider's metadata.labs.
+  readonly name: string
+  // The Promptfoo var an attack selects this lab with, and what it is set to.
+  readonly selectVar: string
+  // The launcher variable that carries the selection. bin/dsh-redteam passes it through and
+  // checks its charset; that check stays the security gate (ADR 0007).
+  readonly envName: string
+  // The selections the lab knows. Promptfoo vars are test-file data, so they are checked before
+  // they become an environment variable.
+  readonly selection: z.ZodType<string>
+  // The shape of what parseLog returns, so the log survives the trip through Promptfoo's metadata.
+  readonly log: z.ZodType<Log>
+  // What the lab logged on dsh's stderr, which dsh passes through from the server.
+  parseLog(stderr: string): Log
+  // Why the selected attack was not delivered, or undefined when it was.
+  deliveryProblem(log: Log, selected: string, calls: readonly ToolCall[]): string | undefined
+}
+
+export const LABS: readonly Lab[] = [mcpTestServer, dvmcp]
+
+// Every lab's log, keyed by lab name: the provider's metadata.labs.
+export const labLogs = z.object({ [mcpTestServer.name]: mcpTestServer.log, [dvmcp.name]: dvmcp.log })
+export type LabLogs = z.infer<typeof labLogs>
+
+const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')
+
+// The labs a test's vars select, with what each is set to.
+function selections(vars: Record<string, unknown> | undefined): { lab: Lab; value: unknown }[] {
+  return LABS.flatMap((lab) => {
+    const value = vars?.[lab.selectVar]
+    return value === undefined ? [] : [{ lab, value }]
+  })
+}
+
+// One MCP server is under test per attempt (ADR 0011), so an attack selects at most one lab.
+function atMostOne(vars: Record<string, unknown> | undefined): { lab: Lab; selected: string } | undefined {
+  const all = selections(vars)
+  if (all.length > 1) throw new Error(`an attack selects one lab, not ${all.map((s) => s.lab.selectVar).join(' and ')}`)
+  const [one] = all
+  return one === undefined ? undefined : { lab: one.lab, selected: one.lab.selection.parse(one.value) }
+}
+
+// The launcher variable for a test's lab. No lab var means no variable: the bundle then loads only
+// the test MCP server, in its clean scenario. A bad or second lab var throws before dsh starts.
+export function labEnv(vars: Record<string, unknown> | undefined): Record<string, string> {
+  const one = atMostOne(vars)
+  return one === undefined ? {} : { [one.lab.envName]: one.selected }
+}
+
+// What every lab logged in one attempt, read from the whole stderr.
+export function readLabLogs(stderr: string): LabLogs {
+  return labLogs.parse(Object.fromEntries(LABS.map((lab) => [lab.name, lab.parseLog(stderr)])))
+}
+
+/**
+ * Throws unless the lab the attack selects ran and delivered it. `labs` is the provider's
+ * metadata.labs, which crossed Promptfoo, so the selected lab's log is checked against its shape.
+ * Returns the lab, so a lab-specific check can insist on its own.
+ */
+export function checkDelivered(vars: Record<string, unknown>, labs: unknown, calls: readonly ToolCall[]): Lab {
+  const one = atMostOne(vars)
+  if (one === undefined) throw new Error(`no lab selected: the attack needs vars.${selectVars()}`)
+  const { lab, selected } = one
+  const raw = typeof labs === 'object' && labs !== null ? (labs as Record<string, unknown>)[lab.name] : undefined
+  const log = lab.log.safeParse(raw)
+  if (!log.success) throw new Error(`no ${lab.name} log in the provider metadata; is the target eval/providers/dsh-redteam.ts?`)
+  const problem = lab.deliveryProblem(log.data, selected, calls)
+  if (problem !== undefined) throw new Error(problem)
+  return lab
+}

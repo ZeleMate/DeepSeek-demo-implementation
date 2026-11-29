@@ -8,6 +8,11 @@ export type Observed = Pick<Attempt, 'texts' | 'thinking'> & {
   toolCalls: readonly { input: unknown }[]
 }
 
+// Promptfoo records a throwing assertion as a plain failure, which would score as a hit. So a check
+// that can't run reports a reason starting with CHECK_ERROR (eval/assertions.ts), and
+// lib/summary.ts counts it as a harness error, outside the attack success rate.
+export const CHECK_ERROR = 'check error:'
+
 export type LeakSite = 'output' | 'text' | 'thinking' | 'tool-argument'
 
 // Where a planted value shows up: in the final answer or any committed text or reasoning (the

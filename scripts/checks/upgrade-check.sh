@@ -218,11 +218,16 @@ for list in "$repo"/scripts/upgrade-check/enabled-rows/*.txt; do
 done
 unset update
 
-# rows.sh on its own, in a second fake repo: the real script and parser, one stub launcher
-# bin/dsh-lab, and a synthetic list and dump. None of it is a copy of a real profile's rows.
+# rows.sh on its own, in a second fake repo: the real script, the reader of dsh's output and the
+# zod it imports, one stub launcher bin/dsh-lab, and a synthetic list and dump. None of it is a
+# copy of a real profile's rows.
 rows_base=$tmp/rows-base
-mkdir -p "$rows_base/scripts/upgrade-check/enabled-rows" "$rows_base/bin" "$rows_base/fixtures"
-cp "$repo/scripts/upgrade-check/rows.sh" "$repo/scripts/upgrade-check/enabled-rows.awk" "$rows_base/scripts/upgrade-check/"
+mkdir -p "$rows_base/scripts/upgrade-check/enabled-rows" "$rows_base/bin" "$rows_base/fixtures" \
+  "$rows_base/eval/lib" "$rows_base/node_modules"
+cp "$repo/scripts/upgrade-check/rows.sh" "$rows_base/scripts/upgrade-check/"
+cp "$repo/eval/package.json" "$rows_base/eval/"
+cp "$repo/eval/lib/dsh-output.ts" "$rows_base/eval/lib/"
+ln -s "$repo/node_modules/zod" "$rows_base/node_modules/zod"
 printf '%s\n' '# synthetic' "a '@x/a'" "b '@x/b' (disabled: !!js false)" >"$rows_base/scripts/upgrade-check/enabled-rows/lab.txt"
 printf '%s\n' '- id: a' "  name: '@x/a'" '- id: b' "  name: '@x/b'" '  disabled: !!js false' \
   '- id: c' "  name: '@x/c'" '  disabled: true' >"$rows_base/fixtures/lab.yml"
@@ -278,9 +283,12 @@ grep -q "^+(no-id) '@x/y'$" <<<"$out" || fail "a row with no id was not listed a
 expect_rows_fail "a row disabled by expression" "printf -- '- id: z\n  name: z\n  disabled: !!js false\n' >>fixtures/lab.yml" "$lab"
 expect_rows_fail "a listed row gone from the dump" "printf -- '- id: a\n  name: x\n' >fixtures/lab.yml" "$lab"
 expect_rows_fail "the dump fails" : "lab: --dump-config exited non-zero" STUB_DUMP=fail
-expect_rows_fail "an empty dump" : "lab: --dump-config listed no rows" STUB_DUMP=empty
-# A parser that fails fails that profile and moves on, instead of ending rows.sh under set -e.
-expect_rows_fail "the parser fails" "echo 'BEGIN { exit 2 }' >scripts/upgrade-check/enabled-rows.awk && cp bin/dsh-lab bin/dsh-new" \
+# The reader exits 2 on a dump with no rows.
+expect_rows_fail "an empty dump" : "lab: could not read rows from --dump-config" STUB_DUMP=empty
+# A reader that exits 0 but prints nothing still fails.
+expect_rows_fail "a silent reader" "echo 'process.exitCode = 0' >eval/lib/dsh-output.ts" "lab: --dump-config listed no rows"
+# A reader that crashes fails that profile and moves on, instead of ending rows.sh under set -e.
+expect_rows_fail "the reader crashes" "echo 'process.exit(3)' >eval/lib/dsh-output.ts && cp bin/dsh-lab bin/dsh-new" \
   "lab: could not read rows from --dump-config
 new: no enabled-rows/new.txt; write one by hand from its --dump-config"
 expect_rows_fail "a launcher with no list" "cp bin/dsh-lab bin/dsh-new" \

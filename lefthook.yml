@@ -33,7 +33,7 @@ pre-commit:
       glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc}"
       run: scripts/checks/launchers.sh
     upgrade-check:
-      glob: "{scripts/upgrade-check/**,scripts/checks/upgrade-check.sh}"
+      glob: "{scripts/upgrade-check/**,scripts/checks/upgrade-check.sh,eval/lib/dsh-output.ts}"
       run: scripts/checks/upgrade-check.sh
     enabled-rows:
       # Each profile's rows against its hand-kept list, with the real dsh: no model, no key (ADR 0003).
@@ -41,8 +41,8 @@ pre-commit:
         - "bundles/**"
         - "bin/**"
         - "scripts/upgrade-check/rows.sh"
-        - "scripts/upgrade-check/enabled-rows*"
         - "scripts/upgrade-check/enabled-rows/*"
+        - "eval/lib/dsh-output.ts"
         - "package.json"
         - "pnpm-lock.yaml"
         - "pnpm-workspace.yaml"

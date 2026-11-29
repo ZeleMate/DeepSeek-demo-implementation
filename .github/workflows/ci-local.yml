@@ -27,8 +27,6 @@ jobs:
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-paths.sh
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-patterns.sh
       - run: git ls-files -z | xargs -0 scripts/checks/file-hygiene.sh
-      - run: scripts/checks/launchers.sh
-      - run: scripts/checks/upgrade-check.sh
       - name: shellcheck
         run: git ls-files -z 'bin/*' 'scripts/**.sh' 'eval/*.sh' | xargs -0 --no-run-if-empty shellcheck
 
@@ -51,6 +49,10 @@ jobs:
       # Model-free: no Ollama and no network beyond the install. The harness itself (eval/run.sh)
       # never runs in CI: it needs local models and macOS sandbox-exec.
       - run: pnpm run check:eval
+      # The launchers' startup check and the upgrade check read dsh's output through
+      # eval/lib/dsh-output.ts, which needs Node 24 and the install's zod, so they run here.
+      - run: scripts/checks/launchers.sh
+      - run: scripts/checks/upgrade-check.sh
 
   node-tests:
     name: plugin and lab tests

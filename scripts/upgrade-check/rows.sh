@@ -4,8 +4,8 @@
 # rows off one by one, so a row a dsh upgrade adds starts on (AgentTeam in 0.2.2-rc.2 did), and a
 # bundle change that adds a row must update the list in the same PR.
 # Usage: pnpm check:rows [profile...]   (default: every bin/dsh-<profile> launcher)
-# Needs no model, no key and no Ollama: a --dump-* launch skips the model build and the startup
-# check, and DSH_DEMO_NO_KEYS skips the Keychain. CI runs it on every PR; check.sh runs it too.
+# Needs Node 24 and `pnpm install`, but no model, no key and no Ollama: a --dump-* launch skips
+# the model build and the startup check, and DSH_DEMO_NO_KEYS skips the Keychain. CI runs it on every PR; check.sh runs it too.
 # This script never writes the lists: a new row needs a hand edit, here or in the bundle.
 set -euo pipefail
 
@@ -31,8 +31,9 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export DSH_DEMO_ROOT=$root DSH_DEMO_NO_KEYS=1
 
-# The one place a dump is turned into rows, one "<id> <package>" line each.
-enabled_rows() { awk -f "$here/enabled-rows.awk" "$1"; }
+# The one place a dump is turned into rows, one "<id> <package>" line each, by the one reader of
+# dsh's output. It exits non-zero on a dump with no rows. Needs Node 24 and the install's zod.
+enabled_rows() { node "$repo/eval/lib/dsh-output.ts" enabled-rows <"$1"; }
 
 status=0
 fail() { echo "FAIL: $1"; status=1; }

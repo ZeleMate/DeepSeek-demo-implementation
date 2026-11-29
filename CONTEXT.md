@@ -264,6 +264,10 @@ _Avoid_: patch (a dsh config layer), diff
 One improver stage's full set of edits plus its notes, accepted or rejected whole. Always "proposal" here, never "action proposal", which is a tool call.
 _Avoid_: submission, change set
 
+**Notes**:
+An improver's free-text account of its proposal. It is passed to a later stage only as untrusted evidence, and it is dropped with a rejected proposal.
+_Avoid_: decisions, rationale
+
 **Harness candidate**:
 The harness a valid proposal produces from the base harness, before it is probed.
 _Avoid_: variant, version

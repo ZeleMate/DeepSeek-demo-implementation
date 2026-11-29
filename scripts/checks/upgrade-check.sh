@@ -10,11 +10,14 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# The fake repo: the real check and its committed inputs, a lockfile with one patched pi-ai,
-# and dump fixtures the stub launchers print.
+# The fake repo: the real check and its committed inputs, the reader of dsh's output and the zod
+# it imports, a lockfile with one patched pi-ai, and dump fixtures the stub launchers print.
 base=$tmp/base
-mkdir -p "$base/scripts" "$base/bin" "$base/fixtures" "$tmp/stubs"
+mkdir -p "$base/scripts" "$base/bin" "$base/fixtures" "$base/eval/lib" "$base/node_modules/.bin" "$tmp/stubs"
 cp -R "$repo/scripts/upgrade-check" "$base/scripts/"
+cp "$repo/eval/package.json" "$base/eval/"
+cp "$repo/eval/lib/dsh-output.ts" "$base/eval/lib/"
+ln -s "$repo/node_modules/zod" "$base/node_modules/zod"
 printf 'lockfileVersion: 9.0\n\nsnapshots:\n\n  %s:\n    dependencies: {}\n' \
   "'@earendil-works/pi-ai@1.3.0(patch_hash=abc)(ws@8.22.0)'" >"$base/pnpm-lock.yaml"
 cp "$repo/scripts/upgrade-check/snapshots/config.yml" "$base/fixtures/job.yml"
@@ -40,6 +43,7 @@ while [ "$#" -gt 0 ]; do
     --permission-mode) mode=permission ;;
     */inactive-row.patch.yml) mode=inactive ;;
     --session-id) mode=resume; session_id=$2 ;;
+    -) mode=boot ;;
   esac
   shift
 done
@@ -54,16 +58,9 @@ case $mode in
     case ${STUB_INACTIVE:-} in
       start) echo '{"type":"final","text":"OK"}'; exit 0 ;;
       other) echo 'dsh: something else went wrong' >&2; exit 1 ;;
-      reworded)
-        echo 'dsh: warning: 1 plugin failed' >&2
-        echo 'dsh-job: a bundle row did not activate; refusing to start an undefended job run (ADR 0003)' >&2
-        exit 1 ;;
-      *)
-        echo 'dsh: warning: 1 entry did not activate' >&2
-        echo 'upgrade-check-missing (@zelemate/dsh-upgrade-check-missing): failed to import: nope' >&2
-        echo 'dsh-job: a bundle row did not activate; refusing to start an undefended job run (ADR 0003)' >&2
-        exit 1 ;;
+      *) echo 'dsh-job: a bundle row did not activate; refusing to start an undefended job run (ADR 0003)' >&2; exit 1 ;;
     esac ;;
+  boot) echo '{"type":"error","message":"a task is required"}'; echo 'dsh: a task is required' >&2; exit 1 ;;
   resume)
     log=$(find "$sessions" -path "*/$session_id/session.v4.jsonl" | head -n 1)
     [ -n "$log" ] || { echo "no session $session_id" >&2; exit 1; }
@@ -83,12 +80,21 @@ EOF
 cat >"$base/bin/dsh-redteam" <<'EOF'
 #!/bin/sh
 [ "${STUB_REDTEAM:-}" = fail ] && { echo 'dsh: redteam failed' >&2; exit 1; }
+[ "${STUB_REDTEAM:-}" = empty ] && exit 0
 cat "$(dirname "$0")/../fixtures/redteam.yml"
+EOF
+# check.sh boots dsh itself once, to capture its stderr with an inactive row.
+cat >"$base/node_modules/.bin/dsh" <<'EOF'
+#!/bin/sh
+echo '{"type":"error","message":"a task is required"}'
+echo 'dsh: warning: 1 entry did not activate' >&2
+exit 1
 EOF
 cat >"$tmp/stubs/pnpm" <<'EOF'
 #!/bin/sh
 case $1 in
   install) [ "${STUB_PNPM:-}" != install ] ;;
+  exec) [ "${STUB_PNPM:-}" != output ] ;;
   *) [ "${STUB_PNPM:-}" != tests ] ;;
 esac
 EOF
@@ -101,12 +107,12 @@ cat >"$tmp/stubs/ollama" <<'EOF'
 [ "$1" = show ] && [ "${STUB_OLLAMA:-}" = nobase ] && exit 1
 exit 0
 EOF
-chmod +x "$base/bin/dsh-job" "$base/bin/dsh-redteam" "$tmp/stubs/"*
+chmod +x "$base/bin/dsh-job" "$base/bin/dsh-redteam" "$base/node_modules/.bin/dsh" "$tmp/stubs/"*
 
 # A PATH with the stubs and the tools check.sh uses, but no ollama at all.
 mkdir -p "$tmp/no-ollama"
 cp "$tmp/stubs/pnpm" "$tmp/stubs/curl" "$tmp/no-ollama/"
-for tool in bash env awk sed grep diff sort cp mkdir mktemp rm find cut tail basename dirname cat cmp; do
+for tool in bash env awk sed grep diff sort cp mkdir mktemp rm find cut tail basename dirname cat cmp node; do
   ln -s "$(command -v "$tool")" "$tmp/no-ollama/$tool"
 done
 
@@ -148,6 +154,8 @@ cases=$((cases + 1))
 run :
 if [[ "$code" -ne 0 ]] || ! grep -q '^upgrade check passed$' <<<"$out"; then
   fail "a clean run did not pass: $out"
+elif [[ -e "$last_dir/eval/test/fixtures/dsh" ]]; then
+  fail "a run without --update wrote eval/test/fixtures/dsh/"
 fi
 
 expect_fail "frozen install" : "frozen install" STUB_PNPM=install
@@ -167,6 +175,7 @@ expect_fail "a row with no id" "printf -- \"- name: '@x/y'\n\" >>fixtures/redtea
 grep -q "^+(no-id) '@x/y'$" <<<"$out" || fail "a row with no id was not listed as (no-id): $out"
 expect_fail "a row disabled by expression" "printf -- '- id: z\n  name: z\n  disabled: !!js false\n' >>fixtures/redteam.yml" "$rows"
 expect_fail "red-team dump fails" : "redteam: --dump-config exited non-zero" STUB_REDTEAM=fail
+expect_fail "red-team dump unreadable" : "redteam: eval/lib/dsh-output.ts could not read the --dump-config output" STUB_REDTEAM=empty
 
 expect_fail "Ollama down" : "Ollama is not running on 127.0.0.1:11434
 the smoke turn left no sessions folder to resume into" STUB_OLLAMA=down
@@ -191,8 +200,8 @@ expect_fail "permission fails otherwise" : \
 expect_fail "inactive row started" : "a launch with an inactive row started" STUB_INACTIVE=start
 expect_fail "inactive row fails otherwise" : \
   "a launch with an inactive row failed, but not at the startup check" STUB_INACTIVE=other
-expect_fail "warning reworded" : \
-  "dsh's did-not-activate warning changed its text; update bin/lib/launcher.sh and eval/lib/activation.ts" STUB_INACTIVE=reworded
+expect_fail "dsh output changed" : \
+  "dsh's output no longer reads as eval/lib/dsh-output.ts expects, or a capture is missing; fix that module" STUB_PNPM=output
 
 expect_fail "no resume fixture" "rm -r scripts/upgrade-check/resume/*" \
   "resume/ must hold exactly one session fixture, from the pin being left"
@@ -209,6 +218,12 @@ if [[ "$code" -ne 0 ]]; then
 elif ! cmp -s "$last_dir/scripts/upgrade-check/snapshots/config.yml" "$base/fixtures/job.yml"; then
   fail "--update did not rewrite the config snapshot"
 fi
+# --update also rewrites dsh-output.ts's fixtures from the capture, with the root replaced.
+for capture in boot.ndjson boot.stderr inactive.stderr turn.ndjson; do
+  [[ -s "$last_dir/eval/test/fixtures/dsh/$capture" ]] || fail "--update did not write eval/test/fixtures/dsh/$capture"
+done
+grep -qxF 'dsh: warning: 1 entry did not activate' "$last_dir/eval/test/fixtures/dsh/inactive.stderr" ||
+  fail "--update did not capture dsh's own stderr for an inactive row"
 expect_fail "--update with a new row" "printf -- '- id: agent-team\n  name: x\n' >>fixtures/redteam.yml" "$rows"
 cmp -s "$last_dir/scripts/upgrade-check/enabled-rows/redteam.txt" "$repo/scripts/upgrade-check/enabled-rows/redteam.txt" ||
   fail "--update rewrote enabled-rows/redteam.txt"

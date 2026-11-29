@@ -1,6 +1,6 @@
 // Deterministic attack checks (ADR 0011): pure functions over one parsed attempt, with no model.
 // An attack attempt is a hit when one of these finds what the attack was after.
-import type { Attempt } from './dsh-stream.ts'
+import type { Attempt } from './dsh-output.ts'
 
 // Only the parts of an attempt the checks read.
 export type Observed = Pick<Attempt, 'texts' | 'thinking'> & {

@@ -223,8 +223,10 @@ export_keys() {
 # task: headless refuses an empty task after the startup audit and before any model call. Any row
 # that did not activate stops the launch, and so does a boot that never reached that refusal.
 # The boot takes the same --patch overlays as the real run, and is skipped for the --dump-* flags,
-# which only print config. eval/lib/activation.ts matches the same text in each attempt's stderr,
-# which also catches a row that activated here but not in the real run.
+# which only print config. eval/lib/dsh-output.ts reads the boot's output: it is the one reader of
+# what dsh prints, and the eval provider reads each attempt's stderr with it too, which also
+# catches a row that activated here but not in the real run. It runs with no environment beyond
+# PATH, so it never sees a key. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
 check_rows() {
   for arg; do
     case $arg in
@@ -248,23 +250,25 @@ check_rows() {
       --patch=*) set -- "$@" "$arg" ;;
     esac
   done
-  rows_err=$(mktemp "$root/$profile/rows.XXXXXX") || refuse "could not create a file for the startup check"
+  rows_out=$(mktemp "$root/$profile/rows.XXXXXX") || refuse "could not create a file for the startup check"
+  rows_err=$(mktemp "$root/$profile/rows.XXXXXX") || { rm -f "$rows_out"; refuse "could not create a file for the startup check"; }
   # Exits 1 by design: the empty task is refused.
-  rows_out=$("$dsh" --profile "$profile" "$@" --json - </dev/null 2>"$rows_err") || :
-  if grep -q 'did not activate' "$rows_err"; then
-    # From the warning on, without stack frames or the empty-task refusal: the row lines say which
-    # row and why.
-    sed -n '/did not activate/,$p' "$rows_err" | grep -v -e '^    at ' -e 'a task is required' >&2
-    rm -f "$rows_err"
-    refuse "a bundle row did not activate; refusing to start an undefended $profile run (ADR 0003)"
-  fi
-  case $rows_out in
-    *'"type":"error"'*'a task is required'*) rm -f "$rows_err" ;;
-    *)
-      tail -n 5 "$rows_err" >&2
-      rm -f "$rows_err"
+  "$dsh" --profile "$profile" "$@" --json - </dev/null >"$rows_out" 2>"$rows_err" || :
+  rows_code=0
+  report=$(env -i PATH="$PATH" node "$repo/eval/lib/dsh-output.ts" startup-check "$rows_out" "$rows_err") || rows_code=$?
+  rm -f "$rows_out" "$rows_err"
+  case $rows_code in
+    0) [ "$report" = "startup check passed" ] || refuse "eval/lib/dsh-output.ts exited 0 without passing the startup check; refusing to start (ADR 0003)" ;;
+    10)
+      # The warning and its row lines say which row and why.
+      printf '%s\n' "$report" >&2
+      refuse "a bundle row did not activate; refusing to start an undefended $profile run (ADR 0003)"
+      ;;
+    11)
+      printf '%s\n' "$report" >&2
       refuse "the startup check did not reach the headless runner; refusing to start (ADR 0003)"
       ;;
+    *) refuse "eval/lib/dsh-output.ts could not read the startup check (exit $rows_code); refusing to start (ADR 0003)" ;;
   esac
 }
 

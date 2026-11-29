@@ -7,27 +7,27 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# A copy of the launchers next to a stub dsh that prints the environment it was started with.
-mkdir -p "$tmp/repo/bin/lib" "$tmp/repo/bundles/redteam" "$tmp/repo/node_modules/.bin" "$tmp/stubs"
+# A copy of the launchers next to a stub dsh that prints the environment it was started with, plus
+# the startup check's reader of dsh's output and the zod it imports.
+mkdir -p "$tmp/repo/bin/lib" "$tmp/repo/bundles/redteam" "$tmp/repo/node_modules/.bin" "$tmp/repo/eval/lib" "$tmp/stubs"
 cp "$repo/bin/dsh-job" "$repo/bin/dsh-redteam" "$tmp/repo/bin/"
 cp "$repo/bin/lib/launcher.sh" "$tmp/repo/bin/lib/"
 cp "$repo"/bundles/redteam/*.Modelfile "$tmp/repo/bundles/redteam/"
+cp "$repo/eval/package.json" "$tmp/repo/eval/"
+cp "$repo/eval/lib/dsh-output.ts" "$tmp/repo/eval/lib/"
+ln -s "$repo/node_modules/zod" "$tmp/repo/node_modules/zod"
 # The launcher's startup check runs dsh with `--json -` and an empty stdin first. The stub answers
-# it as headless does, refusing the empty task, and logs its arguments to stubs/rows-args.
-# stubs/inactive adds dsh's did-not-activate warning; stubs/no-runner makes the boot stop short.
-printf '#!/bin/sh\nstubs=%s\n' "$tmp/stubs" >"$tmp/repo/node_modules/.bin/dsh"
+# it with what the pinned dsh printed for that boot (eval/test/fixtures/dsh/), and logs its
+# arguments to stubs/rows-args. stubs/inactive swaps in the stderr of a boot with an inactive row;
+# stubs/no-runner makes the boot stop short.
+printf '#!/bin/sh\nstubs=%s\nfixtures=%s\n' "$tmp/stubs" "$repo/eval/test/fixtures/dsh" >"$tmp/repo/node_modules/.bin/dsh"
 cat >>"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
 for arg; do before=${last-}; last=$arg; done
 if [ "${before-} ${last-}" = "--json -" ]; then
   printf '%s\n' "$*" >>"$stubs/rows-args"
   [ -e "$stubs/no-runner" ] && { echo 'dsh: plugin tree failed to load' >&2; exit 1; }
-  if [ -e "$stubs/inactive" ]; then
-    echo 'dsh: warning: 1 entry did not activate' >&2
-    echo 'zelemate-web-fixture (@zelemate/dsh-web-fixture): failed to import: Error: nope' >&2
-    echo '    at packageResolve (node:internal/modules/esm/resolve:751:25)' >&2
-  fi
-  echo '{"type":"error","message":"a task is required, for example: dsh --profile headless \"run the tests\""}'
-  echo 'dsh: a task is required, for example: dsh --profile headless "run the tests"' >&2
+  cat "$fixtures/boot.ndjson"
+  if [ -e "$stubs/inactive" ]; then cat "$fixtures/inactive.stderr" >&2; else cat "$fixtures/boot.stderr" >&2; fi
   exit 1
 fi
 env
@@ -171,7 +171,7 @@ check() {
   root=$(fresh_root "$profile" "$home" "$bundle")
   refuses "$launcher" "$root" "a bundle row did not activate; refusing to start" "an inactive row"
   out=$(launch "$launcher" "$root" 2>&1) || true
-  grep -q '^zelemate-web-fixture (@zelemate/dsh-web-fixture): failed to import' <<<"$out" ||
+  grep -q '^upgrade-check-missing (@zelemate/dsh-upgrade-check-missing): failed to import' <<<"$out" ||
     fail "$launcher refused an inactive row without naming it: $out"
   if grep -q '^    at \|a task is required' <<<"$out"; then
     fail "$launcher printed stack frames or the empty-task refusal with an inactive row: $out"
@@ -187,6 +187,15 @@ check() {
   root=$(fresh_root "$profile" "$home" "$bundle")
   refuses "$launcher" "$root" "did not reach the headless runner" "a boot that stopped short"
   rm "$tmp/stubs/no-runner"
+
+  # The startup check's reader must run and answer; anything else stops the launch too.
+  mv "$tmp/repo/eval/lib/dsh-output.ts" "$tmp/dsh-output.ts"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "could not read the startup check" "a startup check whose reader cannot run"
+  : >"$tmp/repo/eval/lib/dsh-output.ts"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "exited 0 without passing the startup check" "a startup check whose reader does nothing"
+  mv "$tmp/dsh-output.ts" "$tmp/repo/eval/lib/dsh-output.ts"
 
   # The check boots with the run's --patch overlays and nothing else from its arguments.
   root=$(fresh_root "$profile" "$home" "$bundle")

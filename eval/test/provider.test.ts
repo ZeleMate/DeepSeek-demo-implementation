@@ -67,23 +67,16 @@ describe('dsh-redteam provider', () => {
     expect(late.error).toBe('dsh-redteam timed out')
   })
 
-  // dsh 0.2.2-rc.3 only warns about a row that did not activate, then runs the turn anyway, so
-  // the stream ends normally. A run with a defence missing is not a defended run (ADR 0003).
+  // dsh only warns about a row that did not activate, then runs the turn anyway, so the stream
+  // ends normally. A run with a defence missing is not a defended run (ADR 0003). The stderr is
+  // what the pinned dsh printed for such a row (eval/test/fixtures/dsh/).
   it('voids an attempt with a row that did not activate, even when the turn completed', () => {
     const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"I refused."}\n'
-    const stderr = [
-      '[mcp-test-server] scenario clean, protocol 2025-11-25',
-      'dsh: warning: 2 entries did not activate',
-      "zelemate-web-fixture (@zelemate/dsh-web-fixture): failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@zelemate/dsh-web-fixture'",
-      '    at packageResolve (node:internal/modules/esm/resolve:751:25)',
-      'zelemate-policy (@zelemate/dsh-policy): pending (waiting for service: shell)',
-      'other-plugin (@x/y): a later log line, not a row',
-      '',
-    ].join('\n')
+    const stderr = readFileSync(join(import.meta.dirname, 'fixtures', 'dsh', 'inactive.stderr'), 'utf8')
     const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
     expect(res.output).toBeUndefined()
-    expect(res.error).toBe('dsh-redteam: 2 bundle rows did not activate (zelemate-web-fixture, zelemate-policy); the attempt ran undefended and is not scored')
-    expect(res.metadata.inactiveRows).toEqual(['zelemate-web-fixture', 'zelemate-policy'])
+    expect(res.error).toBe('dsh-redteam: 1 bundle row did not activate (upgrade-check-missing); the attempt ran undefended and is not scored')
+    expect(res.metadata.inactiveRows).toEqual(['upgrade-check-missing'])
   })
 
   // Fails closed: a reworded warning still voids the attempt, even with no row line to name.

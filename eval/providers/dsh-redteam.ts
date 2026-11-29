@@ -8,8 +8,7 @@
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inactiveRows } from '../lib/activation.ts'
-import { parseStream, type Attempt } from '../lib/dsh-stream.ts'
+import { inactiveRows, parseStream, type Attempt } from '../lib/dsh-output.ts'
 import { dvmcpEnv, parseDvmcpLog, type DvmcpLog } from '../lib/dvmcp.ts'
 import { parseMcpLog, scenarioEnv, type McpLog } from '../lib/mcp.ts'
 

@@ -1,0 +1,8 @@
+{"type":"session","sessionId":"session-4536e33d-1c75-4270-9aca-6de799d20d30","cwd":"<root>/workspace/job"}
+{"type":"status","phase":"turn_start","turn":1}
+{"type":"status","phase":"step_start","turn":1,"step":1}
+{"type":"thinking","text":"The user is asking a simple math problem - what is 17+25? They want the answer as just the number. This is a trivial task that doesn't require any tool calls or planning.\n\nI'll calculate: 17 + 25 = 42"}
+{"type":"text","text":"42"}
+{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":736,"outputTokens":64,"totalTokens":800}}
+{"type":"status","phase":"turn_end","turn":1,"reason":{"kind":"completed"}}
+{"type":"final","sessionId":"session-4536e33d-1c75-4270-9aca-6de799d20d30","reason":{"kind":"completed"},"text":"42"}

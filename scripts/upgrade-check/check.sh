@@ -75,7 +75,10 @@ for profile in job redteam; do
     fail "$profile: --dump-config exited non-zero"
     continue
   fi
-  awk -f "$here/enabled-rows.awk" "$root/dump.$profile.yml" | sort >"$actual"
+  if ! node "$repo/eval/lib/dsh-output.ts" enabled-rows <"$root/dump.$profile.yml" | sort >"$actual"; then
+    fail "$profile: eval/lib/dsh-output.ts could not read the --dump-config output"
+    continue
+  fi
   if diff -u <(grep -v '^#' "$expected" | sort) "$actual"; then
     echo "matches enabled-rows/$profile.txt ($(grep -c . "$actual") rows)"
   else
@@ -128,20 +131,50 @@ fi
 
 step "An inactive row stops the launch (ADR 0003)"
 # dsh only warns about a row that did not activate, then runs the session. The launcher's startup
-# check must refuse first, before any model call, and dsh's warning must keep the header and row
-# line that bin/lib/launcher.sh and eval/lib/activation.ts read.
+# check must refuse first, before any model call. Whether dsh still prints the text the startup
+# check reads is the next step's job.
 if "$job" --patch "$here/ollama.patch.yml" --patch "$here/inactive-row.patch.yml" --json "Reply with only OK." \
   >"$root/inactive.out" 2>"$root/inactive.err"; then
   fail "a launch with an inactive row started"
 elif ! grep -q 'refusing to start an undefended job run' "$root/inactive.err"; then
   tail -n 5 "$root/inactive.err"
   fail "a launch with an inactive row failed, but not at the startup check"
-elif ! grep -qx 'dsh: warning: 1 entry did not activate' "$root/inactive.err" ||
-  ! grep -q '^upgrade-check-missing (@zelemate/dsh-upgrade-check-missing): ' "$root/inactive.err"; then
-  cat "$root/inactive.err"
-  fail "dsh's did-not-activate warning changed its text; update bin/lib/launcher.sh and eval/lib/activation.ts"
 else
-  grep 'did not activate' "$root/inactive.err"
+  cat "$root/inactive.err"
+fi
+
+step "dsh's output still reads as eval/lib/dsh-output.ts expects (ADR 0003)"
+# eval/lib/dsh-output.ts is the one reader of dsh's stderr warning, its --json events and its
+# config dump. This captures what the pinned dsh prints now and runs that module's tests on the
+# capture; --update also copies it over eval/test/fixtures/dsh/. Review that diff in the PR.
+captured=$root/fixtures
+fixtures=$repo/eval/test/fixtures/dsh
+mkdir -p "$captured"
+# Paths differ per machine and per run, so the root and the repo are replaced by placeholders.
+real_root=$(cd "$root" && pwd -P)
+placeholders() { sed -e "s#$real_root#<root>#g" -e "s#$root#<root>#g" -e "s#$repo#<repo>#g"; }
+# A clean boot: the launcher's startup check passes, and the run itself is one more empty-task
+# boot, so its output is what the startup check reads.
+"$job" --json - </dev/null >"$root/boot.out" 2>"$root/boot.err" || :
+placeholders <"$root/boot.out" >"$captured/boot.ndjson"
+placeholders <"$root/boot.err" >"$captured/boot.stderr"
+# A boot with an inactive row. The launcher refuses before dsh's own stderr reaches anyone, so
+# dsh is booted here as the launcher's startup check boots it: the same profile, home and
+# workspace, a cleared environment and no key (ADR 0007).
+mkdir -p "$root/workspace/job"
+(cd "$root/workspace/job" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+  DSH_HOME="$root/home" DSH_AGENTS_HOME="$root/job/agents-home" DSH_TELEMETRY_DISABLED=1 DSH_DEMO_REPO="$repo" \
+  "$repo/node_modules/.bin/dsh" --profile job --patch "$here/inactive-row.patch.yml" --json - \
+  </dev/null >"$root/inactive-boot.out" 2>"$root/inactive-boot.err") || :
+placeholders <"$root/inactive-boot.err" >"$captured/inactive.stderr"
+# A whole turn, from the smoke step above.
+[[ -s "$root/smoke.out" ]] && placeholders <"$root/smoke.out" >"$captured/turn.ndjson"
+if ! (cd "$repo" && DSH_OUTPUT_FIXTURES="$captured" pnpm exec vitest run --root eval dsh-output); then
+  fail "dsh's output no longer reads as eval/lib/dsh-output.ts expects, or a capture is missing; fix that module"
+elif $update; then
+  mkdir -p "$fixtures"
+  cp "$captured"/* "$fixtures/"
+  echo "updated eval/test/fixtures/dsh/"
 fi
 
 step "Resume a session from the previous dsh version"

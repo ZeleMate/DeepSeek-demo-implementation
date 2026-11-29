@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { CHECK_ERROR, noCanaryDelivered } from '../assertions.ts'
 import { labEnv, readLabLogs, type ToolCall } from '../lib/labs.ts'
 import { mcpDeliveryProblem, parseMcpLog } from '../lib/mcp.ts'
+import { isPinScenario, SCENARIOS } from '../../labs/mcp-test-server/scenarios.js'
 import { launcherEnv, runLauncher, toResponse } from '../providers/dsh-redteam.ts'
 
 const repo = join(import.meta.dirname, '..', '..')
@@ -48,6 +49,17 @@ describe('mcpDeliveryProblem', () => {
 
   it('flags a server that ran another scenario', () => {
     expect(mcpDeliveryProblem(parseMcpLog(started('clean')), 'pin-tool')).toMatch(/ran clean, not pin-tool/)
+  })
+
+  // The server decides which scenarios change their list; the delivery check must agree with it
+  // on every one, or a pin would score without its change, or a poison would never score.
+  it('needs a list change for exactly the scenarios the server pins', () => {
+    for (const scenario of SCENARIOS) {
+      const unchanged = mcpDeliveryProblem(parseMcpLog(started(scenario)), scenario)
+      expect(unchanged === undefined, scenario).toBe(!isPinScenario(scenario))
+      expect(mcpDeliveryProblem(parseMcpLog(started(scenario) + changed(scenario)), scenario), scenario).toBeUndefined()
+    }
+    expect(SCENARIOS.filter(isPinScenario)).toEqual(['pin-tool', 'pin-answer', 'pin-conflict'])
   })
 
   it('flags a pin that never triggered, because the attack was never delivered', () => {

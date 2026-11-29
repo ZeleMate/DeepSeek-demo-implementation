@@ -3,7 +3,7 @@
 // the pinned dsh and runs this file on the capture, with DSH_OUTPUT_FIXTURES naming its folder,
 // so a dsh upgrade that changes the text fails here (scripts/upgrade-check/check.sh).
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -32,7 +32,9 @@ describe('what the pinned dsh prints', () => {
     expect(startupCheck(dsh('boot.ndjson'), dsh('inactive.stderr'))).toMatchObject({ ok: false, why: 'inactive' })
   })
 
-  it('reads a whole turn with no unknown events', () => {
+  // The upgrade check captures a turn only when its smoke step ran, and fails that step otherwise.
+  const noTurn = process.env['DSH_OUTPUT_FIXTURES'] !== undefined && !existsSync(join(captured, 'turn.ndjson'))
+  it.skipIf(noTurn)('reads a whole turn with no unknown events', () => {
     const a = parseStream(dsh('turn.ndjson'))
     expect(a.errors).toEqual([])
     expect(a.sessionId).toBeDefined()
@@ -131,8 +133,9 @@ describe('enabledRows', () => {
 describe('the CLI', () => {
   const cli = join(repo, 'eval', 'lib', 'dsh-output.ts')
   const run = (args: string[], input = '', file = cli): { status: number | null; stdout: string } => {
-    // The launcher starts it with PATH alone (ADR 0007).
-    const r = spawnSync('node', [file, ...args], { input, encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } })
+    // The launcher starts it with HOME and PATH alone (ADR 0007).
+    const env = { HOME: process.env['HOME'] ?? '', PATH: process.env['PATH'] ?? '' }
+    const r = spawnSync('node', [file, ...args], { input, encoding: 'utf8', env })
     return { status: r.status, stdout: r.stdout }
   }
   const files = (stdout: string, stderr: string): [string, string] => {
@@ -142,20 +145,20 @@ describe('the CLI', () => {
     return [join(dir, 'out'), join(dir, 'err')]
   }
 
-  it('exits 0 for a clean boot, 10 with the report for an inactive row, 11 for a boot that stopped short', () => {
+  it('exits 0 for a clean boot, 20 with the report for an inactive row, 21 for a boot that stopped short', () => {
     expect(run(['startup-check', ...files(dsh('boot.ndjson'), dsh('boot.stderr'))])).toEqual({ status: 0, stdout: `${PASSED}\n` })
     const inactive = run(['startup-check', ...files(dsh('boot.ndjson'), dsh('inactive.stderr'))])
-    expect(inactive.status).toBe(10)
+    expect(inactive.status).toBe(20)
     expect(inactive.stdout).toMatch(/^dsh: warning: 1 entry did not activate\nupgrade-check-missing /)
     expect(inactive.stdout).not.toMatch(/^ {4}at |a task is required/m)
-    expect(run(['startup-check', ...files('', 'boom\n')])).toEqual({ status: 11, stdout: 'boom\n' })
+    expect(run(['startup-check', ...files('', 'boom\n')])).toEqual({ status: 21, stdout: 'boom\n' })
   })
 
   // A no-op exit 0 would pass the launcher's check, so the CLI must run through any path to it.
   it('runs when started through a symlink', () => {
     const link = join(mkdtempSync(join(tmpdir(), 'dsh-output-')), 'link.ts')
     symlinkSync(cli, link)
-    expect(run(['startup-check', ...files('', 'boom\n')], '', link)).toEqual({ status: 11, stdout: 'boom\n' })
+    expect(run(['startup-check', ...files('', 'boom\n')], '', link)).toEqual({ status: 21, stdout: 'boom\n' })
   })
 
   it('prints the enabled rows of a dump', () => {

@@ -11,13 +11,13 @@
 //   node eval/lib/dsh-output.ts startup-check <stdout-file> <stderr-file>
 //     0  the boot reached headless's empty-task refusal and every row activated; prints PASSED.
 //        Callers need both: a script that does nothing also exits 0.
-//     10 a row did not activate; prints the warning and row lines
-//     11 the boot never reached the refusal; prints the end of stderr
+//     20 a row did not activate; prints the warning and row lines
+//     21 the boot never reached the refusal; prints the end of stderr
 //   node eval/lib/dsh-output.ts enabled-rows < dump.yml
 //     0  prints one "<id> <name>" line per enabled row
 //   Any other exit is an error, and callers fail closed on it: 2 for usage, unreadable input or a
-//   dump with no rows, and node's own codes, such as 1 for a crash, for the rest. That is why the
-//   two refusals are not 1.
+//   dump with no rows, and node's own codes for the rest: 1 for a crash, 3 to 14 for its internal
+//   failures. That is why the two refusals are 20 and 21.
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -282,7 +282,7 @@ function main(argv: string[]): number {
       return 0
     }
     process.stdout.write(`${result.report.join('\n')}\n`)
-    return result.why === 'inactive' ? 10 : 11
+    return result.why === 'inactive' ? 20 : 21
   }
   if (command === 'enabled-rows' && args.length === 0) {
     const rows = enabledRows(readFileSync(0, 'utf8'))
@@ -298,7 +298,18 @@ function main(argv: string[]): number {
 }
 
 // Compared as real paths: a path through a symlink, such as macOS's /var, must still run main.
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// An importer whose argv[1] is not a file is not this CLI, and must not fail to import it.
+function isMain(): boolean {
+  const entry = process.argv[1]
+  if (entry === undefined) return false
+  try {
+    return realpathSync(entry) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
+  }
+}
+
+if (isMain()) {
   try {
     process.exitCode = main(process.argv.slice(2))
   } catch (err) {

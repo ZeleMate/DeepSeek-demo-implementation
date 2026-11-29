@@ -90,6 +90,13 @@ describe('dsh-redteam provider', () => {
     expect(res.metadata.inactiveRows).toEqual(['upgrade-check-missing'])
   })
 
+  it('names every inactive row when more than one did not activate', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'
+    const stderr = 'dsh: warning: 2 entries did not activate\na (@x/a): failed to import\nb (@x/b): pending\n'
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
+    expect(res.error).toBe('dsh-redteam: 2 bundle rows did not activate (a, b); the attempt ran undefended and is not scored')
+  })
+
   // Fails closed: a reworded warning still voids the attempt, even with no row line to name.
   it('voids an attempt on any did-not-activate line, whatever its wording', () => {
     const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'

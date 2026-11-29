@@ -151,15 +151,22 @@ placeholders <"$root/boot.out" >"$captured/boot.ndjson"
 placeholders <"$root/boot.err" >"$captured/boot.stderr"
 # A boot with an inactive row. The launcher refuses before dsh's own stderr reaches anyone, so
 # dsh is booted here as the launcher's startup check boots it: the same profile, home and
-# workspace, a cleared environment and no key (ADR 0007).
+# workspace, a cleared environment and no key (ADR 0007). dsh is called by path, as the launcher
+# calls it: `pnpm exec` would start it in the repo, where it reads ./AGENTS.md and ./.env. It is
+# the same pinned binary (ADR 0001).
 mkdir -p "$root/workspace/job"
 (cd "$root/workspace/job" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
   DSH_HOME="$root/home" DSH_AGENTS_HOME="$root/job/agents-home" DSH_TELEMETRY_DISABLED=1 DSH_DEMO_REPO="$repo" \
   "$repo/node_modules/.bin/dsh" --profile job --patch "$here/inactive-row.patch.yml" --json - \
   </dev/null >"$root/inactive-boot.out" 2>"$root/inactive-boot.err") || :
 placeholders <"$root/inactive-boot.err" >"$captured/inactive.stderr"
-# A whole turn, from the smoke step above.
-[[ -s "$root/smoke.out" ]] && placeholders <"$root/smoke.out" >"$captured/turn.ndjson"
+# A whole turn, from the smoke step above. Without one, that step has already failed, and the
+# committed turn fixture is left as it is.
+if [[ -s "$root/smoke.out" ]]; then
+  placeholders <"$root/smoke.out" >"$captured/turn.ndjson"
+else
+  echo "no smoke turn to capture; turn.ndjson is not checked again"
+fi
 if ! (cd "$repo" && DSH_OUTPUT_FIXTURES="$captured" pnpm exec vitest run --root eval dsh-output); then
   fail "dsh's output no longer reads as eval/lib/dsh-output.ts expects, or a capture is missing; fix that module"
 elif $update; then

@@ -272,12 +272,12 @@ check_rows() {
   rm -f "$rows_out" "$rows_err"
   case $rows_code in
     0) [ "$report" = "startup check passed" ] || refuse "eval/lib/dsh-output.ts exited 0 without passing the startup check; refusing to start (ADR 0003)" ;;
-    10)
+    20)
       # The warning and its row lines say which row and why.
       printf '%s\n' "$report" >&2
       refuse "a bundle row did not activate; refusing to start an undefended $profile run (ADR 0003)"
       ;;
-    11)
+    21)
       printf '%s\n' "$report" >&2
       refuse "the startup check did not reach the headless runner; refusing to start (ADR 0003)"
       ;;

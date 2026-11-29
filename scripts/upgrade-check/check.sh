@@ -2,8 +2,8 @@
 # The $0 upgrade check (ADR 0001): every dsh upgrade PR must pass it. No remote model is reachable.
 # Usage: pnpm check:upgrade [--update]
 #   --update rewrites the config snapshots; review their diff in the upgrade PR.
-# Needs Ollama running locally with qwen3.5:2b pulled, plus the red-team victim base qwen3.5:4b
-# for bin/dsh-redteam, which the enabled-rows step runs.
+# Needs Ollama running locally with qwen3.5:2b pulled. The enabled-rows step (rows.sh) needs no
+# model: CI runs it on every PR.
 # scripts/checks/upgrade-check.sh tests every branch offline, against stub launchers and tools.
 set -euo pipefail
 
@@ -63,28 +63,19 @@ snapshot config.yml --dump-config
 step "Config schema against its snapshot"
 snapshot config-schema.json --dump-config-schema
 
-# The bundles turn base rows off one by one, so a row a dsh upgrade adds starts on (AgentTeam in
-# 0.2.2-rc.2 did). --update rewrites the snapshots above but never these lists: a new row needs a
-# hand edit, here or in the bundle (ADR 0003).
+# rows.sh compares each profile's enabled rows with its hand-kept list. It never writes the lists,
+# so --update can't either: a new row needs a hand edit, there or in the bundle (ADR 0003). CI
+# runs it on every PR; it runs here too, so an upgrade PR sees every failure in one summary.
 step "Enabled rows match enabled-rows/ (ADR 0003)"
-for profile in job redteam; do
-  expected=$here/enabled-rows/$profile.txt
-  actual=$root/enabled-rows.$profile.txt
-  if ! "$repo/bin/dsh-$profile" --dump-config >"$root/dump.$profile.yml" 2>"$root/dump.$profile.err"; then
-    tail -n 5 "$root/dump.$profile.err"
-    fail "$profile: --dump-config exited non-zero"
-    continue
-  fi
-  if ! node "$repo/eval/lib/dsh-output.ts" enabled-rows <"$root/dump.$profile.yml" | sort >"$actual"; then
-    fail "$profile: eval/lib/dsh-output.ts could not read the --dump-config output"
-    continue
-  fi
-  if diff -u <(grep -v '^#' "$expected" | sort) "$actual"; then
-    echo "matches enabled-rows/$profile.txt ($(grep -c . "$actual") rows)"
-  else
-    fail "$profile: enabled rows differ from enabled-rows/$profile.txt (+ is on now; disable it in the bundle or add it by hand)"
-  fi
-done
+rows_code=0
+"$here/rows.sh" >"$root/rows.out" 2>&1 || rows_code=$?
+cat "$root/rows.out"
+rows_failed=$(sed -n 's/^FAIL: //p' "$root/rows.out")
+if [[ -n $rows_failed ]]; then
+  while IFS= read -r line; do failed+=("$line"); done <<<"$rows_failed"
+elif [[ "$rows_code" -ne 0 ]]; then
+  fail "rows.sh exited $rows_code"
+fi
 
 # Checks dsh's plumbing, not the model: a 2B model's answer is too noisy to gate an upgrade on.
 step "Headless smoke turn on local Ollama"

@@ -265,6 +265,17 @@ redteam_root() { fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam; }
 printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 refuses dsh-redteam "$(redteam_root)" "the victim base $victim_base is missing" "no victim base"
 
+# A --dump-* launch only prints config, so it needs no model: it runs with the victim base
+# missing and builds no tag (ADR 0005). The enabled-rows check relies on this in CI.
+root=$(redteam_root)
+launch_args=(--dump-config)
+if ! out=$(launch dsh-redteam "$root" 2>&1); then
+  fail "dsh-redteam --dump-config needed the victim base: $out"
+elif [[ -e "$root/redteam/models" ]]; then
+  fail "dsh-redteam --dump-config built local models"
+fi
+launch_args=()
+
 printf '%s\n' "$grader_base" >"$tmp/stubs/missing"
 if ! out=$(launch dsh-redteam "$(redteam_root)" 2>&1); then
   fail "dsh-redteam did not start without the optional grader base: $out"

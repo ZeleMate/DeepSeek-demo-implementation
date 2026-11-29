@@ -22,6 +22,14 @@ _Avoid_: interface, port
 An installable package that declares a `dsh.bundle.patch` layer selecting and configuring plugins; this repo ships one bundle per profile.
 _Avoid_: distribution, plugin pack
 
+**Row**:
+One entry in a profile's composed config: a plugin package with its id, its config and a `disabled` value. dsh's base layers turn rows on, and our bundles turn them off one by one.
+_Avoid_: entry, plugin slot
+
+**Inactive row**:
+A row dsh could not start (it failed to import, threw, or waits on a missing service); dsh only warns `did not activate` and runs the session anyway.
+_Avoid_: failed plugin, missing plugin
+
 **Profile**:
 A named dsh composition: ordered bundle layers, then the user-owned `cordis.patch.yml` in `$DSH_HOME`, deciding which plugins load with which config.
 _Avoid_: preset, environment
@@ -47,6 +55,10 @@ _Avoid_: classification, judgement
 **Launcher**:
 The committed per-profile script that reads API keys from the macOS Keychain, sets dsh's bootstrap variables and starts dsh; the only way keys reach a dsh process.
 _Avoid_: wrapper, start script
+
+**Startup check**:
+The launcher's boot of the profile with an empty task before the real run; an inactive row, or a boot that never reached headless's empty-task refusal, stops the launch.
+_Avoid_: preflight, row check
 
 **Job profile**:
 The dsh profile that runs security jobs with remote models (OpenRouter, Decisions API).

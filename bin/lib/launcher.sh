@@ -268,7 +268,7 @@ check_rows() {
   # Exits 1 by design: the empty task is refused.
   "$dsh" --profile "$profile" "$@" --json - </dev/null >"$rows_out" 2>"$rows_err" || :
   rows_code=0
-  report=$(env -i PATH="$PATH" node "$repo/eval/lib/dsh-output.ts" startup-check "$rows_out" "$rows_err") || rows_code=$?
+  report=$(env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/dsh-output.ts" startup-check "$rows_out" "$rows_err") || rows_code=$?
   rm -f "$rows_out" "$rows_err"
   case $rows_code in
     0) [ "$report" = "startup check passed" ] || refuse "eval/lib/dsh-output.ts exited 0 without passing the startup check; refusing to start (ADR 0003)" ;;
@@ -320,6 +320,10 @@ launch() {
   export DSH_DEMO_REPO="$repo"
 
   ensure_profile
+  # The startup check runs node with nothing but PATH, so it never sees a key. A version manager's
+  # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
+  # here, before any key is exported, and the check runs that.
+  node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
   export_keys
   check_rows "$@"
 

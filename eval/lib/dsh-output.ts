@@ -2,7 +2,7 @@
 // - stderr: the warning about bundle rows that did not activate (ADR 0003, #104)
 // - stdout: headless `--json` events, one JSON object per line (NDJSON)
 // - `--dump-config`: the profile's rows after every layer, as YAML (ADR 0001)
-// bin/lib/launcher.sh runs this file as a CLI for its startup check, scripts/upgrade-check/check.sh
+// bin/lib/launcher.sh runs this file as a CLI for its startup check, scripts/upgrade-check/rows.sh
 // for the enabled rows, and the eval provider imports it. The upgrade check re-captures the
 // fixtures in eval/test/fixtures/dsh/ from the pinned dsh and runs eval/test/dsh-output.test.ts on
 // them, so a dsh upgrade that changes this text fails there.

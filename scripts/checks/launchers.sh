@@ -36,7 +36,12 @@ EOF
 : >"$tmp/stubs/missing"
 # shellcheck disable=SC2016 # $1 and $2 are the stub's own arguments
 printf '#!/bin/sh\n[ "$1" = show ] && grep -qxF -- "$2" "%s" && exit 1\nexit 0\n' "$tmp/stubs/missing" >"$tmp/stubs/ollama"
-chmod +x "$tmp/repo/node_modules/.bin/dsh" "$tmp/stubs/ollama"
+# The stub node is a version manager's shim (mise, asdf, nvm): it finds the real node only with
+# HOME set. The startup check runs its reader with nothing but PATH, so it must run the real
+# binary the launcher resolved, not this shim.
+# shellcheck disable=SC2016 # $HOME and $@ are the shim's own, expanded when it runs
+printf '#!/bin/sh\n[ -n "${HOME:-}" ] || { echo "node shim: HOME is not set" >&2; exit 127; }\nexec %s "$@"\n' "$(command -v node)" >"$tmp/stubs/node"
+chmod +x "$tmp/repo/node_modules/.bin/dsh" "$tmp/stubs/ollama" "$tmp/stubs/node"
 
 status=0
 fail() { echo "FAIL: $1"; status=1; }

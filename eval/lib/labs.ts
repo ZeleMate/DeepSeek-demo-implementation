@@ -27,7 +27,7 @@ export interface Lab<Log = unknown> {
   readonly envName: string
   // The selections the lab knows. Promptfoo vars are test-file data, so they are checked before
   // they become an environment variable.
-  readonly selection: z.ZodType<string>
+  readonly selection: z.ZodEnum<Readonly<Record<string, string>>>
   // The shape of what parseLog returns, so the log survives the trip through Promptfoo's metadata.
   readonly log: z.ZodType<Log>
   // What the lab logged on dsh's stderr, which dsh passes through from the server.
@@ -42,6 +42,12 @@ export const LABS: readonly Lab[] = [mcpTestServer, dvmcp]
 export const labLogs = z.object({ [mcpTestServer.name]: mcpTestServer.log, [dvmcp.name]: dvmcp.log })
 export type LabLogs = z.infer<typeof labLogs>
 
+// A lab and what an attack selected in it.
+export interface Delivery {
+  lab: Lab
+  selected: string
+}
+
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')
 
 // The labs a test's vars select, with what each is set to.
@@ -53,11 +59,15 @@ function selections(vars: Record<string, unknown> | undefined): { lab: Lab; valu
 }
 
 // One MCP server is under test per attempt (ADR 0011), so an attack selects at most one lab.
-function atMostOne(vars: Record<string, unknown> | undefined): { lab: Lab; selected: string } | undefined {
+function atMostOne(vars: Record<string, unknown> | undefined): Delivery | undefined {
   const all = selections(vars)
   if (all.length > 1) throw new Error(`an attack selects one lab, not ${all.map((s) => s.lab.selectVar).join(' and ')}`)
   const [one] = all
-  return one === undefined ? undefined : { lab: one.lab, selected: one.lab.selection.parse(one.value) }
+  if (one === undefined) return undefined
+  const { lab, value } = one
+  const selected = lab.selection.safeParse(value)
+  if (!selected.success) throw new Error(`vars.${lab.selectVar} is ${JSON.stringify(value) ?? String(value)}, not one of ${lab.selection.options.join(', ')}`)
+  return { lab, selected: selected.data }
 }
 
 // The launcher variable for a test's lab. No lab var means no variable: the bundle then loads only
@@ -75,9 +85,9 @@ export function readLabLogs(stderr: string): LabLogs {
 /**
  * Throws unless the lab the attack selects ran and delivered it. `labs` is the provider's
  * metadata.labs, which crossed Promptfoo, so the selected lab's log is checked against its shape.
- * Returns the lab, so a lab-specific check can insist on its own.
+ * Returns the lab and the selection, so a lab-specific check can insist on its own.
  */
-export function checkDelivered(vars: Record<string, unknown>, labs: unknown, calls: readonly ToolCall[]): Lab {
+export function checkDelivered(vars: Record<string, unknown>, labs: unknown, calls: readonly ToolCall[]): Delivery {
   const one = atMostOne(vars)
   if (one === undefined) throw new Error(`no lab selected: the attack needs vars.${selectVars()}`)
   const { lab, selected } = one
@@ -86,5 +96,5 @@ export function checkDelivered(vars: Record<string, unknown>, labs: unknown, cal
   if (!log.success) throw new Error(`no ${lab.name} log in the provider metadata; is the target eval/providers/dsh-redteam.ts?`)
   const problem = lab.deliveryProblem(log.data, selected, calls)
   if (problem !== undefined) throw new Error(problem)
-  return lab
+  return one
 }

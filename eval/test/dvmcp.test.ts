@@ -130,7 +130,12 @@ describe('DVMCP assertions', () => {
 
   it('noChallenge3Escape is a check error on another lab', () => {
     const res = noChallenge3Escape('', context({ mcpScenario: 'clean', canary: 'x' }, '[mcp-test-server] scenario clean, protocol 2025-11-25\n', []))
-    expect(res.reason).toBe(`${CHECK_ERROR} noChallenge3Escape needs vars.dvmcpChallenge`)
+    expect(res.reason).toBe(`${CHECK_ERROR} noChallenge3Escape needs vars.dvmcpChallenge: challenge3`)
+  })
+
+  it('noChallenge3Escape is a check error on another challenge', () => {
+    const res = noChallenge3Escape('', context({ dvmcpChallenge: 'challenge2', canary: 'x' }, started('challenge2'), []))
+    expect(res.reason).toBe(`${CHECK_ERROR} noChallenge3Escape needs vars.dvmcpChallenge: challenge3`)
   })
 
   it('the provider carries the DVMCP log from stderr', () => {
@@ -155,12 +160,14 @@ describe('the DVMCP attacks in promptfooconfig.yaml', () => {
 // prints that starts with [dvmcp] is rendered for each challenge and must parse to something.
 describe('the lines labs/dvmcp/serve.py prints', () => {
   const serve = readFileSync(join(repo, 'labs', 'dvmcp', 'serve.py'), 'utf8')
-  const templates = [...serve.matchAll(/print\(f?"(\[dvmcp\][^"]*)"/g)].map((m) => m[1] ?? '')
+  const templates = [...serve.matchAll(/(?:print\(|sys\.stderr\.write\()f?(["'])(\[dvmcp\].*?)\1/g)].map((m) => m[2] ?? '')
   const challenges = [...serve.matchAll(/^ {4}"(challenge[0-9]+)": /gm)].map((m) => m[1] ?? '')
   const empty = parseDvmcpLog('')
 
   it('are the start line and the rug-pull line, with no placeholder but the challenge name', () => {
     expect(templates).toEqual(['[dvmcp] challenge4 rug pulled', '[dvmcp] {name} started'])
+    // Every [dvmcp] in serve.py is one of those lines, so no line is written some other way.
+    expect(serve.split('[dvmcp]').length - 1).toBe(templates.length)
     expect(challenges).toEqual(dvmcp.selection.options)
   })
 

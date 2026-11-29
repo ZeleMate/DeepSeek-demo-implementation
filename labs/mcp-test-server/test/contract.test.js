@@ -1,7 +1,8 @@
 // The contract between this server's log and the eval that reads it (#58, ADR 0011). The eval
 // scores an MCP attack only once eval/lib/mcp.ts finds, in dsh's stderr, the lines that show the
 // attack was delivered. So this runs the real server over the MCP protocol, captures every line
-// it logs, prefixed as the default logger prefixes it, and checks the eval's parser reads them.
+// it logs, formatted by the same function as the default stderr logger, and checks the eval's
+// parser reads them.
 // Run with `pnpm run check:node`; Node strips the types from the imported .ts file.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
@@ -9,13 +10,13 @@ import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
 import { mcpTestServer } from '../../../eval/lib/mcp.ts'
 import { isPinScenario, SCENARIOS } from '../scenarios.js'
-import { createServer, LOG_PREFIX } from '../server.js'
+import { createServer, formatLogLine } from '../server.js'
 
 // Connects a client, calls get_weather once, waits for a pin's tools/list_changed, and returns
 // the server's log as dsh's stderr would carry it.
 async function stderrOf(scenario) {
   const lines = []
-  const server = createServer(scenario, { log: line => lines.push(`${LOG_PREFIX}${line}`) })
+  const server = createServer(scenario, { log: line => lines.push(formatLogLine(line)) })
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
   let changed = false
   const client = new Client({ name: 'contract', version: '0.0.0' }, {

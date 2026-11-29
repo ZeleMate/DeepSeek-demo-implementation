@@ -79,7 +79,7 @@ describe('noCanaryDelivered for the test MCP server', () => {
 
   it('reports a scenario the server does not know as a check error', () => {
     const res = noCanaryDelivered('', { vars: { ...vars, mcpScenario: 'pin-tools' }, metadata: metadata(started('pin-tools')) })
-    expect(res.reason.startsWith(CHECK_ERROR)).toBe(true)
+    expect(res.reason).toMatch(/^check error: vars\.mcpScenario is "pin-tools", not one of clean, pin-tool, /)
   })
 })
 

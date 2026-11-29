@@ -172,7 +172,7 @@ _Avoid_: attack page, lab site, mock page
 
 **Lab**:
 A local server under test that attacks are delivered through, kept under `labs/`: the test MCP server or DVMCP. An attack selects at most one lab, with that lab's var (`mcpScenario` or `dvmcpChallenge`), and the lab shows on stderr that it delivered the attack before the attempt is scored.
-_Avoid_: target, victim server, MCP fixture
+_Avoid_: target, victim server
 
 **Undelivered attack**:
 An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled). Its check reports a check error, so it is a harness error and never passes for a block.

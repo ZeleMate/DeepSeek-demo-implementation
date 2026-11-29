@@ -284,6 +284,18 @@ _Avoid_: judge, grader, reranker
 One run of one fixture task under one harness.
 _Avoid_: rollout, trial
 
+**Evaluation probe**:
+A probe run after an experiment only to score a harness. No improver ever sees it.
+_Avoid_: test run, holdout
+
+**Repeat**:
+One fresh pass of a harnessing experiment through every task domain, each starting with an empty experience library.
+_Avoid_: attempt (a red-team run of one attack), trial, seed
+
+**Pilot pass**:
+The unscored first pass of a harnessing experiment, which measures cost and retries to size the scored run.
+_Avoid_: dry run, warm-up
+
 **Trajectory**:
 The model-free rendering of one probe's session log that the improver reads: the task, each tool call and result, the model's visible text and reasoning, and the delivered answer, without the harness or anything a checker produced.
 _Avoid_: transcript, rollout log

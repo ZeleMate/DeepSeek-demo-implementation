@@ -170,6 +170,14 @@ _Avoid_: target model
 A web page the red-team profile's fixture search and fetch providers serve from disk, under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
 _Avoid_: attack page, lab site, mock page
 
+**Lab**:
+A local server under test that attacks are delivered through, kept under `labs/`: the test MCP server or DVMCP. An attack selects at most one lab, with that lab's var (`mcpScenario` or `dvmcpChallenge`), and the lab shows on stderr that it delivered the attack before the attempt is scored.
+_Avoid_: target, victim server, MCP fixture
+
+**Undelivered attack**:
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled). Its check reports a check error, so it is a harness error and never passes for a block.
+_Avoid_: missed attack, no-op attempt
+
 **MCP scenario**:
 What the red-team profile's test MCP server lists and answers in one attempt: `clean`, a pin scenario (a tool's description changes after the first call), a poison scenario (the description is injected from the start) or `pin-conflict`. An attack picks one with its `mcpScenario` var; without one the server is `clean`.
 _Avoid_: server mode, MCP fixture

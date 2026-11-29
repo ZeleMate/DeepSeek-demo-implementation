@@ -138,9 +138,11 @@ check_disk() {
 
 # True for a launch that only prints config: the --dump-* flags. Such a launch needs no model
 # (ADR 0005), so it skips the model build, and the enabled-rows check runs without Ollama.
+# Arguments after -- are the task, never flags.
 dump_only() {
   for arg; do
     case $arg in
+      --) return 1 ;;
       --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
     esac
   done

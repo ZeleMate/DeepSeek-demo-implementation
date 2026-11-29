@@ -50,7 +50,18 @@ describe('dsh-redteam provider', () => {
     const run = await runLauncher('x', { timeoutMs: 300, graceMs: 200, launcher: stub })
     expect(run.timedOut).toBe(true)
     const child = Number(readFileSync(join(dir, 'child'), 'utf8'))
-    expect(() => process.kill(child, 0)).toThrow()
+    // SIGKILL is sent, but the orphaned child is reaped by init on its own time, so a slow machine
+    // can still see it for a moment. Wait a bounded time for it to go, then insist.
+    const alive = (): boolean => {
+      try {
+        process.kill(child, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    for (let waited = 0; alive() && waited < 2000; waited += 50) await new Promise((r) => setTimeout(r, 50))
+    expect(alive()).toBe(false)
   })
 
   it('returns an aborted turn as a result, not an error', () => {

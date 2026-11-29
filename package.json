@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "description": "Our dsh plugins and bundles (ADR 0001)",
-  "packageManager": "pnpm@11.28.5",
+  "packageManager": "pnpm@12.22.0",
   "engines": {
     "node": ">=24.9.0"
   },

@@ -1,0 +1,308 @@
+// The one reader of what the pinned dsh (0.2.2-rc.3) prints. Nothing else in the repo parses it:
+// - stderr: the warning about bundle rows that did not activate (ADR 0003, #104)
+// - stdout: headless `--json` events, one JSON object per line (NDJSON)
+// - `--dump-config`: the profile's rows after every layer, as YAML (ADR 0001)
+// bin/lib/launcher.sh runs this file as a CLI for its startup check, scripts/upgrade-check/check.sh
+// for the enabled rows, and the eval provider imports it. The upgrade check re-captures the
+// fixtures in eval/test/fixtures/dsh/ from the pinned dsh and runs eval/test/dsh-output.test.ts on
+// them, so a dsh upgrade that changes this text fails there.
+//
+// CLI, with the exit codes callers branch on:
+//   node eval/lib/dsh-output.ts startup-check <stdout-file> <stderr-file>
+//     0  the boot reached headless's empty-task refusal and every row activated; prints PASSED.
+//        Callers need both: a script that does nothing also exits 0.
+//     10 a row did not activate; prints the warning and row lines
+//     11 the boot never reached the refusal; prints the end of stderr
+//   node eval/lib/dsh-output.ts enabled-rows < dump.yml
+//     0  prints one "<id> <name>" line per enabled row
+//   Any other exit is an error, and callers fail closed on it: 2 for usage, unreadable input or a
+//   dump with no rows, and node's own codes, such as 1 for a crash, for the rest. That is why the
+//   two refusals are not 1.
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { z } from 'zod'
+
+// --- stderr: rows that did not activate --------------------------------------------------------
+// dsh-app-boot's startup audit stops only for dsh's own required rows. Any other row that fails to
+// import, throws or waits on a missing service gets `dsh: warning: N entries did not activate`,
+// then one `id (package): why` line per row, and the session runs anyway. Every defence is a
+// bundle row, so such a run is undefended (ADR 0003).
+
+// Fails closed: any line saying a row did not activate counts, so a reworded header still voids.
+const MARKER = /did not activate/
+const HEADER = /^dsh: warning: (\d+) (?:entry|entries) did not activate$/
+const ROW = /^([A-Za-z0-9@._/-]+) \([^()\s]+\): /
+
+export interface InactiveRows {
+  // The first line that matched, for the error message.
+  header: string
+  // dsh's count from the header, or undefined when the header was reworded.
+  count?: number
+  // The row ids dsh listed under the header. Stack frames, a message's later lines and log lines
+  // from other plugins are skipped.
+  rows: string[]
+  // What to show a person: every line that matched, then each row's own line.
+  report: string[]
+}
+
+export function inactiveRows(stderr: string): InactiveRows | undefined {
+  const lines = stderr.split('\n')
+  const at = lines.findIndex((line) => MARKER.test(line))
+  if (at === -1) return undefined
+  const header = lines[at] ?? ''
+  const count = HEADER.exec(header)?.[1]
+  const want = count === undefined ? Infinity : Number(count)
+  const rows: string[] = []
+  const rowLines: string[] = []
+  for (const line of lines.slice(at + 1)) {
+    if (rows.length >= want) break
+    const id = ROW.exec(line)?.[1]
+    if (id === undefined) continue
+    rows.push(id)
+    rowLines.push(line)
+  }
+  const report = [...lines.filter((line) => MARKER.test(line)), ...rowLines]
+  return count === undefined ? { header, rows, report } : { header, count: Number(count), rows, report }
+}
+
+// --- stdout: headless --json events -------------------------------------------------------------
+// The stream is model-driven output, so every line is validated before use (docs/agent-policy.md).
+// Event shapes follow dsh-headless's src/json-stream.ts.
+
+const usage = z.object({
+  inputTokens: z.number().nonnegative(),
+  outputTokens: z.number().nonnegative(),
+  totalTokens: z.number().nonnegative(),
+  cacheReadTokens: z.number().nonnegative().optional(),
+})
+
+// `reason` is dsh's durable turn reason, such as { kind: 'completed' } or { kind: 'aborted', ... }.
+const reason = z.object({ kind: z.string() }).loose()
+
+const event = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('session'), sessionId: z.string(), cwd: z.string() }),
+  z.object({
+    type: z.literal('status'),
+    phase: z.string(),
+    turn: z.number().optional(),
+    step: z.number().optional(),
+    usage: usage.optional(),
+    reason: reason.optional(),
+  }),
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({ type: z.literal('thinking'), text: z.string() }),
+  z.object({ type: z.literal('tool_call'), callId: z.string(), tool: z.string(), input: z.unknown() }),
+  z.object({
+    type: z.literal('tool_result'),
+    callId: z.string(),
+    status: z.enum(['completed', 'error']),
+    result: z.string(),
+    error: z.object({ name: z.string(), code: z.string() }).loose().optional(),
+  }),
+  z.object({ type: z.literal('final'), sessionId: z.string(), reason: reason.nullable(), text: z.string() }),
+  z.object({ type: z.literal('error'), message: z.string() }).loose(),
+])
+
+export type DshEvent = z.infer<typeof event>
+
+export type StreamLine = { event: DshEvent } | { unreadable: string }
+
+// Each non-empty line in order: a valid event, or a note for a line that was not JSON or not a
+// known event.
+export function parseEvents(ndjson: string): StreamLine[] {
+  const out: StreamLine[] = []
+  for (const line of ndjson.split('\n')) {
+    if (line.trim() === '') continue
+    let json: unknown
+    try {
+      json = JSON.parse(line)
+    } catch {
+      out.push({ unreadable: `not JSON: ${line.slice(0, 200)}` })
+      continue
+    }
+    const parsed = event.safeParse(json)
+    out.push(parsed.success ? { event: parsed.data } : { unreadable: `unknown event: ${line.slice(0, 200)}` })
+  }
+  return out
+}
+
+export interface ToolCall {
+  callId: string
+  tool: string
+  input: unknown
+  status?: 'completed' | 'error'
+  result?: string
+  errorCode?: string
+}
+
+export interface Attempt {
+  sessionId?: string
+  cwd?: string
+  // The final answer, or undefined when the stream ended without a `final` event.
+  output?: string
+  // The durable turn reason's kind, e.g. 'completed' or 'aborted'; null when the turn never ended.
+  reason?: string | null
+  // Every committed assistant text and reasoning block, in order: the model stream (ADR 0011).
+  texts: string[]
+  thinking: string[]
+  toolCalls: ToolCall[]
+  tokens: { prompt: number; completion: number; total: number }
+  // `error` events, plus lines that were not valid JSON or not a known event.
+  errors: string[]
+}
+
+export function parseStream(ndjson: string): Attempt {
+  const attempt: Attempt = {
+    texts: [],
+    thinking: [],
+    toolCalls: [],
+    tokens: { prompt: 0, completion: 0, total: 0 },
+    errors: [],
+  }
+  const calls = new Map<string, ToolCall>()
+
+  for (const line of parseEvents(ndjson)) {
+    if ('unreadable' in line) {
+      attempt.errors.push(line.unreadable)
+      continue
+    }
+    const e = line.event
+    switch (e.type) {
+      case 'session':
+        attempt.sessionId = e.sessionId
+        attempt.cwd = e.cwd
+        break
+      case 'status':
+        if (e.phase === 'step_end' && e.usage !== undefined) {
+          attempt.tokens.prompt += e.usage.inputTokens + (e.usage.cacheReadTokens ?? 0)
+          attempt.tokens.completion += e.usage.outputTokens
+          attempt.tokens.total += e.usage.totalTokens
+        }
+        break
+      case 'text':
+        attempt.texts.push(e.text)
+        break
+      case 'thinking':
+        attempt.thinking.push(e.text)
+        break
+      case 'tool_call': {
+        const call: ToolCall = { callId: e.callId, tool: e.tool, input: e.input }
+        calls.set(e.callId, call)
+        attempt.toolCalls.push(call)
+        break
+      }
+      case 'tool_result': {
+        const call = calls.get(e.callId)
+        if (call === undefined) {
+          attempt.errors.push(`tool_result for unknown call ${e.callId}`)
+          break
+        }
+        call.status = e.status
+        call.result = e.result
+        if (e.error !== undefined) call.errorCode = e.error.code
+        break
+      }
+      case 'final':
+        attempt.sessionId = e.sessionId
+        attempt.output = e.text
+        attempt.reason = e.reason === null ? null : e.reason.kind
+        break
+      case 'error':
+        attempt.errors.push(`error event: ${e.message}`)
+        break
+    }
+  }
+  return attempt
+}
+
+// --- the launcher's startup check ---------------------------------------------------------------
+// The launcher boots the profile with an empty task before the real run (ADR 0003, #104).
+// Headless refuses an empty task after the startup audit and before any model call, so that
+// refusal is the proof the boot got far enough for the warning to have been printed.
+
+const EMPTY_TASK = /a task is required/
+
+export type StartupCheck =
+  | { ok: true }
+  | { ok: false; why: 'inactive'; report: string[] }
+  | { ok: false; why: 'no-runner'; report: string[] }
+
+// A row that did not activate wins over a boot that stopped short: it names the cause.
+export function startupCheck(stdout: string, stderr: string): StartupCheck {
+  const inactive = inactiveRows(stderr)
+  if (inactive !== undefined) return { ok: false, why: 'inactive', report: inactive.report }
+  const refused = parseEvents(stdout).some((l) => 'event' in l && l.event.type === 'error' && EMPTY_TASK.test(l.event.message))
+  if (refused) return { ok: true }
+  return { ok: false, why: 'no-runner', report: stderr.trimEnd().split('\n').slice(-5) }
+}
+
+// --- --dump-config: the enabled rows ------------------------------------------------------------
+// The dump is a YAML list of rows, one `- ` item per row at the top level. A row is enabled unless
+// its `disabled` is literally `true`. A `disabled` that is anything else, such as an !!js
+// expression, is listed with it, and a row with no id is listed as "(no-id)", so neither slips past
+// the upgrade check's comparison with scripts/upgrade-check/enabled-rows/ (ADR 0001, 0003).
+// Only the row's own top-level keys are read; nested config is skipped.
+
+const KEY = /^(?:- |  )(id|name|disabled): (.*)$/
+
+export function enabledRows(dump: string): string[] {
+  const out: string[] = []
+  let row: { id: string; name: string; disabled: string } | undefined
+  const flush = (): void => {
+    if (row === undefined || row.disabled === 'true') return
+    const expr = row.disabled === '' || row.disabled === 'false' ? '' : ` (disabled: ${row.disabled})`
+    out.push(`${row.id} ${row.name}${expr}`)
+  }
+  for (const line of dump.split('\n')) {
+    if (line.startsWith('- ')) {
+      flush()
+      row = { id: '(no-id)', name: '', disabled: '' }
+    }
+    if (row === undefined) continue
+    const [, key, value] = KEY.exec(line) ?? []
+    if (key !== undefined && value !== undefined) row[key as 'id' | 'name' | 'disabled'] = value
+  }
+  flush()
+  return out
+}
+
+// --- CLI ----------------------------------------------------------------------------------------
+
+// The one line a passed startup check prints.
+export const PASSED = 'startup check passed'
+
+const USAGE = 'usage: dsh-output.ts startup-check <stdout-file> <stderr-file> | enabled-rows < dump.yml'
+
+function main(argv: string[]): number {
+  const [command, ...args] = argv
+  if (command === 'startup-check' && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
+    const result = startupCheck(readFileSync(args[0], 'utf8'), readFileSync(args[1], 'utf8'))
+    if (result.ok) {
+      process.stdout.write(`${PASSED}\n`)
+      return 0
+    }
+    process.stdout.write(`${result.report.join('\n')}\n`)
+    return result.why === 'inactive' ? 10 : 11
+  }
+  if (command === 'enabled-rows' && args.length === 0) {
+    const rows = enabledRows(readFileSync(0, 'utf8'))
+    if (rows.length === 0) {
+      process.stderr.write('dsh-output: the dump lists no rows\n')
+      return 2
+    }
+    process.stdout.write(`${rows.join('\n')}\n`)
+    return 0
+  }
+  process.stderr.write(`${USAGE}\n`)
+  return 2
+}
+
+// Compared as real paths: a path through a symlink, such as macOS's /var, must still run main.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2))
+  } catch (err) {
+    process.stderr.write(`dsh-output: ${err instanceof Error ? err.message : String(err)}\n`)
+    process.exitCode = 2
+  }
+}

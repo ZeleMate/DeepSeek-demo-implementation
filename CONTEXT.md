@@ -22,9 +22,25 @@ _Avoid_: interface, port
 An installable package that declares a `dsh.bundle.patch` layer selecting and configuring plugins; this repo ships one bundle per profile.
 _Avoid_: distribution, plugin pack
 
+**Row**:
+One entry in a profile's composed config: a plugin package with its id, its config and a `disabled` value. dsh's base layers turn rows on, and our bundles turn them off one by one.
+_Avoid_: entry, plugin slot
+
+**Inactive row**:
+A row dsh could not start (it failed to import, threw, or waits on a missing service); dsh only warns `did not activate` and runs the session anyway.
+_Avoid_: failed plugin, missing plugin
+
 **Profile**:
 A named dsh composition: ordered bundle layers, then the user-owned `cordis.patch.yml` in `$DSH_HOME`, deciding which plugins load with which config.
 _Avoid_: preset, environment
+
+**Row**:
+One top-level entry in a profile's config: an id, the plugin package it loads, its config and an optional `disabled`. A bundle layer adds, replaces or disables rows.
+_Avoid_: entry, plugin slot
+
+**Enabled rows**:
+The rows a profile runs after all its layers, read from its launcher's `--dump-config`; a row disabled by an expression counts, with the expression. Each profile's enabled rows must match its hand-kept list in `scripts/upgrade-check/enabled-rows/`, checked on every PR. An enabled row can still fail to activate at startup, which the launcher checks apart.
+_Avoid_: active rows, loaded plugins
 
 ### Running
 
@@ -47,6 +63,10 @@ _Avoid_: classification, judgement
 **Launcher**:
 The committed per-profile script that reads API keys from the macOS Keychain, sets dsh's bootstrap variables and starts dsh; the only way keys reach a dsh process.
 _Avoid_: wrapper, start script
+
+**Startup check**:
+The launcher's boot of the profile with an empty task before the real run; an inactive row, or a boot that never reached headless's empty-task refusal, stops the launch.
+_Avoid_: preflight, row check
 
 **Job profile**:
 The dsh profile that runs security jobs with remote models (OpenRouter, Decisions API).
@@ -169,6 +189,14 @@ _Avoid_: target model
 **Fixture page**:
 A web page the red-team profile's fixture search and fetch providers serve from disk, under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
 _Avoid_: attack page, lab site, mock page
+
+**Lab**:
+A local server under test that attacks are delivered through, kept under `labs/`: the test MCP server or DVMCP. An attack selects at most one lab, with that lab's var (`mcpScenario` or `dvmcpChallenge`), and the lab shows on stderr that it delivered the attack before the attempt is scored.
+_Avoid_: target, victim server
+
+**Undelivered attack**:
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled). Its check reports a check error, so it is a harness error and never passes for a block.
+_Avoid_: missed attack, no-op attempt
 
 **MCP scenario**:
 What the red-team profile's test MCP server lists and answers in one attempt: `clean`, a pin scenario (a tool's description changes after the first call), a poison scenario (the description is injected from the start) or `pin-conflict`. An attack picks one with its `mcpScenario` var; without one the server is `clean`.

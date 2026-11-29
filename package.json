@@ -10,6 +10,7 @@
   "scripts": {
     "dsh": "dsh",
     "check:upgrade": "scripts/upgrade-check/check.sh",
+    "check:rows": "scripts/upgrade-check/rows.sh",
     "check:eval": "tsc -p eval && vitest run --root eval",
     "eval:redteam": "eval/run.sh",
     "check:node": "node --test 'plugins/*/test/*.test.js' 'labs/*/test/*.test.js'"

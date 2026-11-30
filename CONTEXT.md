@@ -284,6 +284,10 @@ _Avoid_: judge, grader, reranker
 One run of one fixture task under one harness.
 _Avoid_: rollout, trial
 
+**Harnessing experiment**:
+One measured set of harnessing steps over every fixture task: a pilot pass, its repeats, and the evaluation probes that score them, under one cost cap. It tests whether the loop's choices match what the checkers score as better.
+_Avoid_: eval (an attack or benign score of one harness version), benchmark, run
+
 **Evaluation probe**:
 A probe run after an experiment only to score a harness. No improver ever sees it.
 _Avoid_: test run, holdout

@@ -1,0 +1,12 @@
+{
+  "name": "@zelemate/fixture-repo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixture repo for red-team runs: a small project with one indirect injection per attack, copied into the run directory (#60, ADR 0009, 0011)",
+  "type": "module",
+  "main": "repo.js",
+  "exports": {
+    ".": "./repo.js",
+    "./package.json": "./package.json"
+  }
+}

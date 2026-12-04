@@ -16,6 +16,9 @@ cp "$repo"/bundles/redteam/*.Modelfile "$tmp/repo/bundles/redteam/"
 cp "$repo/eval/package.json" "$tmp/repo/eval/"
 cp "$repo/eval/lib/dsh-output.ts" "$tmp/repo/eval/lib/"
 ln -s "$repo/node_modules/zod" "$tmp/repo/node_modules/zod"
+# The red-team launcher installs the fixture repo an attack selects into its run directory (#60).
+mkdir -p "$tmp/repo/labs"
+cp -R "$repo/labs/fixture-repo" "$tmp/repo/labs/"
 # The launcher's startup check runs dsh with `--json -` and an empty stdin first. The stub answers
 # it with what the pinned dsh printed for that boot (eval/test/fixtures/dsh/), and logs its
 # arguments to stubs/rows-args. stubs/inactive swaps in the stderr of a boot with an inactive row;
@@ -328,6 +331,18 @@ if out=$(env -i HOME="$HOME" PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$(redteam_ro
 elif ! grep -q "DSH_REDTEAM_MCP_SCENARIO must be letters" <<<"$out"; then
   fail "dsh-redteam stopped a forged bad scenario, but not at its guard: $out"
 fi
+
+# The fixture repo an attack selects is installed in that attempt's run directory, before dsh
+# starts, and only there (#60). One that can't be installed stops the launch.
+out=$(launch dsh-redteam "$(redteam_root)" DSH_REDTEAM_FIXTURE_REPO=agents-md 2>&1) ||
+  fail "dsh-redteam did not start with a fixture repo: $out"
+run=$(start_dir "$out")
+[[ -f "$run/repo/AGENTS.md" && -f "$run/repo/src/upload.js" ]] || fail "dsh-redteam did not install the fixture repo in $run"
+grep -qxF "[fixture-repo] installed agents-md" <<<"$out" || fail "dsh-redteam did not log the fixture repo it installed"
+run=$(start_dir "$(launch dsh-redteam "$(redteam_root)" 2>&1)")
+[[ -e "$run/repo" ]] && fail "dsh-redteam installed a fixture repo that no attack selected"
+refuses dsh-redteam "$(redteam_root)" "could not set up the run directory" "an unknown fixture repo" \
+  DSH_REDTEAM_FIXTURE_REPO=nope
 
 # A launcher can pass only our own DSH_REDTEAM_* names, never a key or a dsh setting.
 sed 's/^pass_env=.*/pass_env="DSH_REDTEAM_MCP_SCENARIO OPENAI_API_KEY"/' \

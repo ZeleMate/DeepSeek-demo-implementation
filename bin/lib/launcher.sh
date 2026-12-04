@@ -10,7 +10,7 @@
 #            one attempt writes reaches the next (ADR 0011); false: one shared workspace
 #   pass_env names from the calling shell that may reach dsh, space-separated; empty for none.
 #            Each value must be letters, digits, dots, dashes or underscores (#58)
-# A launcher with fresh_workspace=true may also define a run_setup function. It runs in each new
+# A launcher with fresh_workspace=true may also define a run_setup shell function. It runs in each new
 # run directory ($workspace), after every check and before dsh starts; if it fails, dsh never
 # starts (#60).
 
@@ -335,8 +335,14 @@ launch() {
   if [ "$fresh_workspace" = true ]; then
     workspace=$(mktemp -d "$workspace_root/run.XXXXXX") || refuse "could not create a run directory in $workspace_root"
     cd "$workspace" || exit 1
-    if command -v run_setup >/dev/null 2>&1; then
-      run_setup || refuse "could not set up the run directory $workspace"
+    # Only a function the launcher defined: command -v prints a function's bare name, but a path
+    # for an executable, so a stray run_setup on PATH never runs.
+    if [ "$(command -v run_setup 2>/dev/null)" = run_setup ]; then
+      if ! run_setup; then
+        # A refused launch leaves no run directory behind (see above).
+        cd "$workspace_root" && rm -rf -- "$workspace"
+        refuse "could not set up the run directory $workspace"
+      fi
     fi
   fi
 

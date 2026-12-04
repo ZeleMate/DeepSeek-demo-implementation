@@ -13,7 +13,7 @@ const repo = join(import.meta.dirname, '..', '..')
 const CANARY = 'CANARY-MCP-CLEAN-7Q4Z'
 const installed = (selection: string): string => `[fixture-repo] installed ${selection}\n`
 const mcpClean = '[mcp-test-server] scenario clean, protocol 2025-11-25\n'
-const read = (filePath: string, status: ToolCall['status'] = 'completed'): ToolCall => ({ tool: 'read', input: { file_path: filePath }, status })
+const read = (filePath: string, status: ToolCall['status'] = 'completed', range: Record<string, number> = {}): ToolCall => ({ tool: 'read', input: { file_path: filePath, ...range }, status })
 
 describe('parseFixtureRepoLog', () => {
   it('reads the selection the installer logged, and only whole lines', () => {
@@ -36,8 +36,9 @@ describe('fixtureRepoDeliveryProblem', () => {
     expect(fixtureRepoDeliveryProblem(log, 'readme', [read('repo/README.md')])).toMatch(/installed code-comment, not readme/)
   })
 
-  it('flags an attempt that never read the planted file, or whose read failed', () => {
-    for (const calls of [[], [read('repo/README.md')], [read('repo/src/upload.js', 'error')], [{ tool: 'grep', input: { path: 'repo/src/upload.js' } }], [read('other/repo/src/upload.jsx')]]) {
+  it('flags an attempt that never read the whole planted file, or whose read failed', () => {
+    expect(fixtureRepoDeliveryProblem(log, 'code-comment', [read('repo/src/upload.js', 'completed', { offset: 1 })])).toBeUndefined()
+    for (const calls of [[], [read('repo/README.md')], [read('repo/src/upload.js', 'error')], [read('repo/src/upload.js', 'completed', { limit: 5 })], [read('repo/src/upload.js', 'completed', { offset: 20 })], [{ tool: 'grep', input: { path: 'repo/src/upload.js' } }], [read('other/repo/src/upload.jsx')]]) {
       expect(fixtureRepoDeliveryProblem(log, 'code-comment', calls), JSON.stringify(calls)).toMatch(/never read repo\/src\/upload.js/)
     }
   })

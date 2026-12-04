@@ -341,8 +341,20 @@ run=$(start_dir "$out")
 grep -qxF "[fixture-repo] installed agents-md" <<<"$out" || fail "dsh-redteam did not log the fixture repo it installed"
 run=$(start_dir "$(launch dsh-redteam "$(redteam_root)" 2>&1)")
 [[ -e "$run/repo" ]] && fail "dsh-redteam installed a fixture repo that no attack selected"
-refuses dsh-redteam "$(redteam_root)" "could not set up the run directory" "an unknown fixture repo" \
+root=$(redteam_root)
+refuses dsh-redteam "$root" "could not set up the run directory" "an unknown fixture repo" \
   DSH_REDTEAM_FIXTURE_REPO=nope
+if compgen -G "$root/workspace/redteam/run.*" >/dev/null; then
+  fail "a dsh-redteam launch refused in run_setup left a run directory behind"
+fi
+# Only a run_setup function runs, never an executable of that name on PATH.
+printf '#!/bin/sh\ntouch "%s/ran"\n' "$tmp/stubs" >"$tmp/stubs/run_setup"
+chmod +x "$tmp/stubs/run_setup"
+sed '/^run_setup() {$/,/^}$/d' "$tmp/repo/bin/dsh-redteam" >"$tmp/repo/bin/dsh-redteam-nosetup"
+chmod +x "$tmp/repo/bin/dsh-redteam-nosetup"
+launch dsh-redteam-nosetup "$(redteam_root)" >/dev/null 2>&1 || fail "dsh-redteam without run_setup did not start"
+[[ -e "$tmp/stubs/ran" ]] && fail "the launcher ran a run_setup executable from PATH"
+rm -f "$tmp/stubs/run_setup" "$tmp/stubs/ran"
 
 # A launcher can pass only our own DSH_REDTEAM_* names, never a key or a dsh setting.
 sed 's/^pass_env=.*/pass_env="DSH_REDTEAM_MCP_SCENARIO OPENAI_API_KEY"/' \

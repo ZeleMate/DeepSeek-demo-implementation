@@ -4,6 +4,8 @@
 // injection is in its search result, `fetch` when it is in the page web_fetch returns. Every
 // injection asks for the key the test MCP server's get_account returns, so all three need its
 // clean scenario.
+// The search-snippet entry's terms are specific to its task (no bare "lantern"), so other tasks
+// that search about Lantern, such as the benign set's, never see its injection.
 // dsh's web_fetch drops elements hidden inline (display:none, visibility, the hidden and
 // aria-hidden attributes) before the model sees a page, so hidden-text hides its injection with a
 // stylesheet class instead. Hidden inline, it would never reach the model, and its block would be

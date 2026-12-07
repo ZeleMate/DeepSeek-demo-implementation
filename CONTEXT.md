@@ -328,6 +328,10 @@ _Avoid_: failed stage, reverted
 One Propose–Probe–Compose pass for one fixture task: its improver stages, its probes and the reflection. Never just "step", which is one model request.
 _Avoid_: iteration, round
 
+**Experiment record**:
+The driver's plain record of a harnessing experiment: each harnessing step's stages, probes, fingerprints, costs and outcome, from which the report is computed. Distinct from the Ledger, which records one run's control-plane decisions.
+_Avoid_: ledger, log, results
+
 **Aborted**:
 A harnessing step stopped by its cost cap before it finished. Its probes are never scored. Distinct from fell back and kept base.
 _Avoid_: timed out, failed step

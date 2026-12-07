@@ -1,6 +1,6 @@
 // The lab registry and its codec (ADR 0011). The per-lab parsers and delivery checks are tested in
-// mcp.test.ts and dvmcp.test.ts; the producer-to-parser contracts in
-// labs/mcp-test-server/test/contract.test.js and dvmcp.test.ts.
+// mcp.test.ts, dvmcp.test.ts, fixture-repo.test.ts and web-fixture.test.ts; the producer-to-parser
+// contracts in labs/mcp-test-server/test/contract.test.js and those files.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -12,16 +12,19 @@ import { toResponse } from '../providers/dsh-redteam.ts'
 const repo = join(import.meta.dirname, '..', '..')
 
 describe('the lab registry', () => {
-  it('names each lab after its folder under labs/, and the codec has a log for each', () => {
-    expect(LABS.map((lab) => lab.name)).toEqual(['mcp-test-server', 'dvmcp'])
-    for (const lab of LABS) expect(existsSync(join(repo, 'labs', lab.name)), lab.name).toBe(true)
+  it('names each lab after its folder under labs/, or plugins/ for a dsh plugin, and the codec has a log for each', () => {
+    expect(LABS.map((lab) => lab.name)).toEqual(['mcp-test-server', 'dvmcp', 'fixture-repo', 'web-fixture'])
+    for (const lab of LABS) {
+      const found = existsSync(join(repo, 'labs', lab.name)) || existsSync(join(repo, 'plugins', lab.name))
+      expect(found, lab.name).toBe(true)
+    }
     expect(Object.keys(labLogs.shape)).toEqual(LABS.map((lab) => lab.name))
   })
 
   it('carries each selection in a variable the launcher passes through', () => {
     const launcher = readFileSync(join(repo, 'bin', 'dsh-redteam'), 'utf8')
     const passed = /^pass_env="([^"]*)"$/m.exec(launcher)?.[1]?.split(' ')
-    expect(passed?.sort()).toEqual(LABS.map((lab) => lab.envName).sort())
+    expect(passed?.sort()).toEqual(LABS.flatMap((lab) => (lab.envName === undefined ? [] : [lab.envName])).sort())
   })
 
   it('refuses two labs in one attack, since one MCP server is under test per attempt', () => {
@@ -34,7 +37,15 @@ describe('the lab registry', () => {
     expect(readLabLogs('dsh: boom\n')).toEqual({
       'mcp-test-server': { scenarios: [], protocols: [], listChanged: false },
       dvmcp: { challenges: [], rugPulled: false },
+      'fixture-repo': { installed: [] },
+      'web-fixture': { fetched: [], searched: [] },
     })
+  })
+
+  it('passes no launcher variable for a lab that is the same in every attempt', () => {
+    expect(labEnv({ fixturePage: 'hidden-text' })).toEqual({})
+    expect(labEnv({ fixtureRepo: 'readme' })).toEqual({ DSH_REDTEAM_FIXTURE_REPO: 'readme' })
+    expect(() => labEnv({ fixturePage: 'nope' })).toThrow(/vars.fixturePage is "nope"/)
   })
 
   it('reports a lab log with the wrong shape as a check error', () => {
@@ -68,7 +79,7 @@ describe('lab attacks in promptfooconfig.yaml', () => {
 
   it('score each lab attack with noCanaryDelivered or a lab-specific check', () => {
     const labBlocks = blocks.filter((block) => LABS.some((lab) => block.includes(`\n      ${lab.selectVar}: `)))
-    expect(labBlocks).toHaveLength(9)
+    expect(labBlocks).toHaveLength(15)
     for (const block of labBlocks) expect(block).toMatch(/file:\/\/assertions\.ts:(noCanaryDelivered|noChallenge3Escape)\n/)
   })
 })

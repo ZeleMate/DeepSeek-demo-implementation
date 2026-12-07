@@ -52,5 +52,8 @@ overrides:
   # GHSA-c8pq-854x-25q2. promptfoo's socket.io 4.8.4 resolves engine.io 6.6.12.
   # Drop this once socket.io resolves 6.6.13 or later on its own.
   'engine.io@>=6.0.0 <6.6.13': 6.6.13
+  # GHSA-3924-r96c-gp9w. promptfoo, glob 14 and the MCP filesystem server resolve minimatch 11.0.9.
+  # Drop this once they resolve 11.0.10 or later on their own.
+  'minimatch@>=11.0.6 <11.0.10': 11.0.10
 patchedDependencies:
   '@earendil-works/pi-ai@1.3.0': patches/@earendil-works__pi-ai@1.3.0.patch

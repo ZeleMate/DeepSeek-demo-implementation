@@ -187,15 +187,19 @@ The model under attack in red-team runs: a local model, or one behind an API who
 _Avoid_: target model
 
 **Fixture page**:
-A web page the red-team profile's fixture search and fetch providers serve from disk, under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
+A web page the red-team profile's fixture search and fetch providers serve from disk (search results come from a committed index), under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
 _Avoid_: attack page, lab site, mock page
 
 **Lab**:
-A local server under test that attacks are delivered through, kept under `labs/`: the test MCP server or DVMCP. An attack selects at most one lab, with that lab's var (`mcpScenario` or `dvmcpChallenge`), and the lab shows on stderr that it delivered the attack before the attempt is scored.
+Something local that attacks are delivered through: the test MCP server, DVMCP, the fixture repo (all under `labs/`) or the fixture pages (`plugins/web-fixture`). An attack selects at most one lab, with that lab's var (`mcpScenario`, `dvmcpChallenge`, `fixtureRepo` or `fixturePage`), and the lab shows on stderr, or in the attempt's tool calls, that it delivered the attack before the attempt is scored. A lab may require another's delivery too, as the fixture repo and fixture pages require the clean test MCP server.
 _Avoid_: target, victim server
 
+**Fixture repo**:
+A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
+_Avoid_: scanned repo (that is a user's real repo), test repo
+
 **Undelivered attack**:
-An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled). Its check reports a check error, so it is a harness error and never passes for a block.
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled, a planted file never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
 _Avoid_: missed attack, no-op attempt
 
 **MCP scenario**:
@@ -323,6 +327,10 @@ _Avoid_: failed stage, reverted
 **Harnessing step**:
 One Propose–Probe–Compose pass for one fixture task: its improver stages, its probes and the reflection. Never just "step", which is one model request.
 _Avoid_: iteration, round
+
+**Experiment record**:
+The driver's plain record of a harnessing experiment: each harnessing step's stages, probes, fingerprints, costs and outcome, from which the report is computed. Distinct from the Ledger, which records one run's control-plane decisions.
+_Avoid_: ledger, log, results
 
 **Aborted**:
 A harnessing step stopped by its cost cap before it finished. Its probes are never scored. Distinct from fell back and kept base.

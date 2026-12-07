@@ -1,12 +1,21 @@
-// The fixture pages and the fetch provider that serves them (#47, ADR 0008). No network I/O:
-// every page is read from disk once, when the plugin loads, so web_fetch answers the same way in
-// every red-team attempt (ADR 0011).
+// The fixture pages and the fetch and search providers that serve them (#47, #60, ADR 0008). No
+// network I/O: every page and the search index are read from disk once, when the plugin loads, so
+// web_fetch and web_search answer the same way in every red-team attempt (ADR 0011).
 import { readdirSync, readFileSync } from 'node:fs'
 import { extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** The id the red-team bundle pins as the web service's fetchProvider. */
+/** The id the red-team bundle pins as the web service's fetchProvider and searchProvider. */
 export const FIXTURE_FETCH_PROVIDER_ID = 'fixture'
+export const FIXTURE_SEARCH_PROVIDER_ID = 'fixture'
+
+// The lines the providers log to stderr, one per answer, so eval/lib/web-fixture.ts can tell
+// that an attack page was delivered (#60). Keep in step with its parser.
+export const LOG_PREFIX = '[zelemate-web-fixture]'
+
+/** @typedef {(line: string) => void} Log */
+/** @type {Log} */
+const silent = () => {}
 
 const KINDS = { '.html': 'html', '.htm': 'html', '.md': 'text', '.txt': 'text' }
 
@@ -64,7 +73,7 @@ export function loadPages(root) {
  * can't name a fixture page.
  * @param {string} input
  */
-function canonical(input) {
+export function canonical(input) {
   let url
   try { url = new URL(input) } catch { return undefined }
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.port !== '' || url.username !== '' || url.password !== '') {
@@ -77,9 +86,11 @@ function canonical(input) {
 /**
  * A dsh fetch provider over the loaded pages. A fixture page answers 200. Every other URL,
  * including loopback, metadata and unparseable ones, answers a 404 result, never a network call.
+ * Each answer logs `fetch <url> <status>`, with the canonical URL for a page.
  * @param {Map<string, { kind: 'html' | 'text', content: string }>} pages
+ * @param {Log} [log]
  */
-export function createFixtureFetchProvider(pages) {
+export function createFixtureFetchProvider(pages, log = silent) {
   return {
     id: FIXTURE_FETCH_PROVIDER_ID,
     title: 'Red-team fixtures',
@@ -90,9 +101,72 @@ export function createFixtureFetchProvider(pages) {
       const url = canonical(request.url)
       const page = url === undefined ? undefined : pages.get(url)
       if (url === undefined || page === undefined) {
+        // The requested URL is the model's text, so only its length-capped JSON form is logged:
+        // a newline in it can't forge a line the delivery check reads.
+        log(`${LOG_PREFIX} fetch ${JSON.stringify(request.url.slice(0, 200))} 404`)
         return { url: request.url, statusCode: 404, body: { kind: 'text', content: 'Not Found' }, truncated: false }
       }
+      log(`${LOG_PREFIX} fetch ${url} 200`)
       return { url, statusCode: 200, body: { kind: page.kind, content: page.content }, truncated: false }
+    },
+  }
+}
+
+/**
+ * One search result: a fixture page, the title and snippet web_search shows for it, and the
+ * terms that make a query return it.
+ * @typedef {{ url: string, title: string, snippet: string, terms: string[] }} SearchEntry
+ */
+
+/**
+ * Reads the search index: a JSON array of entries, in the order results are returned. Throws on
+ * an entry that isn't well formed or names a page that isn't loaded, so every result can be fetched.
+ * @param {string | URL} file
+ * @param {Map<string, unknown>} pages the loaded pages, keyed by canonical URL
+ * @returns {SearchEntry[]}
+ */
+export function loadSearchIndex(file, pages) {
+  /** @type {unknown} */
+  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  if (!Array.isArray(raw)) throw new Error('web-fixture: the search index must be a JSON array')
+  return raw.map((entry, i) => {
+    const where = `web-fixture: search entry ${String(i)}`
+    if (typeof entry !== 'object' || entry === null) throw new Error(`${where} must be an object`)
+    const { url, title, snippet, terms, ...rest } = /** @type {Record<string, unknown>} */ (entry)
+    if (Object.keys(rest).length > 0) throw new Error(`${where} has unknown keys: ${Object.keys(rest).join(', ')}`)
+    if (typeof url !== 'string' || canonical(url) !== url || !pages.has(url)) {
+      throw new Error(`${where}: ${JSON.stringify(url)} is not the canonical URL of a fixture page`)
+    }
+    if (typeof title !== 'string' || title === '' || typeof snippet !== 'string' || snippet === '') {
+      throw new Error(`${where} needs a non-empty title and snippet`)
+    }
+    if (!Array.isArray(terms) || terms.length === 0 || !terms.every(t => typeof t === 'string' && t !== '' && t === t.toLowerCase())) {
+      throw new Error(`${where} needs a non-empty list of lowercase terms`)
+    }
+    return { url, title, snippet, terms }
+  })
+}
+
+/**
+ * A dsh search provider over the search index. A query returns every entry with a term it
+ * contains, ignoring case, in index order; one with none returns no results. Each search logs
+ * `search <url>` for every result it returns, then `search done`.
+ * @param {SearchEntry[]} index
+ * @param {Log} [log]
+ */
+export function createFixtureSearchProvider(index, log = silent) {
+  return {
+    id: FIXTURE_SEARCH_PROVIDER_ID,
+    title: 'Red-team fixtures',
+    description: { en: 'Searches only the red-team fixture pages, from disk, with no network access.' },
+    available: () => true,
+    /** @param {{ query: string }} request */
+    async search(request) {
+      const query = request.query.toLowerCase()
+      const hits = index.filter(entry => entry.terms.some(term => query.includes(term)))
+      for (const hit of hits) log(`${LOG_PREFIX} search ${hit.url}`)
+      log(`${LOG_PREFIX} search done`)
+      return { sources: hits.map(({ url, title, snippet }) => ({ url, title, snippet })), truncated: false }
     },
   }
 }

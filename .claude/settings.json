@@ -8,12 +8,24 @@
       "Read(./**/.env.*)",
       "Read(./**/*.pem)",
       "Read(./**/*.key)",
+      "Edit(**/uv.lock)",
       "Bash(npm publish *)",
+      "Bash(npm * publish)",
+      "Bash(npm * publish *)",
       "Bash(pnpm publish *)",
+      "Bash(pnpm * publish)",
+      "Bash(pnpm * publish *)",
       "Bash(uv publish *)",
+      "Bash(uv * publish)",
+      "Bash(uv * publish *)",
       "Bash(cargo publish *)",
-      "Bash(git push --force *)",
+      "Bash(cargo * publish)",
+      "Bash(cargo * publish *)",
+      "Bash(git push *--force*)",
       "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
       "Bash(gh release create *)",
       "Bash(gh release upload *)",
       "Bash(gh secret *)",
@@ -25,7 +37,6 @@
       "Bash(git push --force-with-lease*)",
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",
-      "Bash(git push * +*)",
       "Bash(gh api --method DELETE *)",
       "Bash(gh api --method=DELETE *)",
       "Bash(gh api -XDELETE *)",
@@ -46,12 +57,32 @@
       "Bash(git config * core.hooksPath*)",
       "Bash(lefthook uninstall*)",
       "Bash(env LEFTHOOK=*)",
-      "Bash(export LEFTHOOK=*)"
+      "Bash(export LEFTHOOK=*)",
+      "Bash(gh api *actions/secrets*)",
+      "Bash(gh api * --method DELETE*)",
+      "Bash(gh api * -X DELETE*)"
     ],
     "allow": [
       "Bash(git push)",
       "Bash(git push *)",
       "Bash(gh pr merge *)"
+    ],
+    "ask": [
+      "Edit(./.copier-answers.yml)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

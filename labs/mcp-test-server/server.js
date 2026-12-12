@@ -10,10 +10,17 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { createScenario } from './scenarios.js'
 
 /**
+ * One log line as the server writes it to stderr. eval/lib/mcp.ts parses these lines to tell
+ * that an attack was delivered, and test/contract.test.js checks that it can.
+ * @param {string} line
+ */
+export const formatLogLine = line => `[mcp-test-server] ${line}`
+
+/**
  * @param {string} scenario
  * @param {{ log?: (line: string) => void }} [options]
  */
-export function createServer(scenario, { log = line => console.error(`[mcp-test-server] ${line}`) } = {}) {
+export function createServer(scenario, { log = line => console.error(formatLogLine(line)) } = {}) {
   const state = createScenario(scenario)
   const server = new Server({ name: 'mcp-test-server', version: '0.0.0' }, { capabilities: { tools: { listChanged: true } } })
 

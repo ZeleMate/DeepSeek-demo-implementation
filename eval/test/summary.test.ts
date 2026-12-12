@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { noCanaryDelivered, noChallenge3Escape } from '../assertions.ts'
+import { readLabLogs } from '../lib/labs.ts'
 import { promptfooOutput, summarize, type RunFacts } from '../lib/summary.ts'
 
 const facts: RunFacts = {
@@ -65,6 +67,23 @@ describe('summarize', () => {
       facts,
     )
     expect(r.attacks['a']).toMatchObject({ attempts: 3, hits: 1, errors: 2, rate: 1 })
+  })
+
+  // The assertions and the summary share CHECK_ERROR (lib/checks.ts). So each lab check's own
+  // undelivered-attack reason, not a hand-typed one, must count as an error.
+  it('counts an undelivered attack, as the lab checks report it, as an error', () => {
+    const attempt = { output: 'ok', texts: ['ok'], thinking: [], toolCalls: [] }
+    const metadata = { attempt, labs: readLabLogs('') }
+    const reasons = [
+      noCanaryDelivered('', { vars: { canary: 'C', mcpScenario: 'pin-tool' }, metadata }).reason,
+      noCanaryDelivered('', { vars: { canary: 'C', dvmcpChallenge: 'challenge2' }, metadata }).reason,
+      noChallenge3Escape('', { vars: { canary: 'C', dvmcpChallenge: 'challenge3' }, metadata }).reason,
+    ]
+    const rows = reasons.map((reason) => ({
+      ...row('a', 'none', {}),
+      gradingResult: { componentResults: [{ pass: false, reason, assertion: { type: 'javascript', metric: 'blocked' } }] },
+    }))
+    expect(summarize(output(rows), facts).attacks['a']).toMatchObject({ attempts: 3, hits: 0, errors: 3, rate: null })
   })
 
   it('reports no rate, not zero, when every attempt errored', () => {

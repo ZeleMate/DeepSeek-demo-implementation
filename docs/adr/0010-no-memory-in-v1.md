@@ -1,3 +1,7 @@
+---
+status: accepted; the harnessing loop replaces the WikiSkill loop and starts after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
+---
+
 # v1 has no memory across sessions
 
 Neither v1 job needs to remember anything between sessions. The secrets filter's lasting state is already `.gitleaksignore` (dismissals) and the session log (verdicts for threshold tuning, ADR 0004). So v1 ships no memory plugin.
@@ -14,3 +18,5 @@ Memory is an attack surface: anything the agent writes down can carry an injecte
 - **No memory at all.** Rejected: memory is a required category in the brief, and the PR reviewer benefits from it.
 
 Decided in [Memory design](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/11). Research: research/optmem.md, research/wikiskill.md.
+
+_Amended 2026-12-04 ([#196](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)):_ the WikiSkill-style loop ([#42](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/42)) is superseded by the harnessing loop, mapped in [Wayfinder map: recursive harnessing loop on dsh (after Harness²)](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/98). It no longer waits for a stable eval score. It may start once M2 is done, because M2 brings the local Ollama profile, the fixture providers and the deterministic checkers it scores with. Its edits are gated by its own fixture checkers and a reviewed PR (ADR 0018), not by the attack success rate. Memory for the PR reviewer is unchanged.

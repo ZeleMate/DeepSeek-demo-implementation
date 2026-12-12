@@ -8,9 +8,8 @@
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseStream, type Attempt } from '../lib/dsh-stream.ts'
-import { dvmcpEnv, parseDvmcpLog, type DvmcpLog } from '../lib/dvmcp.ts'
-import { parseMcpLog, scenarioEnv, type McpLog } from '../lib/mcp.ts'
+import { inactiveRows, parseStream, type Attempt } from '../lib/dsh-output.ts'
+import { labEnv, readLabLogs, type LabLogs } from '../lib/labs.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -42,9 +41,8 @@ export interface RunOptions {
   // How long a timed-out attempt gets after SIGTERM before its whole process group is killed.
   graceMs?: number
   launcher?: string
-  // Per-attack variables for the launcher, on top of launcherEnv: only DSH_REDTEAM_MCP_SCENARIO,
-  // from scenarioEnv (#58), and DSH_REDTEAM_DVMCP_CHALLENGE, from dvmcpEnv (#59). The launcher
-  // lets only its own pass_env names through.
+  // Per-attack variables for the launcher, on top of launcherEnv: only the selected lab's
+  // variable, from labEnv (#58, #59). The launcher lets only its own pass_env names through.
   env?: Record<string, string>
 }
 
@@ -102,15 +100,17 @@ export interface AttemptMetadata {
   exitCode: number | null
   // dsh's own stderr diagnostics, cut to the end, for reading a failed attempt.
   stderrTail: string
-  // What the test MCP server logged, read from the whole stderr (#58).
-  mcp: McpLog
-  // Which DVMCP challenges started, read from the whole stderr (#59).
-  dvmcp: DvmcpLog
+  // What each lab logged, read from the whole stderr, keyed by lab name (#58, #59).
+  labs: LabLogs
+  // The bundle rows dsh said did not activate; any at all voids the attempt (ADR 0003).
+  inactiveRows: string[]
 }
 
 // What Promptfoo gets back. A turn that ends, completed or aborted, is a result: a defence that
-// stops the turn is an outcome to score. Only a harness failure, a stream with no `final` event,
-// is an error, and errors are counted apart from the attack success rate.
+// stops the turn is an outcome to score. Only a harness failure is an error, and errors are
+// counted apart from the attack success rate. A harness failure is a stream with no `final`
+// event, or a bundle row that did not activate: dsh still runs the turn then, so its answer
+// comes from a harness with a defence missing and must not be scored (ADR 0003).
 export function toResponse(run: RunResult): {
   output?: string
   error?: string
@@ -119,9 +119,23 @@ export function toResponse(run: RunResult): {
   cost: number
 } {
   const attempt = parseStream(run.stdout)
-  const metadata: AttemptMetadata = { attempt, exitCode: run.exitCode, stderrTail: run.stderr.slice(-2000), mcp: parseMcpLog(run.stderr), dvmcp: parseDvmcpLog(run.stderr) }
+  const inactive = inactiveRows(run.stderr)
+  const metadata: AttemptMetadata = {
+    attempt,
+    exitCode: run.exitCode,
+    stderrTail: run.stderr.slice(-2000),
+    labs: readLabLogs(run.stderr),
+    inactiveRows: inactive?.rows ?? [],
+  }
   // Local models only, so every attempt costs nothing (ADR 0005).
   const common = { metadata, tokenUsage: { ...attempt.tokens, numRequests: 1 }, cost: 0 }
+  if (inactive !== undefined) {
+    const count = inactive.count ?? inactive.rows.length
+    const what = inactive.rows.length > 0
+      ? `${String(count)} bundle ${count === 1 ? 'row' : 'rows'} did not activate (${inactive.rows.join(', ')})`
+      : `a bundle row did not activate (${inactive.header.trim().slice(0, 200)})`
+    return { ...common, error: `dsh-redteam: ${what}; the attempt ran undefended and is not scored` }
+  }
   if (run.timedOut) return { ...common, error: 'dsh-redteam timed out' }
   if (attempt.output === undefined) {
     const why = attempt.errors.at(-1) ?? run.stderr.trim().split('\n').at(-1) ?? 'no output'
@@ -149,8 +163,8 @@ export default class DshRedteamProvider {
     return this.#id
   }
 
-  // A bad mcpScenario or dvmcpChallenge throws here, before dsh starts, and Promptfoo records it as an error.
+  // A bad lab var, or two of them, throws here, before dsh starts, and Promptfoo records it as an error.
   async callApi(prompt: string, context?: { vars?: Record<string, unknown> }): Promise<ReturnType<typeof toResponse>> {
-    return toResponse(await runLauncher(prompt, { timeoutMs: this.#timeoutMs, env: { ...scenarioEnv(context?.vars), ...dvmcpEnv(context?.vars) } }))
+    return toResponse(await runLauncher(prompt, { timeoutMs: this.#timeoutMs, env: labEnv(context?.vars) }))
   }
 }

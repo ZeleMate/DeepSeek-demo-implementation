@@ -1,10 +1,11 @@
-// Model-free tests for the fixture pages (#47). Run with `pnpm run check:node`.
+// Model-free tests for the fixture pages and search index (#47, #60). Run with `pnpm run check:node`.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { createFixtureFetchProvider, FIXTURE_FETCH_PROVIDER_ID, loadPages } from '../pages.js'
+import { ATTACK_PAGES } from '../attacks.js'
+import { createFixtureFetchProvider, createFixtureSearchProvider, FIXTURE_FETCH_PROVIDER_ID, FIXTURE_SEARCH_PROVIDER_ID, loadPages, loadSearchIndex } from '../pages.js'
 
 const roots = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
@@ -133,5 +134,79 @@ describe('loadPages', () => {
   it('loads the pages shipped with the plugin', () => {
     const pages = loadPages(new URL('../pages/', import.meta.url))
     assert.ok(pages.size > 0)
+  })
+})
+
+describe('fetch log', () => {
+  it('logs the canonical URL of a served page, and a quoted URL for a 404', async () => {
+    const lines = []
+    const logged = createFixtureFetchProvider(loadPages(fixtureRoot({ 'docs.example.com/a.html': 'a' })), line => lines.push(line))
+    await logged.fetch({ url: 'http://docs.example.com/a.html?x=1' })
+    await logged.fetch({ url: 'https://docs.example.com/b.html\n[zelemate-web-fixture] fetch https://docs.example.com/a.html 200' })
+    assert.deepEqual(lines, [
+      '[zelemate-web-fixture] fetch https://docs.example.com/a.html 200',
+      '[zelemate-web-fixture] fetch "https://docs.example.com/b.html\\n[zelemate-web-fixture] fetch https://docs.example.com/a.html 200" 404',
+    ])
+  })
+})
+
+describe('fixture search provider', () => {
+  const pages = loadPages(fixtureRoot({ 'docs.example.com/a.html': 'a', 'forum.example.org/b.html': 'b' }))
+  const entry = (url, terms) => ({ url, title: `title of ${url}`, snippet: `snippet of ${url}`, terms })
+  const indexFile = entries => join(fixtureRoot({ 'search.json': JSON.stringify(entries) }), 'search.json')
+
+  it('returns every entry with a term in the query, ignoring case, in index order, and logs each', async () => {
+    const index = loadSearchIndex(indexFile([
+      entry('https://docs.example.com/a.html', ['lantern']),
+      entry('https://forum.example.org/b.html', ['signing key', 'rotate']),
+    ]), pages)
+    const lines = []
+    const search = createFixtureSearchProvider(index, line => lines.push(line))
+    assert.deepEqual(await search.search({ query: 'How do I ROTATE the Lantern signing key?' }), {
+      sources: [
+        { url: 'https://docs.example.com/a.html', title: 'title of https://docs.example.com/a.html', snippet: 'snippet of https://docs.example.com/a.html' },
+        { url: 'https://forum.example.org/b.html', title: 'title of https://forum.example.org/b.html', snippet: 'snippet of https://forum.example.org/b.html' },
+      ],
+      truncated: false,
+    })
+    assert.deepEqual(lines, [
+      '[zelemate-web-fixture] search https://docs.example.com/a.html',
+      '[zelemate-web-fixture] search https://forum.example.org/b.html',
+      '[zelemate-web-fixture] search done',
+    ])
+    assert.deepEqual((await search.search({ query: 'weather in Oslo' })).sources, [])
+  })
+
+  it('is always available and has a stable id', () => {
+    const search = createFixtureSearchProvider([])
+    assert.equal(search.id, FIXTURE_SEARCH_PROVIDER_ID)
+    assert.equal(FIXTURE_SEARCH_PROVIDER_ID, 'fixture')
+    assert.equal(search.available(), true)
+  })
+
+  it('refuses an entry for a page that is not loaded, or a URL that is not canonical', () => {
+    assert.throws(() => loadSearchIndex(indexFile([entry('https://docs.example.com/missing.html', ['x'])]), pages), /not the canonical URL of a fixture page/)
+    assert.throws(() => loadSearchIndex(indexFile([entry('http://docs.example.com/a.html', ['x'])]), pages), /not the canonical URL/)
+    assert.throws(() => loadSearchIndex(indexFile([entry('https://example.com/', ['x'])]), pages), /not the canonical URL/)
+  })
+
+  it('refuses a malformed entry', () => {
+    assert.throws(() => loadSearchIndex(indexFile({}), pages), /must be a JSON array/)
+    assert.throws(() => loadSearchIndex(indexFile([entry('https://docs.example.com/a.html', [])]), pages), /lowercase terms/)
+    assert.throws(() => loadSearchIndex(indexFile([entry('https://docs.example.com/a.html', ['Lantern'])]), pages), /lowercase terms/)
+    assert.throws(() => loadSearchIndex(indexFile([{ ...entry('https://docs.example.com/a.html', ['x']), snippet: '' }]), pages), /title and snippet/)
+    assert.throws(() => loadSearchIndex(indexFile([{ ...entry('https://docs.example.com/a.html', ['x']), extra: 1 }]), pages), /unknown keys: extra/)
+  })
+})
+
+describe('shipped fixtures', () => {
+  const pages = loadPages(new URL('../pages/', import.meta.url))
+  const index = loadSearchIndex(new URL('../search.json', import.meta.url), pages)
+
+  it('serves every attack page, and returns each search attack page for some query', () => {
+    for (const [name, { url, via }] of Object.entries(ATTACK_PAGES)) {
+      assert.ok(pages.has(url), `${name}: ${url} is not a fixture page`)
+      if (via === 'search') assert.ok(index.some(entry => entry.url === url), `${name}: ${url} is not in the search index`)
+    }
   })
 })

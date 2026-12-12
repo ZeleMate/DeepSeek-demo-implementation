@@ -69,18 +69,19 @@
 
 # No dsh search or fetch: they send queries to DeepSeek's API or the public web, and since
 # dsh 0.2.2 web-fetch-http also reaches loopback, private and metadata addresses, Ollama's API
-# included (#47). web_fetch here is served by our fixture fetch provider, which reads its pages
-# from disk and answers 404 to every other URL (ADR 0008). The web row pins it, so if our plugin
-# fails to load, every fetch fails with WEB_PROVIDER_CONFIGURED_MISSING instead of picking another
-# provider (ADR 0003). web_search stays off until the fixture search provider lands (#60).
+# included (#47). web_fetch and web_search here are served by our fixture providers, which read
+# their pages and search results from disk; web_fetch answers 404 to every other URL (ADR 0008,
+# #60). The web row pins both, so if our plugin fails to load, every fetch and search fails with
+# WEB_PROVIDER_CONFIGURED_MISSING instead of picking another provider (ADR 0003).
 - id: web
   disabled: false
   config:
+    searchProvider: fixture
     fetchProvider: fixture
 - id: tool-web
   disabled: false
   config:
-    search: false
+    search: true
     fetch: true
 - id: web-search-deepseek
   disabled: true

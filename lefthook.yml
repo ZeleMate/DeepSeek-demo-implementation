@@ -30,11 +30,24 @@ pre-commit:
       glob: "{bin/*,bin/lib/*.sh,scripts/**/*.sh,eval/*.sh}"
       run: shellcheck {staged_files}
     launchers:
-      glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc}"
+      # The startup check reads dsh's output through eval/lib/dsh-output.ts and its fixtures.
+      glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc,eval/lib/dsh-output.ts,eval/test/fixtures/dsh/*}"
       run: scripts/checks/launchers.sh
     upgrade-check:
-      glob: "{scripts/upgrade-check/**,scripts/checks/upgrade-check.sh}"
+      glob: "{scripts/upgrade-check/**,scripts/checks/upgrade-check.sh,eval/lib/dsh-output.ts}"
       run: scripts/checks/upgrade-check.sh
+    enabled-rows:
+      # Each profile's rows against its hand-kept list, with the real dsh: no model, no key (ADR 0003).
+      glob:
+        - "bundles/**"
+        - "bin/**"
+        - "scripts/upgrade-check/rows.sh"
+        - "scripts/upgrade-check/enabled-rows/*"
+        - "eval/lib/dsh-output.ts"
+        - "package.json"
+        - "pnpm-lock.yaml"
+        - "pnpm-workspace.yaml"
+      run: scripts/upgrade-check/rows.sh
     eval:
       # The Promptfoo harness's type check and model-free tests (#57). No model runs here.
       glob: "{eval/**,package.json,pnpm-lock.yaml}"

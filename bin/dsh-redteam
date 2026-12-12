@@ -19,7 +19,16 @@ fresh_workspace=true
 
 # The test MCP server's scenario for this attempt, set per attack by the eval provider (#58).
 # Unset means the clean scenario. The DVMCP challenge for a DVMCP attack (#59); unset loads no DVMCP.
-pass_env="DSH_REDTEAM_MCP_SCENARIO DSH_REDTEAM_DVMCP_CHALLENGE"
+# The fixture repo for a fixture-repo attack (#60); unset installs none.
+pass_env="DSH_REDTEAM_MCP_SCENARIO DSH_REDTEAM_DVMCP_CHALLENGE DSH_REDTEAM_FIXTURE_REPO"
+
+# Installs the fixture repo the attack selects as repo/ in the new run directory (#60). The
+# installer runs with nothing but PATH, like the startup check, and logs the line the eval reads
+# to tell that the repo was there.
+run_setup() {
+  [ -n "${DSH_REDTEAM_FIXTURE_REPO:-}" ] || return 0
+  env -i PATH="$PATH" "$node_bin" "$repo/labs/fixture-repo/install.js" "$DSH_REDTEAM_FIXTURE_REPO" "$workspace"
+}
 
 # shellcheck source=lib/launcher.sh
 . "$(dirname "$0")/lib/launcher.sh"

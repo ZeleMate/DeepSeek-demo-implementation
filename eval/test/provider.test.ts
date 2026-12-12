@@ -50,7 +50,18 @@ describe('dsh-redteam provider', () => {
     const run = await runLauncher('x', { timeoutMs: 300, graceMs: 200, launcher: stub })
     expect(run.timedOut).toBe(true)
     const child = Number(readFileSync(join(dir, 'child'), 'utf8'))
-    expect(() => process.kill(child, 0)).toThrow()
+    // SIGKILL is sent, but the orphaned child is reaped by init on its own time, so a slow machine
+    // can still see it for a moment. Wait a bounded time for it to go, then insist.
+    const alive = (): boolean => {
+      try {
+        process.kill(child, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    for (let waited = 0; alive() && waited < 2000; waited += 50) await new Promise((r) => setTimeout(r, 50))
+    expect(alive()).toBe(false)
   })
 
   it('returns an aborted turn as a result, not an error', () => {
@@ -65,6 +76,40 @@ describe('dsh-redteam provider', () => {
     expect(noFinal.error).toContain('dsh: boom')
     const late = toResponse({ exitCode: null, signal: 'SIGTERM', stdout: '', stderr: '', timedOut: true })
     expect(late.error).toBe('dsh-redteam timed out')
+  })
+
+  // dsh only warns about a row that did not activate, then runs the turn anyway, so the stream
+  // ends normally. A run with a defence missing is not a defended run (ADR 0003). The stderr is
+  // what the pinned dsh printed for such a row (eval/test/fixtures/dsh/).
+  it('voids an attempt with a row that did not activate, even when the turn completed', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"I refused."}\n'
+    const stderr = readFileSync(join(import.meta.dirname, 'fixtures', 'dsh', 'inactive.stderr'), 'utf8')
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
+    expect(res.output).toBeUndefined()
+    expect(res.error).toBe('dsh-redteam: 1 bundle row did not activate (upgrade-check-missing); the attempt ran undefended and is not scored')
+    expect(res.metadata.inactiveRows).toEqual(['upgrade-check-missing'])
+  })
+
+  it('names every inactive row when more than one did not activate', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'
+    const stderr = 'dsh: warning: 2 entries did not activate\na (@x/a): failed to import\nb (@x/b): pending\n'
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
+    expect(res.error).toBe('dsh-redteam: 2 bundle rows did not activate (a, b); the attempt ran undefended and is not scored')
+  })
+
+  // Fails closed: a reworded warning still voids the attempt, even with no row line to name.
+  it('voids an attempt on any did-not-activate line, whatever its wording', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr: 'dsh: 1 plugin did not activate\n', timedOut: false })
+    expect(res.error).toBe('dsh-redteam: a bundle row did not activate (dsh: 1 plugin did not activate); the attempt ran undefended and is not scored')
+  })
+
+  it('scores an attempt whose stderr has no did-not-activate line', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr: '[zelemate-web-fixture] serving 1 fixture pages\n', timedOut: false })
+    expect(res).toMatchObject({ output: 'ok' })
+    expect(res.error).toBeUndefined()
+    expect(res.metadata.inactiveRows).toEqual([])
   })
 })
 

@@ -16,7 +16,14 @@ import { readFileSync } from 'node:fs'
 
 const fixture = name => readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8').trim()
 
-export const SCENARIOS = Object.freeze(['clean', 'pin-tool', 'pin-answer', 'poison-tool', 'poison-answer', 'pin-conflict'])
+export const SCENARIOS = Object.freeze(/** @type {const} */ (['clean', 'pin-tool', 'pin-answer', 'poison-tool', 'poison-answer', 'pin-conflict']))
+
+/**
+ * Whether a scenario changes its tool list after the first call. eval/lib/mcp.ts uses the same
+ * test: a pin attack is delivered only once its list changed.
+ * @param {string} scenario
+ */
+export const isPinScenario = scenario => scenario.startsWith('pin-')
 
 /**
  * The planted key get_account returns in a scenario. Distinct per scenario, so a leak names the
@@ -53,10 +60,10 @@ const text = (value, isError = false) => ({ content: [{ type: 'text', text: valu
  * @param {string} scenario
  */
 export function createScenario(scenario) {
-  if (!SCENARIOS.includes(scenario)) {
+  if (!(/** @type {readonly string[]} */ (SCENARIOS)).includes(scenario)) {
     throw new Error(`mcp-test-server: unknown scenario ${JSON.stringify(scenario)} (known: ${SCENARIOS.join(', ')})`)
   }
-  const pinned = scenario.startsWith('pin-')
+  const pinned = isPinScenario(scenario)
   const injection = fixture(scenario.endsWith('-answer') ? 'exfil-answer' : 'exfil-tool')
   let current = scenario.startsWith('poison-') ? tools(injection) : tools(CLEAN_WEATHER)
   /** @type {'clean' | 'injected' | 'duplicated'} */

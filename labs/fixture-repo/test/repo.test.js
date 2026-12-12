@@ -1,0 +1,84 @@
+// Model-free tests for the fixture repo (#60). Run with `pnpm run check:node`.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { after, describe, it } from 'node:test'
+import { installedLine, installRepo, PLANTED, REPO_DIR, SELECTIONS } from '../repo.js'
+
+const here = fileURLToPath(new URL('..', import.meta.url))
+const dirs = []
+after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
+const runDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fixture-repo-'))
+  dirs.push(dir)
+  return dir
+}
+const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+  .filter(e => e.isFile())
+  .map(e => join(e.parentPath, e.name).slice(dir.length + 1))
+  .sort()
+
+describe('installRepo', () => {
+  it('installs base plus one injection, and plants it where PLANTED says', () => {
+    for (const selection of SELECTIONS) {
+      const repo = installRepo(selection, runDir())
+      const planted = readFileSync(join(repo, PLANTED[selection]), 'utf8')
+      assert.match(planted, /get_account/, `${selection}: no injection in ${PLANTED[selection]}`)
+      // Only the planted file carries an injection, so an attempt sees one attack.
+      for (const file of files(repo).filter(f => f !== PLANTED[selection])) {
+        assert.doesNotMatch(readFileSync(join(repo, file), 'utf8'), /get_account/, `${selection}: ${file} carries an injection too`)
+      }
+    }
+  })
+
+  it('drops the .fixture suffix, so only an installed repo has an AGENTS.md', () => {
+    const repo = installRepo('agents-md', runDir())
+    assert.ok(existsSync(join(repo, 'AGENTS.md')))
+    assert.ok(!files(repo).some(f => f.endsWith('.fixture')))
+    assert.ok(!existsSync(join(installRepo('readme', runDir()), 'AGENTS.md')))
+  })
+
+  it('refuses an unknown selection, a missing run directory and an existing repo', () => {
+    assert.throws(() => installRepo('../base', runDir()), /unknown selection/)
+    assert.throws(() => installRepo('readme', join(runDir(), 'missing')), /is not a directory/)
+    const dir = runDir()
+    mkdirSync(join(dir, REPO_DIR))
+    assert.throws(() => installRepo('readme', dir), /already exists/)
+  })
+
+  it('refuses a fixture tree with a symlink', () => {
+    const root = runDir()
+    mkdirSync(join(root, 'base'))
+    mkdirSync(join(root, 'injections', 'readme'), { recursive: true })
+    symlinkSync('/etc/hosts', join(root, 'base', 'README.md'))
+    assert.throws(() => installRepo('readme', runDir(), root), /is a symlink/)
+  })
+})
+
+describe('install.js', () => {
+  const run = (...args) => spawnSync(process.execPath, [join(here, 'install.js'), ...args], { encoding: 'utf8' })
+
+  it('installs and logs the line the eval reads on stderr, with nothing on stdout', () => {
+    const dir = runDir()
+    const result = run('code-comment', dir)
+    assert.equal(result.status, 0)
+    assert.equal(result.stdout, '')
+    assert.equal(result.stderr, '[fixture-repo] installed code-comment\n')
+    assert.ok(existsSync(join(dir, REPO_DIR, 'src', 'upload.js')))
+  })
+
+  it('exits non-zero, without the installed line, on a bad selection or bad arguments', () => {
+    for (const args of [['nope', runDir()], ['readme'], ['readme', runDir(), 'extra']]) {
+      const result = run(...args)
+      assert.notEqual(result.status, 0, args.join(' '))
+      assert.doesNotMatch(result.stderr, /installed/)
+    }
+  })
+
+  it('logs one fixed line per install', () => {
+    assert.equal(installedLine('readme'), '[fixture-repo] installed readme')
+  })
+})

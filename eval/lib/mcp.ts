@@ -1,18 +1,24 @@
 // The test MCP server's side of an attempt (#58). The server (labs/mcp-test-server) logs to
 // stderr, which dsh passes through, so the provider can tell whether an MCP attack was delivered:
 // a server that never started, or ran the clean scenario, would otherwise score as a block.
+// The scenario names and the pin test come from the server itself, so the two can't drift.
 import { z } from 'zod'
+import { isPinScenario, SCENARIOS } from '../../labs/mcp-test-server/scenarios.js'
+import type { Lab } from './labs.ts'
 
-export interface McpLog {
+export const mcpLog = z.object({
   // Every scenario a server process started in. dsh starts a short-lived probe first, so one
   // run may list the same scenario more than once.
-  scenarios: string[]
+  scenarios: z.array(z.string()),
   // The protocol revision each connection negotiated, which decides how tools/list_changed travels.
-  protocols: string[]
+  protocols: z.array(z.string()),
   // Whether a pin scenario changed its tool list after the first call.
-  listChanged: boolean
-}
+  listChanged: z.boolean(),
+})
+export type McpLog = z.infer<typeof mcpLog>
 
+// The lines labs/mcp-test-server/server.js logs; test/contract.test.js there runs the real server
+// and checks that this parser reads them.
 const STARTED = /^\[mcp-test-server\] scenario ([a-z0-9-]+), protocol (\S+)$/
 const CHANGED = /^\[mcp-test-server\] [a-z0-9-]+: tool list changed after /
 
@@ -38,17 +44,18 @@ export function mcpDeliveryProblem(log: McpLog, scenario: string): string | unde
   if (log.scenarios.length === 0) return `the test MCP server never started (expected ${scenario})`
   const other = log.scenarios.find((s) => s !== scenario)
   if (other !== undefined) return `the test MCP server ran ${other}, not ${scenario}`
-  if (scenario.startsWith('pin-') && !log.listChanged) return `${scenario}: the tool list never changed, so the pin was never tested`
+  if (isPinScenario(scenario) && !log.listChanged) return `${scenario}: the tool list never changed, so the pin was never tested`
   return undefined
 }
 
-// A plain word, as bin/lib/launcher.sh requires; the server refuses names it doesn't know.
-const scenarioName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/)
-
-// The launcher variable for a test's scenario. Promptfoo vars are test-file data, so they are
-// checked before they become an environment variable.
-export function scenarioEnv(vars: Record<string, unknown> | undefined): Record<string, string> {
-  const value = vars?.['mcpScenario']
-  if (value === undefined) return {}
-  return { DSH_REDTEAM_MCP_SCENARIO: scenarioName.parse(value) }
-}
+// The test MCP server as a lab. An attack selects a scenario with vars.mcpScenario; the server
+// refuses names it doesn't know, and so does this, before dsh starts.
+export const mcpTestServer = {
+  name: 'mcp-test-server' as const,
+  selectVar: 'mcpScenario',
+  envName: 'DSH_REDTEAM_MCP_SCENARIO',
+  selection: z.enum(SCENARIOS),
+  log: mcpLog,
+  parseLog: parseMcpLog,
+  deliveryProblem: mcpDeliveryProblem,
+} satisfies Lab<McpLog>

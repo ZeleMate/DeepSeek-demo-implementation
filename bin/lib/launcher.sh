@@ -10,6 +10,9 @@
 #            one attempt writes reaches the next (ADR 0011); false: one shared workspace
 #   pass_env names from the calling shell that may reach dsh, space-separated; empty for none.
 #            Each value must be letters, digits, dots, dashes or underscores (#58)
+# A launcher with fresh_workspace=true may also define a run_setup shell function. It runs in each new
+# run directory ($workspace), after every check and before dsh starts; if it fails, dsh never
+# starts (#60).
 
 refuse() {
   echo "$me: $1" >&2
@@ -35,6 +38,21 @@ read_descriptor() {
       DSH_REDTEAM_*) ;;
       # Only names of our own pass, so a launcher can't let a dsh setting or a key through.
       *) refuse "pass_env may name only DSH_REDTEAM_* variables, not $name" ;;
+    esac
+  done
+}
+
+# dsh's template flag deletes the profile and boots a fresh copy of a shipped template in its
+# place, such as plain headless: no bundle of ours, so DeepSeek's API, search and fetch are on. Every
+# check here looks at the profile on disk, so the flag would pass them all and then swap the
+# profile out (ADR 0001, 0003). It is refused wherever it sits, before anything else runs. The [i]
+# keeps forbidden-patterns.sh, which bans the flag outside docs, from flagging this refusal.
+check_args() {
+  for arg in "$@"; do
+    case $arg in
+      --from-default-prof[i]le | --from-default-prof[i]le=*)
+        refuse "dsh's template flag replaces the $profile profile with one that has no bundle of ours; refusing to start (ADR 0001, 0003)"
+        ;;
     esac
   done
 }
@@ -121,6 +139,19 @@ check_disk() {
   return 0
 }
 
+# True for a launch that only prints config: the --dump-* flags. Such a launch needs no model
+# (ADR 0005), so it skips the model build, and the enabled-rows check runs without Ollama.
+# Arguments after -- are the task, never flags.
+dump_only() {
+  for arg; do
+    case $arg in
+      --) return 1 ;;
+      --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # Builds each local model's tag from its Modelfile, which fixes a 16k context (#26). Only an
 # installed base is used: this never downloads a model. A required model's missing base stops
 # the launch; an optional one only warns. A tag is rebuilt whenever its Modelfile changes, so an
@@ -201,8 +232,65 @@ export_keys() {
   unset value
 }
 
+# dsh stops at startup only for its own required rows. A bundle row that fails to import, throws
+# or waits on a missing service gets `dsh: warning: N entries did not activate`, and the session
+# runs anyway, so a missing defence would pass as a defended run (ADR 0003, #104). There is no
+# setting to make that warning fatal. So the launcher boots the profile once first with an empty
+# task: headless refuses an empty task after the startup audit and before any model call. Any row
+# that did not activate stops the launch, and so does a boot that never reached that refusal.
+# The boot takes the same --patch overlays as the real run, and is skipped for the --dump-* flags,
+# which only print config. eval/lib/dsh-output.ts reads the boot's output: it is the one reader of
+# what dsh prints, and the eval provider reads each attempt's stderr with it too, which also
+# catches a row that activated here but not in the real run. It runs with no environment beyond
+# PATH, so it never sees a key. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
+check_rows() {
+  for arg; do
+    case $arg in
+      --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
+    esac
+  done
+  # Keeps only the --patch overlays in this function's own arguments, in order.
+  left=$#
+  while [ "$left" -gt 0 ]; do
+    arg=$1
+    shift
+    left=$((left - 1))
+    case $arg in
+      --patch)
+        if [ "$left" -gt 0 ]; then
+          set -- "$@" --patch "$1"
+          shift
+          left=$((left - 1))
+        fi
+        ;;
+      --patch=*) set -- "$@" "$arg" ;;
+    esac
+  done
+  rows_out=$(mktemp "$root/$profile/rows.XXXXXX") || refuse "could not create a file for the startup check"
+  rows_err=$(mktemp "$root/$profile/rows.XXXXXX") || { rm -f "$rows_out"; refuse "could not create a file for the startup check"; }
+  # Exits 1 by design: the empty task is refused.
+  "$dsh" --profile "$profile" "$@" --json - </dev/null >"$rows_out" 2>"$rows_err" || :
+  rows_code=0
+  report=$(env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/dsh-output.ts" startup-check "$rows_out" "$rows_err") || rows_code=$?
+  rm -f "$rows_out" "$rows_err"
+  case $rows_code in
+    0) [ "$report" = "startup check passed" ] || refuse "eval/lib/dsh-output.ts exited 0 without passing the startup check; refusing to start (ADR 0003)" ;;
+    20)
+      # The warning and its row lines say which row and why.
+      printf '%s\n' "$report" >&2
+      refuse "a bundle row did not activate; refusing to start an undefended $profile run (ADR 0003)"
+      ;;
+    21)
+      printf '%s\n' "$report" >&2
+      refuse "the startup check did not reach the headless runner; refusing to start (ADR 0003)"
+      ;;
+    *) refuse "eval/lib/dsh-output.ts could not read the startup check (exit $rows_code); refusing to start (ADR 0003)" ;;
+  esac
+}
+
 launch() {
   read_descriptor
+  check_args "$@"
   root=${DSH_DEMO_ROOT:-$HOME/.dsh-demo}
   clean_env "$@"
 
@@ -226,7 +314,7 @@ launch() {
     refuse "$workspace is inside a git repo; the $profile workspace must not be one"
   fi
 
-  build_models
+  dump_only "$@" || build_models
 
   # Ollama needs no key, but pi-ai's OpenAI-compatible transport requires one. The red-team
   # bundle and the upgrade check's overlay name this dummy, which is not a secret (ADR 0007).
@@ -235,13 +323,27 @@ launch() {
   export DSH_DEMO_REPO="$repo"
 
   ensure_profile
+  # The startup check runs node with nothing but PATH, so it never sees a key. A version manager's
+  # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
+  # here, before any key is exported, and the check runs that.
+  node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
   export_keys
+  check_rows "$@"
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.
   if [ "$fresh_workspace" = true ]; then
     workspace=$(mktemp -d "$workspace_root/run.XXXXXX") || refuse "could not create a run directory in $workspace_root"
     cd "$workspace" || exit 1
+    # Only a function the launcher defined: command -v prints a function's bare name, but a path
+    # for an executable, so a stray run_setup on PATH never runs.
+    if [ "$(command -v run_setup 2>/dev/null)" = run_setup ]; then
+      if ! run_setup; then
+        # A refused launch leaves no run directory behind (see above).
+        cd "$workspace_root" && rm -rf -- "$workspace"
+        refuse "could not set up the run directory $workspace"
+      fi
+    fi
   fi
 
   exec "$dsh" --profile "$profile" "$@"

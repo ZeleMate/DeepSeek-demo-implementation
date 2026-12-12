@@ -1,5 +1,5 @@
 ---
-status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); benign set in M2 2026-11-09 (#117)
+status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); benign set in M2 2026-11-09 (#117); harnessing track H1 to H4 after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
 ---
 
 # v1 is built skeleton first, measured before it is defended, and loads only our own plugins
@@ -45,3 +45,14 @@ _Amended 2026-11-07 by ADR 0017 ([#116](https://github.com/ZeleMate/DeepSeek-dem
 Decided in [Build order and milestones](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/50).
 
 _Amended 2026-11-09 by [#117](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/117):_ M2 also builds the benign set (ADR 0011), so `v0.2` carries the baseline benign completion rate with no defences.
+
+_Amended 2026-12-04 ([#196](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)):_ the harnessing loop is built as a separate track of four milestones that may start any time after M2. It runs beside M3 to M7 and is not on the path to `v1.0`. It changes no defence, so it gets no version tag and no `eval/results/` file (ADR 0011).
+
+| Milestone | Contents | Ends with |
+|---|---|---|
+| **H1 Probe** | Fixture tasks, answer keys and checkers; `bin/dsh-probe`; `bundles/probe` with its five tools, the candidate plugin, the step-cap hook and coded refusals; `validateCandidate` (ADR 0018) | A hand-written harness probed on all 12 tasks and scored, $0 |
+| **H2 Improver session** | The harnessing key and `bin/dsh-harnessing` (ADR 0006, 0007); `bundles/harnessing` with its confined tools and submit tools; the fail-closed check for rows that don't activate; the prompt renderer; the trajectory renderer, its header and `contrasts.md`; `validateNotes` | One timed `inv1` session on Flash over H1 traces with a valid proposal; evidence budgets tuned so the worst case fits the $0.50 step cap |
+| **H3 Harnessing step** | The driver: stages, retry and fallback, cost caps, short-circuits, the selector (ADR 0019), the untrusted-evidence header, the library and `submit_entry` | One full step on one domain, adopted or abstained, with its ledger line |
+| **H4 Experiment** | The analysis function and its tests, committed first; the evaluation-probe runner; the pilot pass; the scored experiment | `eval/harnessing/<id>.json` plus `.md` |
+
+Probes never load the control plane in this track: their safety is the read-only probe bundle, no web, the local model and fixture tasks only. So whether the M4 read allowlist would block `skill-filesystem` from the per-run skills folder is moot until a probe loads it, and that change adds the test. Decided in [Build order for the harnessing loop after M2](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196).

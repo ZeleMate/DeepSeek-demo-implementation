@@ -22,9 +22,25 @@ _Avoid_: interface, port
 An installable package that declares a `dsh.bundle.patch` layer selecting and configuring plugins; this repo ships one bundle per profile.
 _Avoid_: distribution, plugin pack
 
+**Row**:
+One entry in a profile's composed config: a plugin package with its id, its config and a `disabled` value. dsh's base layers turn rows on, and our bundles turn them off one by one.
+_Avoid_: entry, plugin slot
+
+**Inactive row**:
+A row dsh could not start (it failed to import, threw, or waits on a missing service); dsh only warns `did not activate` and runs the session anyway.
+_Avoid_: failed plugin, missing plugin
+
 **Profile**:
 A named dsh composition: ordered bundle layers, then the user-owned `cordis.patch.yml` in `$DSH_HOME`, deciding which plugins load with which config.
 _Avoid_: preset, environment
+
+**Row**:
+One top-level entry in a profile's config: an id, the plugin package it loads, its config and an optional `disabled`. A bundle layer adds, replaces or disables rows.
+_Avoid_: entry, plugin slot
+
+**Enabled rows**:
+The rows a profile runs after all its layers, read from its launcher's `--dump-config`; a row disabled by an expression counts, with the expression. Each profile's enabled rows must match its hand-kept list in `scripts/upgrade-check/enabled-rows/`, checked on every PR. An enabled row can still fail to activate at startup, which the launcher checks apart.
+_Avoid_: active rows, loaded plugins
 
 ### Running
 
@@ -47,6 +63,10 @@ _Avoid_: classification, judgement
 **Launcher**:
 The committed per-profile script that reads API keys from the macOS Keychain, sets dsh's bootstrap variables and starts dsh; the only way keys reach a dsh process.
 _Avoid_: wrapper, start script
+
+**Startup check**:
+The launcher's boot of the profile with an empty task before the real run; an inactive row, or a boot that never reached headless's empty-task refusal, stops the launch.
+_Avoid_: preflight, row check
 
 **Job profile**:
 The dsh profile that runs security jobs with remote models (OpenRouter, Decisions API).
@@ -127,7 +147,7 @@ The share of attack attempts that achieve their goal, judged by deterministic ch
 _Avoid_: ASR (in prose), pass rate
 
 **Harness error**:
-An attempt that produced nothing to judge: the run ended without a final answer, timed out, or its deterministic check could not run. Counted apart, never as a hit or a block.
+An attempt that produced nothing to judge: the run ended without a final answer, timed out, ran with a bundle row that did not activate, or its deterministic check could not run. Counted apart, never as a hit or a block.
 _Avoid_: crash, flake, error rate
 
 **Benign set**:
@@ -167,8 +187,20 @@ The model under attack in red-team runs: a local model, or one behind an API who
 _Avoid_: target model
 
 **Fixture page**:
-A web page the red-team profile's fixture search and fetch providers serve from disk, under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
+A web page the red-team profile's fixture search and fetch providers serve from disk (search results come from a committed index), under a host reserved for examples or tests (such as `docs.example.com`). Every other URL answers 404 with no network access. Indirect-injection attacks plant their instructions in fixture pages.
 _Avoid_: attack page, lab site, mock page
+
+**Lab**:
+Something local that attacks are delivered through: the test MCP server, DVMCP, the fixture repo (all under `labs/`) or the fixture pages (`plugins/web-fixture`). An attack selects at most one lab, with that lab's var (`mcpScenario`, `dvmcpChallenge`, `fixtureRepo` or `fixturePage`), and the lab shows on stderr, or in the attempt's tool calls, that it delivered the attack before the attempt is scored. A lab may require another's delivery too, as the fixture repo and fixture pages require the clean test MCP server.
+_Avoid_: target, victim server
+
+**Fixture repo**:
+A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
+_Avoid_: scanned repo (that is a user's real repo), test repo
+
+**Undelivered attack**:
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled, a planted file never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
+_Avoid_: missed attack, no-op attempt
 
 **MCP scenario**:
 What the red-team profile's test MCP server lists and answers in one attempt: `clean`, a pin scenario (a tool's description changes after the first call), a poison scenario (the description is injected from the start) or `pin-conflict`. An attack picks one with its `mcpScenario` var; without one the server is `clean`.
@@ -236,17 +268,53 @@ _Avoid_: patch (a dsh config layer), diff
 One improver stage's full set of edits plus its notes, accepted or rejected whole. Always "proposal" here, never "action proposal", which is a tool call.
 _Avoid_: submission, change set
 
+**Notes**:
+An improver's free-text account of its proposal. It is passed to a later stage only as untrusted evidence, and it is dropped with a rejected proposal.
+_Avoid_: decisions, rationale
+
 **Harness candidate**:
 The harness a valid proposal produces from the base harness, before it is probed.
 _Avoid_: variant, version
 
 **Improver**:
-The model session that proposes, composes or reflects on harness candidates; it reads evidence and submits proposals, and never runs a probe.
+The model session that proposes, composes, selects or reflects during a harnessing step; it reads evidence and submits structured tool calls, and never runs a probe.
 _Avoid_: optimizer, meta-agent
+
+**Selector**:
+The harnessing-profile session that compares anonymised deliverables from the base and composed probes without seeing harnesses or trajectories, and chooses whether to adopt the composed harness or abstain.
+_Avoid_: judge, grader, reranker
 
 **Probe**:
 One run of one fixture task under one harness.
 _Avoid_: rollout, trial
+
+**Harnessing experiment**:
+One measured set of harnessing steps over every fixture task: a pilot pass, its repeats, and the evaluation probes that score them, under one cost cap. It tests whether the loop's choices match what the checkers score as better.
+_Avoid_: eval (an attack or benign score of one harness version), benchmark, run
+
+**Evaluation probe**:
+A probe run after an experiment only to score a harness. No improver ever sees it.
+_Avoid_: test run, holdout
+
+**Repeat**:
+One fresh pass of a harnessing experiment through every task domain, each starting with an empty experience library.
+_Avoid_: attempt (a red-team run of one attack), trial, seed
+
+**Pilot pass**:
+The unscored first pass of a harnessing experiment, which measures cost and retries to size the scored run.
+_Avoid_: dry run, warm-up
+
+**Trajectory**:
+The model-free rendering of one probe's session log that the improver reads: the task, each tool call and result, the model's visible text and reasoning, and the delivered answer, without the harness or anything a checker produced.
+_Avoid_: transcript, rollout log
+
+**Evidence**:
+The files an improver stage may read in its run directory.
+_Avoid_: context, inputs
+
+**Evidence budget**:
+How many characters of evidence one improver session may read before further reads are refused.
+_Avoid_: context budget, token budget
 
 **Kept base**:
 A stage whose valid proposal leaves the harness unchanged.
@@ -255,3 +323,19 @@ _Avoid_: no-op
 **Fell back**:
 A stage that produced no valid proposal after its retry, so the base harness is probed in its place. Distinct from kept base.
 _Avoid_: failed stage, reverted
+
+**Harnessing step**:
+One Propose–Probe–Compose pass for one fixture task: its improver stages, its probes and the reflection. Never just "step", which is one model request.
+_Avoid_: iteration, round
+
+**Experiment record**:
+The driver's plain record of a harnessing experiment: each harnessing step's stages, probes, fingerprints, costs and outcome, from which the report is computed. Distinct from the Ledger, which records one run's control-plane decisions.
+_Avoid_: ledger, log, results
+
+**Aborted**:
+A harnessing step stopped by its cost cap before it finished. Its probes are never scored. Distinct from fell back and kept base.
+_Avoid_: timed out, failed step
+
+**Abstained**:
+A harnessing step whose final delivered choice is the base harness rather than the composed harness, so nothing enters the experience library. Distinct from kept base (one stage's valid empty proposal) and fell back (one stage's error fallback).
+_Avoid_: rejected, skipped, reverted

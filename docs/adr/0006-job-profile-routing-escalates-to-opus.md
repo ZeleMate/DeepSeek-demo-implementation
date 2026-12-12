@@ -1,5 +1,5 @@
 ---
-status: accepted; Switchyard escalation adopted 2026-10-20 (#33)
+status: accepted; Switchyard escalation adopted 2026-10-20 (#33); the harnessing loop's improver has its own $10 key 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
 ---
 
 # The job profile runs cheap by default and escalates to Opus 5.5
@@ -28,3 +28,5 @@ Opus 5.5 is the strongest model available (Artificial Analysis 57.6), but it cos
 - Judges and filters keep a fixed model, so their scores stay comparable over time.
 
 Decided in [Use OpenRouter's Auto Router, with Opus 5.5 as the baseline?](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/31). Research: issue #30.
+
+_Amended 2026-12-04 ([#196](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)):_ the harnessing loop's improver (ADR 0018) has its own OpenRouter key, with a **$10/month** credit limit and monthly reset, apart from the job key's $30. The improver is DeepSeek V4.1 Flash pinned by exact id on the fp8 hosts with fallbacks off. It never goes through `@preset/dsh-switchyard` and never Opus. Decided in [Which model and budget does the improver use?](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/105).

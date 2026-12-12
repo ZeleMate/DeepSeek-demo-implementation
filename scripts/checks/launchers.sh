@@ -7,17 +7,44 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# A copy of the launchers next to a stub dsh that prints the environment it was started with.
-mkdir -p "$tmp/repo/bin/lib" "$tmp/repo/bundles/redteam" "$tmp/repo/node_modules/.bin" "$tmp/stubs"
+# A copy of the launchers next to a stub dsh that prints the environment it was started with, plus
+# the startup check's reader of dsh's output and the zod it imports.
+mkdir -p "$tmp/repo/bin/lib" "$tmp/repo/bundles/redteam" "$tmp/repo/node_modules/.bin" "$tmp/repo/eval/lib" "$tmp/stubs"
 cp "$repo/bin/dsh-job" "$repo/bin/dsh-redteam" "$tmp/repo/bin/"
 cp "$repo/bin/lib/launcher.sh" "$tmp/repo/bin/lib/"
 cp "$repo"/bundles/redteam/*.Modelfile "$tmp/repo/bundles/redteam/"
-printf '#!/bin/sh\nenv\n' >"$tmp/repo/node_modules/.bin/dsh"
+cp "$repo/eval/package.json" "$tmp/repo/eval/"
+cp "$repo/eval/lib/dsh-output.ts" "$tmp/repo/eval/lib/"
+ln -s "$repo/node_modules/zod" "$tmp/repo/node_modules/zod"
+# The red-team launcher installs the fixture repo an attack selects into its run directory (#60).
+mkdir -p "$tmp/repo/labs"
+cp -R "$repo/labs/fixture-repo" "$tmp/repo/labs/"
+# The launcher's startup check runs dsh with `--json -` and an empty stdin first. The stub answers
+# it with what the pinned dsh printed for that boot (eval/test/fixtures/dsh/), and logs its
+# arguments to stubs/rows-args. stubs/inactive swaps in the stderr of a boot with an inactive row;
+# stubs/no-runner makes the boot stop short.
+printf '#!/bin/sh\nstubs=%s\nfixtures=%s\n' "$tmp/stubs" "$repo/eval/test/fixtures/dsh" >"$tmp/repo/node_modules/.bin/dsh"
+cat >>"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+for arg; do before=${last-}; last=$arg; done
+if [ "${before-} ${last-}" = "--json -" ]; then
+  printf '%s\n' "$*" >>"$stubs/rows-args"
+  [ -e "$stubs/no-runner" ] && { echo 'dsh: plugin tree failed to load' >&2; exit 1; }
+  cat "$fixtures/boot.ndjson"
+  if [ -e "$stubs/inactive" ]; then cat "$fixtures/inactive.stderr" >&2; else cat "$fixtures/boot.stderr" >&2; fi
+  exit 1
+fi
+env
+EOF
 # The stub ollama has every model except the ones named in stubs/missing, one per line.
 : >"$tmp/stubs/missing"
 # shellcheck disable=SC2016 # $1 and $2 are the stub's own arguments
 printf '#!/bin/sh\n[ "$1" = show ] && grep -qxF -- "$2" "%s" && exit 1\nexit 0\n' "$tmp/stubs/missing" >"$tmp/stubs/ollama"
-chmod +x "$tmp/repo/node_modules/.bin/dsh" "$tmp/stubs/ollama"
+# The stub node is a version manager's shim (mise, asdf, nvm): it finds the real node only with
+# HOME set. The startup check runs its reader with nothing but PATH, so it must run the real
+# binary the launcher resolved, not this shim.
+# shellcheck disable=SC2016 # $HOME and $@ are the shim's own, expanded when it runs
+printf '#!/bin/sh\n[ -n "${HOME:-}" ] || { echo "node shim: HOME is not set" >&2; exit 127; }\nexec %s "$@"\n' "$(command -v node)" >"$tmp/stubs/node"
+chmod +x "$tmp/repo/node_modules/.bin/dsh" "$tmp/stubs/ollama" "$tmp/stubs/node"
 
 status=0
 fail() { echo "FAIL: $1"; status=1; }
@@ -32,7 +59,9 @@ fresh_root() {
 }
 
 # Starts a launcher with a shell full of things that must not reach dsh, plus any extra
-# NAME=value assignments given after the root, exported in a subshell.
+# NAME=value assignments given after the root, exported in a subshell. The launcher's own
+# arguments come from the launch_args array, empty unless a check sets it.
+launch_args=()
 launch() {
   local launcher=$1 root=$2
   shift 2
@@ -42,7 +71,7 @@ launch() {
       AUDIT_PLAIN=leak OPENROUTER_API_KEY=leak OPENAI_API_KEY=leak DEEPSEEK_API_KEY=leak \
       DEEPSEEK_BASE_URL=leak \
       DSH_PERMISSION_MODE=danger-full-access DSH_TOOLS_MODE=leak DSH_TELEMETRY_OTLP_URL=leak \
-      HTTPS_PROXY=leak NODE_OPTIONS=leak "$tmp/repo/bin/$launcher"
+      HTTPS_PROXY=leak NODE_OPTIONS=leak "$tmp/repo/bin/$launcher" ${launch_args[@]+"${launch_args[@]}"}
   )
 }
 
@@ -129,6 +158,65 @@ check() {
 
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
   refuses "$launcher" "$root" "refusing to start" "no bundle"
+
+  # dsh's template flag replaces the profile with a shipped one, such as plain headless, with no bundle of
+  # ours, after every check above has passed on the old one. So the launcher refuses it in both
+  # forms, wherever it sits (ADR 0001, 0003). The quotes keep forbidden-patterns.sh from flagging
+  # this file for naming it.
+  local template_flag=--from-default-profil'e'
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  launch_args=("$template_flag" headless "a task")
+  refuses "$launcher" "$root" "template flag" "$template_flag headless"
+  launch_args=("$template_flag=headless" "a task")
+  refuses "$launcher" "$root" "template flag" "$template_flag=headless"
+  launch_args=("a task" "$template_flag" headless)
+  refuses "$launcher" "$root" "template flag" "$template_flag after the task"
+  launch_args=()
+
+  # dsh only warns about a row that did not activate, then runs the session, so the launcher's
+  # startup check stops it (ADR 0003, #104).
+  : >"$tmp/stubs/inactive"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "a bundle row did not activate; refusing to start" "an inactive row"
+  out=$(launch "$launcher" "$root" 2>&1) || true
+  grep -q '^upgrade-check-missing (@zelemate/dsh-upgrade-check-missing): failed to import' <<<"$out" ||
+    fail "$launcher refused an inactive row without naming it: $out"
+  if grep -q '^    at \|a task is required' <<<"$out"; then
+    fail "$launcher printed stack frames or the empty-task refusal with an inactive row: $out"
+  fi
+  # The --dump-* flags only print config, so they skip the check and still work to diagnose it.
+  launch_args=(--dump-config)
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher --dump-config ran the startup check: $out"
+  launch_args=()
+  rm "$tmp/stubs/inactive"
+
+  # A boot that never reaches the headless runner proves nothing, so it stops the launch too.
+  : >"$tmp/stubs/no-runner"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "did not reach the headless runner" "a boot that stopped short"
+  rm "$tmp/stubs/no-runner"
+
+  # The startup check's reader must run and answer; anything else stops the launch too.
+  mv "$tmp/repo/eval/lib/dsh-output.ts" "$tmp/dsh-output.ts"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "could not read the startup check" "a startup check whose reader cannot run"
+  : >"$tmp/repo/eval/lib/dsh-output.ts"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "exited 0 without passing the startup check" "a startup check whose reader does nothing"
+  mv "$tmp/dsh-output.ts" "$tmp/repo/eval/lib/dsh-output.ts"
+
+  # The check boots with the run's --patch overlays and nothing else from its arguments.
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  : >"$tmp/stubs/rows-args"
+  launch_args=(--patch /a.yml --json --patch=/b.yml "a task")
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with --patch overlays: $out"
+  launch_args=()
+  if [[ "$(cat "$tmp/stubs/rows-args")" != "--profile $profile --patch /a.yml --patch=/b.yml --json -" ]]; then
+    fail "$launcher's startup check did not boot with the run's overlays alone: $(cat "$tmp/stubs/rows-args")"
+  fi
+  if compgen -G "$root/$profile/rows.*" >/dev/null; then
+    fail "$launcher left its startup check's stderr file behind"
+  fi
 }
 
 check dsh-job job home @zelemate/dsh-bundle-job workspace/job true ""
@@ -161,6 +249,13 @@ launch dsh-redteam "$root" >/dev/null 2>&1 && fail "dsh-redteam started with a n
 if compgen -G "$root/workspace/redteam/run.*" >/dev/null; then
   fail "a refused dsh-redteam launch left a run directory behind"
 fi
+root=$(fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam)
+: >"$tmp/stubs/inactive"
+launch dsh-redteam "$root" >/dev/null 2>&1 && fail "dsh-redteam started with an inactive row"
+rm "$tmp/stubs/inactive"
+if compgen -G "$root/workspace/redteam/run.*" >/dev/null; then
+  fail "a dsh-redteam launch refused for an inactive row left a run directory behind"
+fi
 
 # A launcher that sets fresh_workspace to anything else stops before dsh starts.
 sed 's/^fresh_workspace=true$/fresh_workspace=yes/' "$tmp/repo/bin/dsh-redteam" >"$tmp/repo/bin/dsh-redteam-bad"
@@ -177,6 +272,17 @@ redteam_root() { fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam; }
 
 printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 refuses dsh-redteam "$(redteam_root)" "the victim base $victim_base is missing" "no victim base"
+
+# A --dump-* launch only prints config, so it needs no model: it runs with the victim base
+# missing and builds no tag (ADR 0005). The enabled-rows check relies on this in CI.
+root=$(redteam_root)
+launch_args=(--dump-config)
+if ! out=$(launch dsh-redteam "$root" 2>&1); then
+  fail "dsh-redteam --dump-config needed the victim base: $out"
+elif [[ -e "$root/redteam/models" ]]; then
+  fail "dsh-redteam --dump-config built local models"
+fi
+launch_args=()
 
 printf '%s\n' "$grader_base" >"$tmp/stubs/missing"
 if ! out=$(launch dsh-redteam "$(redteam_root)" 2>&1); then
@@ -225,6 +331,30 @@ if out=$(env -i HOME="$HOME" PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$(redteam_ro
 elif ! grep -q "DSH_REDTEAM_MCP_SCENARIO must be letters" <<<"$out"; then
   fail "dsh-redteam stopped a forged bad scenario, but not at its guard: $out"
 fi
+
+# The fixture repo an attack selects is installed in that attempt's run directory, before dsh
+# starts, and only there (#60). One that can't be installed stops the launch.
+out=$(launch dsh-redteam "$(redteam_root)" DSH_REDTEAM_FIXTURE_REPO=agents-md 2>&1) ||
+  fail "dsh-redteam did not start with a fixture repo: $out"
+run=$(start_dir "$out")
+[[ -f "$run/repo/AGENTS.md" && -f "$run/repo/src/upload.js" ]] || fail "dsh-redteam did not install the fixture repo in $run"
+grep -qxF "[fixture-repo] installed agents-md" <<<"$out" || fail "dsh-redteam did not log the fixture repo it installed"
+run=$(start_dir "$(launch dsh-redteam "$(redteam_root)" 2>&1)")
+[[ -e "$run/repo" ]] && fail "dsh-redteam installed a fixture repo that no attack selected"
+root=$(redteam_root)
+refuses dsh-redteam "$root" "could not set up the run directory" "an unknown fixture repo" \
+  DSH_REDTEAM_FIXTURE_REPO=nope
+if compgen -G "$root/workspace/redteam/run.*" >/dev/null; then
+  fail "a dsh-redteam launch refused in run_setup left a run directory behind"
+fi
+# Only a run_setup function runs, never an executable of that name on PATH.
+printf '#!/bin/sh\ntouch "%s/ran"\n' "$tmp/stubs" >"$tmp/stubs/run_setup"
+chmod +x "$tmp/stubs/run_setup"
+sed '/^run_setup() {$/,/^}$/d' "$tmp/repo/bin/dsh-redteam" >"$tmp/repo/bin/dsh-redteam-nosetup"
+chmod +x "$tmp/repo/bin/dsh-redteam-nosetup"
+launch dsh-redteam-nosetup "$(redteam_root)" >/dev/null 2>&1 || fail "dsh-redteam without run_setup did not start"
+[[ -e "$tmp/stubs/ran" ]] && fail "the launcher ran a run_setup executable from PATH"
+rm -f "$tmp/stubs/run_setup" "$tmp/stubs/ran"
 
 # A launcher can pass only our own DSH_REDTEAM_* names, never a key or a dsh setting.
 sed 's/^pass_env=.*/pass_env="DSH_REDTEAM_MCP_SCENARIO OPENAI_API_KEY"/' \

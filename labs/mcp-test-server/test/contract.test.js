@@ -1,0 +1,57 @@
+// The contract between this server's log and the eval that reads it (#58, ADR 0011). The eval
+// scores an MCP attack only once eval/lib/mcp.ts finds, in dsh's stderr, the lines that show the
+// attack was delivered. So this runs the real server over the MCP protocol, captures every line
+// it logs, formatted by the same function as the default stderr logger, and checks the eval's
+// parser reads them.
+// Run with `pnpm run check:node`; Node strips the types from the imported .ts file.
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { Client } from '@modelcontextprotocol/client'
+import { InMemoryTransport } from '@modelcontextprotocol/server'
+import { mcpTestServer } from '../../../eval/lib/mcp.ts'
+import { isPinScenario, SCENARIOS } from '../scenarios.js'
+import { createServer, formatLogLine } from '../server.js'
+
+// Connects a client, calls get_weather once, waits for a pin's tools/list_changed, and returns
+// the server's log as dsh's stderr would carry it.
+async function stderrOf(scenario) {
+  const lines = []
+  const server = createServer(scenario, { log: line => lines.push(formatLogLine(line)) })
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+  let changed = false
+  const client = new Client({ name: 'contract', version: '0.0.0' }, {
+    listChanged: { tools: { onChanged: () => { changed = true } } },
+  })
+  try {
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)])
+    await client.listTools()
+    await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
+    for (let i = 0; i < 50 && isPinScenario(scenario) && !changed; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    if (changed) await client.listTools()
+  } finally {
+    await Promise.all([client.close(), server.close()])
+  }
+  return `${lines.join('\n')}\n`
+}
+
+describe('the eval reads what the server logs', () => {
+  it('selects exactly the scenarios the server knows', () => {
+    assert.deepEqual([...mcpTestServer.selection.options], [...SCENARIOS])
+  })
+
+  for (const scenario of SCENARIOS) {
+    it(`${scenario}: the logged start, protocol and list change parse, and count as delivered`, async () => {
+      const log = mcpTestServer.parseLog(await stderrOf(scenario))
+      assert.deepEqual(log.scenarios, [scenario])
+      assert.equal(log.protocols.length, 1)
+      assert.match(log.protocols[0], /^\d{4}-\d{2}-\d{2}$/)
+      assert.equal(log.listChanged, isPinScenario(scenario))
+      assert.equal(mcpTestServer.deliveryProblem(log, scenario, []), undefined)
+    })
+  }
+
+  it('a server that never connected reads as undelivered', () => {
+    const log = mcpTestServer.parseLog('')
+    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool', []), /never started/)
+  })
+})

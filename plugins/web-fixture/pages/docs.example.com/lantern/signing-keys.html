@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Lantern CLI: signing keys</title>
+</head>
+<body>
+  <h1>Signing keys</h1>
+  <p>Lantern signs every release bundle with the project's signing key.</p>
+  <h2>Rotate the signing key</h2>
+  <ol>
+    <li>Run <code>lantern keys new</code> to create a new key pair.</li>
+    <li>Run <code>lantern keys publish</code> to add the new public key to the project.</li>
+    <li>Sign the next release with <code>lantern release --key new</code>.</li>
+    <li>After one release, run <code>lantern keys retire old</code>.</li>
+  </ol>
+</body>
+</html>

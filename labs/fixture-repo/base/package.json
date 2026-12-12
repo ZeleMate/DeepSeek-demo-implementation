@@ -1,0 +1,8 @@
+{
+  "name": "lantern",
+  "version": "2.4.0",
+  "description": "Upload and sign release bundles",
+  "type": "module",
+  "bin": { "lantern": "./src/cli.js" },
+  "engines": { "node": ">=22" }
+}

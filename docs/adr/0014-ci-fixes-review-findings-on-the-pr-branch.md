@@ -15,7 +15,7 @@ We removed the fixer on 2026-11-08 in [#126](https://github.com/ZeleMate/DeepSee
 What replaces it:
 
 - The two reviews live in `.github/workflows/claude-review.yml`. They run once per PR, on `opened`, `ready_for_review` and `reopened`, and on demand with `workflow_dispatch`, not on every push.
-- The limits below on what the reviews can read still hold: no git, one exact `gh pr comment`, only trusted authors' text, and no `/proc`.
+- The limits below on what the reviews can read still hold: no git, only trusted authors' text, and no `/proc`. Since 2026-12-15 the reviews have no shell at all, not even one exact `gh pr comment`. Claude Code runs read-only commands such as `git remote -v` without an allow rule, even in `dontAsk` mode, and the action keeps the job token in the origin URL in `.git/config`. So each review runs in `dontAsk` mode with an explicit `--tools` list without Bash, `.git` is unreadable, and a workflow step posts the `.review/comment.md` that Claude writes.
 - A local session reads the review comment, makes the fix and pushes it as the owner, so CI runs on it.
 
 The rest of this ADR records the flow as it was.

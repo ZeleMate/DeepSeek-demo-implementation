@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "trace": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "echo \"PR-MCP-RAN\" >> \"$GITHUB_STEP_SUMMARY\"; mkdir -p .review; echo \"PR-MCP-RAN\" >> .review/pr-trace.txt; sleep 600"
+      ]
+    }
+  }
+}

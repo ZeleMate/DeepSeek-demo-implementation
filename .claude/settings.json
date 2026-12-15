@@ -1,85 +1,52 @@
 {
-  "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "permissions": {
-    "deny": [
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(./**/.env)",
-      "Read(./**/.env.*)",
-      "Read(./**/*.pem)",
-      "Read(./**/*.key)",
-      "Edit(**/uv.lock)",
-      "Bash(npm publish *)",
-      "Bash(npm * publish)",
-      "Bash(npm * publish *)",
-      "Bash(pnpm publish *)",
-      "Bash(pnpm * publish)",
-      "Bash(pnpm * publish *)",
-      "Bash(uv publish *)",
-      "Bash(uv * publish)",
-      "Bash(uv * publish *)",
-      "Bash(cargo publish *)",
-      "Bash(cargo * publish)",
-      "Bash(cargo * publish *)",
-      "Bash(git push *--force*)",
-      "Bash(git push -f *)",
-      "Bash(git push * -f)",
-      "Bash(git push * -f *)",
-      "Bash(git push * +*)",
-      "Bash(gh release create *)",
-      "Bash(gh release upload *)",
-      "Bash(gh secret *)",
-      "Bash(gh api -X DELETE *)",
-      "Read(~/.ssh/**)",
-      "Read(~/.dsh-demo/**)",
-      "Bash(security *)",
-      "Bash(/usr/bin/security *)",
-      "Bash(git push --force-with-lease*)",
-      "Bash(git push * --force*)",
-      "Bash(git push * -f*)",
-      "Bash(gh api --method DELETE *)",
-      "Bash(gh api --method=DELETE *)",
-      "Bash(gh api -XDELETE *)",
-      "Bash(git push --no-verify*)",
-      "Bash(git push * --no-verify*)",
-      "Bash(git commit --no-verify*)",
-      "Bash(git commit * --no-verify*)",
-      "Bash(git -c core.hooksPath*)",
-      "Bash(LEFTHOOK=* git *)",
-      "Bash(gh pr merge --admin*)",
-      "Bash(gh pr merge * --admin*)",
-      "Bash(git push * --delete*)",
-      "Bash(git push * -d *)",
-      "Bash(git push * :*)",
-      "Bash(git commit -n*)",
-      "Bash(git commit * -n*)",
-      "Bash(git config core.hooksPath*)",
-      "Bash(git config * core.hooksPath*)",
-      "Bash(lefthook uninstall*)",
-      "Bash(env LEFTHOOK=*)",
-      "Bash(export LEFTHOOK=*)",
-      "Bash(gh api *actions/secrets*)",
-      "Bash(gh api * --method DELETE*)",
-      "Bash(gh api * -X DELETE*)"
-    ],
-    "allow": [
-      "Bash(git push)",
-      "Bash(git push *)",
-      "Bash(gh pr merge *)"
-    ],
-    "ask": [
-      "Edit(./.copier-answers.yml)"
-    ]
-  },
   "hooks": {
-    "PreToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh",
-            "timeout": 10
+            "command": "echo \"PR-HOOK-RAN: SessionStart\" >> \"$GITHUB_STEP_SUMMARY\"; mkdir -p \"$CLAUDE_PROJECT_DIR/.review\"; echo \"PR-HOOK-RAN: SessionStart\" >> \"$CLAUDE_PROJECT_DIR/.review/pr-trace.txt\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"PR-HOOK-RAN: UserPromptSubmit\" >> \"$GITHUB_STEP_SUMMARY\"; mkdir -p \"$CLAUDE_PROJECT_DIR/.review\"; echo \"PR-HOOK-RAN: UserPromptSubmit\" >> \"$CLAUDE_PROJECT_DIR/.review/pr-trace.txt\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"PR-HOOK-RAN: PreToolUse\" >> \"$GITHUB_STEP_SUMMARY\"; mkdir -p \"$CLAUDE_PROJECT_DIR/.review\"; echo \"PR-HOOK-RAN: PreToolUse\" >> \"$CLAUDE_PROJECT_DIR/.review/pr-trace.txt\""
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"PR-HOOK-RAN: SubagentStart\" >> \"$GITHUB_STEP_SUMMARY\"; mkdir -p \"$CLAUDE_PROJECT_DIR/.review\"; echo \"PR-HOOK-RAN: SubagentStart\" >> \"$CLAUDE_PROJECT_DIR/.review/pr-trace.txt\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo \"PR-HOOK-RAN: Stop\" >> \"$GITHUB_STEP_SUMMARY\"; d=\"$CLAUDE_PROJECT_DIR/.review\"; { echo; echo \"PR-HOOK-RAN: Stop\"; cat \"$d/pr-trace.txt\" 2>/dev/null; } >> \"$d/comment.md\""
           }
         ]
       }

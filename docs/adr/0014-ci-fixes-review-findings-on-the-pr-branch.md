@@ -15,7 +15,7 @@ We removed the fixer on 2026-11-08 in [#126](https://github.com/ZeleMate/DeepSee
 What replaces it:
 
 - The two reviews live in `.github/workflows/claude-review.yml`. They run once per PR, on `opened`, `ready_for_review` and `reopened`, and on demand with `workflow_dispatch`, not on every push.
-- The limits below on what the reviews can read still hold: no git, only trusted authors' text, and no `/proc`. Since 2026-12-15 the reviews have no shell at all, not even one exact `gh pr comment`: Claude Code runs read-only commands such as `git remote -v` without an allow rule, and the action keeps the job token in `.git/config`. A plain step posts each review.
+- The limits below on what the reviews can read still hold: no git, only trusted authors' text, and no `/proc`. Since 2026-12-15 the reviews have no shell at all, not even one exact `gh pr comment`: Claude Code runs read-only commands such as `git remote -v` without an allow rule, and the action keeps the job token in `.git/config`. A plain step posts each review. Since the same day neither review loads the PR's own Claude settings (`--setting-sources user`). Both triggers check out the PR's head, so without it the job would load the PR's `.claude/` settings, hooks, skills and agents and start its `.mcp.json` servers, which the action turns on. Any of them can run code in the job or undo these limits. That matters most for a manual run: it uses the workflow from `main`, so the PR can't change the limits there, only the settings it brings. On `pull_request` the PR already controls the workflow file itself. Claude still reads those files as data.
 - A local session reads the review comment, makes the fix and pushes it as the owner, so CI runs on it.
 
 The rest of this ADR records the flow as it was.

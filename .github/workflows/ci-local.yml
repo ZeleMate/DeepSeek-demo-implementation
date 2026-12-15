@@ -73,6 +73,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:node
 
+  claude-review-scripts:
+    name: Claude review scripts (diff parts, read check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scripts inline in claude-review.yml, run offline with the runner's python3. No model.
+      - run: python3 tests/claude-review/test_claude_review.py
+
   enabled-rows:
     name: enabled rows (real dsh)
     runs-on: ubuntu-latest

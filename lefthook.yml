@@ -56,6 +56,10 @@ pre-commit:
       # Our plugins' and labs' model-free tests (node:test).
       glob: "{plugins/**,labs/**}"
       run: pnpm run check:node
+    claude-review-scripts:
+      # The Claude review's diff parts and its check that every part was read, offline.
+      glob: "{.github/workflows/claude-review.yml,tests/claude-review/*}"
+      run: python3 tests/claude-review/test_claude_review.py
 
 commit-msg:
   commands:

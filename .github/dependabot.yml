@@ -47,6 +47,9 @@ updates:
       semver-major-days: 14
     ignore:
       - dependency-name: "@deepseek-ai/*"
+      # The types' major follows the Node runtime (24, as in CI and engines), not npm's latest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
@@ -60,6 +63,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # mcp 2.x removes mcp.server.fastmcp, which every challenge imports (see pyproject.toml).
+    ignore:
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
     groups:
       dvmcp-lab:
         patterns: ["*"]
@@ -71,5 +78,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The base image's Python must match pyproject.toml's requires-python (3.13). On a newer one,
+    # uv sync downloads its own 3.13 into /root, which the image's nobody user cannot run.
+    ignore:
+      - dependency-name: "python"
+        versions: [">=3.14"]
     commit-message:
       prefix: build

@@ -1,4 +1,4 @@
-# Setup checklist — DeepSeek demo implementation
+# Setup checklist for DeepSeek demo implementation
 
 Adapted from the repo template (v0.3.0) for a **public** repo on GitHub **Free** with this repo's branch flow: every PR merges into `main` with a merge commit (ADR 0016).
 

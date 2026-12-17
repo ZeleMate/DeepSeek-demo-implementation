@@ -1,4 +1,4 @@
-# Threat model — DeepSeek demo implementation
+# Threat model for DeepSeek demo implementation
 
 Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-11-09. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 

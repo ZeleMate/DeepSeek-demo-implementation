@@ -4,7 +4,7 @@ This is a personal, defensive-security project with one maintainer. It hardens a
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. There are no releases.
+Only the latest commit on `main` is supported. There are no releases; `v0.1` marks a milestone, not a supported version.
 
 ## Reporting a vulnerability
 
@@ -36,12 +36,13 @@ We follow [ADR 0015](docs/adr/0015-upstream-bugs-are-disclosed-privately.md).
 
 ## State of the harness
 
-The defences in ADR 0003 and ADR 0013 are not built yet; the build order is in ADR 0012. Until they are, both profiles run with a read-only sandbox and no shell, PTC, async, web or instruction-loading tools, and the job profile has no file tools either. Don't point the job profile at material you wouldn't send to OpenRouter.
+The defences in ADR 0003 and ADR 0013 are not built yet; the build order is in ADR 0012. Until they are, both profiles run with a read-only sandbox and no shell, PTC, async or instruction-loading tools. The job profile has no web or file tools either. The red-team profile's web tools serve only fixture pages from disk. Don't point the job profile at material you wouldn't send to OpenRouter.
 
 ## Protections on this repo
 
 - Changes land only through PRs that pass the required `ci-ok` check, and [CODEOWNERS](.github/CODEOWNERS) names the owner for every file. With one maintainer, no second person reviews them (ADR 0016).
 - gitleaks runs on every commit and on the full history in CI, and GitHub secret scanning with push protection is on. Keys live in the macOS Keychain, never in files (ADR 0007).
-- The Claude reviews in CI run only on PRs from branches of this repo, never forks or Dependabot. They never read issue or comment text from anyone but the owner, members and collaborators, and no CI job can push to the repo (ADR 0014).
+- The Claude reviews in CI run only on PRs from branches of this repo, never forks or Dependabot. They never read issue or comment text from anyone but the owner, members and collaborators, and no job that runs a model can push to the repo (ADR 0014).
+- One workflow can write to the repo's contents: it turns on auto-merge for Dependabot's non-major updates, which then merge once `ci-ok` passes, with no human review.
 - Workflow runs from outside contributors wait for approval. Actions must come from an allowlist and be pinned to a full commit SHA.
 - Code scanning is CodeQL default setup, for JavaScript/TypeScript, Python and Actions. Dependabot alerts and security updates are on.

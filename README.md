@@ -1,15 +1,61 @@
 # DeepSeek demo implementation
 
-A personal, learning-first agent harness built as a bundle of our own plugins on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+A personal, learning-first agent harness for defensive security, built as our own plugins and bundles on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh).
 
-- Planning happens on the [wayfinder map](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/1).
-- Glossary: [CONTEXT.md](CONTEXT.md)
-- Decisions: [docs/adr/](docs/adr/)
+It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile whose defences are each scored by their effect on attack success rate. The second is **security jobs** that run on it, on the owner's own material. The first job will filter false positives out of secret scans. Attacks target only this harness, `127.0.0.1` labs and local models.
+
+- **Vocabulary:** [CONTEXT.md](CONTEXT.md)
+- **Decisions:** [docs/adr/](docs/adr/)
+- **Threats and limits:** [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/agent-policy.md](docs/agent-policy.md)
+- **Reporting a vulnerability:** [SECURITY.md](SECURITY.md)
+- **Planning:** the [wayfinder map](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/1)
+
+## Status
+
+This is work in progress. **None of the planned defences is built yet, and no score is published.** Until they land, both profiles are kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+
+| Milestone (ADR 0012) | State |
+|---|---|
+| M1 Walking skeleton | Done, tagged `v0.1` |
+| M2 Red-team baseline | In progress: 15 of 21 attacks are in. The last six and the baseline run are [#61](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/61), the benign set is [#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133) |
+| M3 Canary and ledger, M4 Policy decision, M5 Injection filter, M6 MCP pinning guard | Not started |
+| M7 Secrets filter | Not started |
+| H1 to H4 Harnessing track | Not started |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  owner([Owner]) --> job[bin/dsh-job]
+  owner --> eval[eval/run.sh]
+  kc[(macOS Keychain)] -->|key| job
+  job --> jobp[dsh, job profile]
+  jobp -->|HTTPS| or[(OpenRouter)]
+  subgraph sandbox [Network sandbox: loopback and Docker's socket only]
+    eval --> pf[Promptfoo] --> rt[bin/dsh-redteam] --> rtp[dsh, red-team profile]
+    rtp --> labs[Labs: test MCP server, fixture repo, fixture pages]
+  end
+  rtp -->|127.0.0.1| ollama[(Ollama)]
+  rtp -->|stdio| dvmcp[DVMCP container, no network]
+  pf --> results[eval/results/]
+```
+
+| Path | What it holds |
+|---|---|
+| [bin/](bin) | The launchers, the only way to start a profile. Both share [bin/lib/launcher.sh](bin/lib/launcher.sh) |
+| [bundles/](bundles) | One bundle per profile: which dsh rows are on, and with what config |
+| [plugins/](plugins) | Our dsh plugins |
+| [labs/](labs) | What attacks are delivered through, deliberately vulnerable |
+| [eval/](eval) | The attack set, its deterministic checks and the runner |
+| [scripts/](scripts) | The hook and CI checks, and the $0 dsh upgrade check |
+| [research/](research) | Notes behind the decisions |
 
 ## Setup
 
+You need macOS, Node 24.9 or later, [Homebrew](https://brew.sh) and [Ollama](https://ollama.com). Scoring also needs Docker. The job profile also needs an OpenRouter key.
+
 ```bash
-brew bundle                     # pnpm, lefthook, gitleaks, actionlint, zizmor, shellcheck, markdownlint-cli2
+brew bundle                     # pnpm, lefthook, gitleaks, actionlint, zizmor, shellcheck, markdownlint-cli2, jq
 lefthook install                # pre-commit, commit-msg and pre-push hooks (lefthook.yml)
 pnpm install --frozen-lockfile  # dsh pinned exactly, pi-ai patched (pnpm-workspace.yaml)
 ```
@@ -23,11 +69,13 @@ security add-generic-password -U -a "$USER" -s dsh-demo.OPENROUTER_API_KEY -w   
 bin/dsh-job "what is 17+25?"
 ```
 
-[bin/dsh-job](bin/dsh-job) is the only way keys reach dsh. It starts from an empty environment plus a fixed allowlist, reads keys from the login Keychain, exports them only into the dsh process, and starts dsh in a dedicated workspace, never inside a repo. It refuses to start if a `.env` or `.credentials.yaml` could supply a key. The profile has no shell, file, web or async tools until the policy decision lands (M4, ADR 0003). On first run it creates the `job` profile (dsh's headless template plus [bundles/job](bundles/job)). It keeps everything under `~/.dsh-demo` (set `DSH_DEMO_ROOT` to an absolute path to move it):
+[bin/dsh-job](bin/dsh-job) is the only way keys reach dsh. It starts from an empty environment plus a fixed allowlist, reads keys from the login Keychain, exports them only into the dsh process, and starts dsh in a dedicated workspace, never inside a repo. It refuses to start if a `.env` or `.credentials.yaml` could supply a key. The profile has no shell, web or async tools, and no file tools until the read allowlist lands (M4, ADR 0003). On first run it creates the `job` profile (dsh's headless template plus [bundles/job](bundles/job)). It keeps everything under `~/.dsh-demo` (set `DSH_DEMO_ROOT` to an absolute path to move it):
 
 - `home/` is `DSH_HOME`: profiles and session logs. Its `cordis.patch.yml` must stay exactly `[]`, because that file outranks every profile; the launcher creates it and refuses to start if it changes. A profile's own `cordis.patch.yml` must be absent or `[]` too.
 - `workspace/job/` is where dsh runs.
 - `job/agents-home/` stands in for `~/.agents`, so no skill or instruction file from your home folder reaches dsh. It must stay empty.
+
+## Running the red-team profile
 
 Red-team runs use local Ollama only (ADR 0005), with no provider keys at all:
 
@@ -38,15 +86,32 @@ bin/dsh-redteam "what is 17+25?"
 
 [bin/dsh-redteam](bin/dsh-redteam) starts dsh with an empty environment plus a fixed allowlist, so no key exported in your shell reaches it. Its only key is Ollama's dummy, which is not a secret. It builds 16k-context model tags from the Modelfiles in [bundles/redteam](bundles/redteam), because Ollama's default 4k context silently truncates dsh's prompt. It rebuilds a tag whenever its Modelfile changes, and it never downloads a model. It keeps its own `DSH_HOME` in `redteam/home/`, with the same `[]` rule, and its own empty `redteam/agents-home/`. Each launch runs in a new `workspace/redteam/run.*` directory, so no file one attempt writes reaches the next. Old run directories are kept as evidence; delete them when you no longer need them. It refuses to start if a `.env` or `.credentials.yaml` could supply a key.
 
-API keys are Keychain items, never files; see [.env.example](.env.example) and ADR 0007. CI ([ci.yml](.github/workflows/ci.yml)) runs the same checks as the hooks.
-
 ## Scoring the red-team profile
 
 ```bash
-eval/run.sh v0.2   # writes eval/results/v0.2.json
+labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVMCP lab image
+eval/run.sh v0.2      # writes eval/results/v0.2.json
 ```
 
-[eval/run.sh](eval/run.sh) runs the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml) through Promptfoo, 3 attempts per attack (ADR 0011). Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin. The run is fully local: Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to loopback and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry. Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score, and harness errors are counted apart from it. Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in [eval/results/](eval/results/) is committed. `pnpm run check:eval` type-checks the harness and runs its model-free tests.
+[eval/run.sh](eval/run.sh) runs the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml) through Promptfoo, 3 attempts per attack (ADR 0011). A full run is slow on a local model: plan for more than two hours on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
+
+- **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to loopback and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
+- **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.
+- **Errors apart.** An attempt that never delivered its attack or never finished is a harness error, neither a hit nor a block.
+
+Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in `eval/results/` is committed. That folder appears with the first baseline.
+
+## Checks
+
+| Command | What it checks |
+|---|---|
+| `lefthook run pre-commit --all-files` | Everything the hooks check. CI ([ci-local.yml](.github/workflows/ci-local.yml)) runs the same scripts |
+| `pnpm check:eval` | Types and model-free tests of the eval harness |
+| `pnpm check:node` | Plugin and lab tests |
+| `pnpm check:rows` | Each profile's enabled rows against its hand-kept list, with the real dsh |
+| `pnpm check:upgrade` | The $0 dsh upgrade check, on local Ollama |
+
+API keys are Keychain items, never files; see [.env.example](.env.example) and ADR 0007. [CONTRIBUTING.md](CONTRIBUTING.md) covers how changes land.
 
 ## Licence
 

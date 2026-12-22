@@ -23,4 +23,4 @@ Harness² runs its parallel mode at k=1 without a selector: the composer's harne
 - **Let the checkers pick.** Rejected: that is ground truth, which the loop must not use, and the experiment would measure nothing.
 - **Tie keeps the composed harness.** Rejected: fails open.
 
-Decided in [Can the base harness win at k=1, or does the composer's harness always ship?](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/108). Placed in the build order by [Build order for the harnessing loop after M2](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196). Research: [research/harness2.md](https://github.com/ZeleMate/DeepSeek-demo-implementation/blob/research/harness2/research/harness2.md).
+Decided in [Can the base harness win at k=1, or does the composer's harness always ship?](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/108). Placed in the build order by [Build order for the harnessing loop after M2](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196). The research note, `research/harness2.md`, was deleted with its branch.

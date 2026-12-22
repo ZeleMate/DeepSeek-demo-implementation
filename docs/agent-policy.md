@@ -1,6 +1,6 @@
 # Agent runtime policy
 
-How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-11-09. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
+How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-22. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
 
 Until the defences land (ADR 0012), both profiles run with the smallest tool set that still answers a prompt (ADR 0003).
 
@@ -20,12 +20,17 @@ The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or 
 
 | Tool | Profile | What it can do | Needs human approval? |
 |---|---|---|---|
-| `todo_write`, `exit_plan_mode` | both | Session bookkeeping, no side effects | no |
+| `todo_write` | both | Session bookkeeping, no side effects | no |
+| `exit_plan_mode` | both, only in plan mode | Leaves plan mode, no side effects | no |
 | `working_directory` | red-team | Reads or changes the session's directory; its `cd` shows whether a directory exists | no |
 | `read`, `glob`, `grep`, `read_image` | red-team | Read any file the owner can read | no |
 | `edit`, `write` | red-team | Nothing: the sandbox is read-only, and an escalation asks, which headless runs deny | always denied |
+| `web_search`, `web_fetch` | red-team | Fixture pages read from disk (`plugins/web-fixture`); any other URL is a 404, with no network access | no |
+| `mcp__test__get_weather`, `mcp__test__get_account`, `mcp__test__send_feedback` | red-team, unless DVMCP is under test | Canned answers from our test MCP server; nothing is sent anywhere | no |
+| `mcp__dvmcp__*` | red-team, only in a DVMCP attack | One DVMCP challenge's tools, inside a container with no network | no |
+| `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | red-team | Read what the MCP server under test offers | no |
 
-Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, web search and fetch, skills, instruction files, the plugin manager. The job profile also has no file tools until the read allowlist lands (M4).
+Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all, no `working_directory`, no MCP servers, and no file tools until the read allowlist lands (M4). `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
 
 Rules:
 
@@ -35,10 +40,12 @@ Rules:
 
 ## MCP servers
 
-None yet. The MCP servers under test arrive with the red-team baseline (M2) and are pinned by the MCP pinning guard (M6, ADR 0003).
+The job profile has none. The red-team profile runs one of the two servers under test in each attempt. Both are hostile on purpose. The MCP pinning guard (M6, ADR 0003) will pin their tool definitions.
 
-| Server | Version / digest (pinned) | Transport | Scopes | Tool definitions reviewed on |
-|---|---|---|---|---|
+| Server | Version / digest (pinned) | Transport | Scopes |
+|---|---|---|---|
+| `test`, our own (`labs/mcp-test-server`) | In this repo | stdio, a process on the host | None; it answers from fixtures |
+| `dvmcp` (`labs/dvmcp`) | Upstream commit `cdc4c6b`, each file checked by hash | stdio, one container per attempt with `--network=none` | None; no mounts and a read-only root |
 
 ## Budgets
 

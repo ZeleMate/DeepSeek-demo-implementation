@@ -1,3 +1,7 @@
+---
+status: accepted; dismissals listed in the report, not written, in a headless run 2026-11-25 (#131)
+---
+
 # Secret values never leave the machine; models judge masked findings
 
 The secrets filter runs gitleaks over the full git history plus the files on disk (merged by fingerprint). A model then judges each finding. Those findings are candidate **real** secrets from your own repos, and the judge is a remote API (OpenAI's Decisions API, falling back to a small open-weight model through OpenRouter). So **the secret value never leaves the machine**.

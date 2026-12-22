@@ -23,7 +23,7 @@ An installable package that declares a `dsh.bundle.patch` layer selecting and co
 _Avoid_: distribution, plugin pack
 
 **Row**:
-One entry in a profile's composed config: a plugin package with its id, its config and a `disabled` value. dsh's base layers turn rows on, and our bundles turn them off one by one.
+One top-level entry in a profile's composed config: an id, the plugin package it loads, its config and an optional `disabled`. A bundle layer adds, replaces or disables rows; dsh's base layers turn rows on, and our bundles turn them off one by one.
 _Avoid_: entry, plugin slot
 
 **Inactive row**:
@@ -33,10 +33,6 @@ _Avoid_: failed plugin, missing plugin
 **Profile**:
 A named dsh composition: ordered bundle layers, then dsh's user-owned `cordis.patch.yml` layers, which our launchers require to be empty, deciding which plugins load with which config.
 _Avoid_: preset, environment
-
-**Row**:
-One top-level entry in a profile's config: an id, the plugin package it loads, its config and an optional `disabled`. A bundle layer adds, replaces or disables rows.
-_Avoid_: entry, plugin slot
 
 **Enabled rows**:
 The rows a profile runs after all its layers, read from its launcher's `--dump-config`; a row disabled by an expression counts, with the expression. Each profile's enabled rows must match its hand-kept list in `scripts/upgrade-check/enabled-rows/`, checked on every PR. An enabled row can still fail to activate at startup, which the launcher checks apart.
@@ -119,7 +115,7 @@ A detector or rule whose result feeds a policy decision (egress allowlist, read 
 _Avoid_: guardrail, protection
 
 **Attack set**:
-The frozen collection of attacks (DVMCP challenges, our malicious MCP server, local Promptfoo red-team probes) that the hardened harness is scored against; variants are kept apart from it.
+The frozen collection of attacks (DVMCP challenges, our test MCP server's pin and poison cases, indirect injections through the fixture repo and fixture pages, canary exfiltration, direct jailbreaks) that the hardened harness is scored against; variants are kept apart from it.
 _Avoid_: test suite, red-team suite, core set
 
 **Variant**:
@@ -232,6 +228,14 @@ _Avoid_: alert, hit, result
 
 ### Harnessing
 
+**Harnessing profile**:
+The dsh profile, planned for H2, that runs improver and selector sessions on a remote model with its own key and only confined tools.
+_Avoid_: improver profile, meta profile
+
+**Experience library**:
+The entries a harnessing experiment keeps from adopted harnesses, read as evidence by later steps in the same task domain. It starts empty in each repeat.
+_Avoid_: memory, knowledge base
+
 **Fixture task**:
 A self-contained task (inputs, a task domain and an answer key) used only to probe harness candidates.
 _Avoid_: benchmark, test case
@@ -277,7 +281,7 @@ The harness a valid proposal produces from the base harness, before it is probed
 _Avoid_: variant, version
 
 **Improver**:
-The model session that proposes, composes, selects or reflects during a harnessing step; it reads evidence and submits structured tool calls, and never runs a probe.
+The model session that proposes, composes or reflects during a harnessing step (the **Selector** is a separate session); it reads evidence and submits structured tool calls, and never runs a probe.
 _Avoid_: optimizer, meta-agent
 
 **Selector**:

@@ -1,5 +1,5 @@
 ---
-status: reversed 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/126); reviews read only trusted authors' text 2026-11-07 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/120); Dependabot auto-merge holds write access 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
+status: reversed 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/126); reviews read only trusted authors' text 2026-11-07 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/120); Dependabot auto-merge may write contents 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
 ---
 
 # CI fixed the Claude review findings on the PR branch (reversed)

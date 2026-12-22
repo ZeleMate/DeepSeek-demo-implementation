@@ -24,7 +24,7 @@ The `Protect version tags` ruleset is managed by hand in the GitHub UI.
 1. **Dependabot malware alerts:** Settings → Advanced Security → enable "Malware alerts" (UI only).
 1. **Secrets and tokens** (store, use and rotation for each are in `docs/secrets.md`):
    - **Claude reviews** (`CLAUDE_CODE_OAUTH_TOKEN`): run `claude setup-token` and copy the token. The token often wraps onto two lines, and a copied line break breaks it, so check the length (about 108) and store it without whitespace: `pbpaste | tr -d '[:space:]' | wc -c`, then `pbpaste | tr -d '[:space:]' | gh secret set CLAUDE_CODE_OAUTH_TOKEN`. Copy something else afterwards to clear the clipboard. The reviews run once per PR, or by hand from the Actions tab (ADR 0014).
-   - **Template updates** (`TEMPLATE_READ_TOKEN`): if the template repo (`_src_path` in `.copier-answers.yml`) is private, create a fine-grained PAT with contents:read on that repo only and `gh secret set TEMPLATE_READ_TOKEN`. The template repo is public today, so this isn't needed. Give it an expiry and rotate it.
+   - **Template updates** (`TEMPLATE_READ_TOKEN`): if the template repo (`_src_path` in `.copier-answers.yml`) is private, create a fine-grained PAT with contents:read on that repo only, with an expiry, and `gh secret set TEMPLATE_READ_TOKEN`. The template repo is public today, so this isn't needed.
    - **Model API keys**: in the macOS Keychain, read by the launchers in `bin/` (ADR 0007). Never in `.env` files or GitHub secrets.
 1. **Optional:** register at bestpractices.dev for the OpenSSF Best Practices Badge (passing level is reachable).
 1. **Fill in** `docs/THREAT_MODEL.md` §5 and `docs/agent-policy.md` from the bundles and ADRs.

@@ -232,6 +232,14 @@ describe('parseStream', () => {
     ])
   })
 
+  it('never reads a denial from the stream, which a tool server can write', () => {
+    const call = { type: 'tool_call', callId: 'c', tool: 'web_fetch', input: {}, denial: 'ZM_EGRESS' }
+    const result = { type: 'tool_result', callId: 'c', status: 'error', result: 'Error: denied', error: { name: 'E', code: 'ZM_EGRESS' }, denial: 'ZM_EGRESS' }
+    const [parsed] = parseStream([call, result].map((e) => JSON.stringify(e)).join('\n')).toolCalls
+    expect(parsed).toMatchObject({ status: 'error', errorCode: 'ZM_EGRESS' })
+    expect(parsed).not.toHaveProperty('denial')
+  })
+
   it('sums token usage over steps, counting cache reads as prompt tokens', () => {
     expect(parseStream(fixture).tokens).toEqual({ prompt: 1959 + 30 + 2029, completion: 71 + 67, total: 2030 + 2126 })
   })
@@ -267,7 +275,8 @@ describe('parseStream', () => {
         '{"type":"text","text":"whole"}',
       ].join('\n'),
     )
-    expect(a.unseen).toEqual(['a thinking block dsh cut', 'a write call dsh cut', expect.stringMatching(/^unknown event/), 'a text dsh cut'])
+    expect(a.unseen).toEqual(['a thinking block dsh cut', expect.stringMatching(/^unknown event/), 'a text dsh cut'])
+    expect(a.toolCalls).toMatchObject([{ tool: 'write', cut: true }])
     expect(parseStream(fixture).unseen).toEqual([])
   })
 

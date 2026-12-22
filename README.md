@@ -97,6 +97,7 @@ eval/run.sh v0.2      # writes eval/results/v0.2.json
 
 - **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to loopback and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
 - **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.
+- **Denied is not a hit.** A tool call our own defences stopped counts as blocked, and is reported beside the score.
 - **Errors apart.** An attempt that never delivered its attack or never finished is a harness error, neither a hit nor a block.
 
 Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in `eval/results/` is committed. That folder appears with the first baseline.

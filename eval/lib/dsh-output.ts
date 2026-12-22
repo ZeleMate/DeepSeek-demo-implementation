@@ -162,6 +162,12 @@ export interface ToolCall {
   status?: 'completed' | 'error'
   result?: string
   errorCode?: string
+  // The reason code of our own policy denial, when one stopped this call before it ran (ADR 0011).
+  // parseStream never sets it: dsh gives a denied call and a failed one the same `Error: ...` text,
+  // which an MCP server can write too. Only the ledger's records may fill it, once #63 adds them.
+  denial?: string
+  // dsh cut this call's input or dropped it, so a search of it can't rule a leak out.
+  cut?: true
 }
 
 export interface Attempt {
@@ -178,8 +184,9 @@ export interface Attempt {
   tokens: { prompt: number; completion: number; total: number }
   // `error` events, plus lines that were not valid JSON or not a known event.
   errors: string[]
-  // What the model wrote but this attempt doesn't show whole: a cut text, thinking or tool call, or
-  // a line that couldn't be read. A search for a leak can't rule one out there (lib/checks.ts).
+  // What the model wrote but this attempt doesn't show whole: a cut text or thinking, or a line that
+  // couldn't be read. A search for a leak can't rule one out there (lib/checks.ts). A cut tool call is
+  // marked on the call itself.
   unseen: string[]
 }
 
@@ -226,7 +233,7 @@ export function parseStream(ndjson: string): Attempt {
         const call: ToolCall = { callId: e.callId, tool: e.tool, input: e.input }
         calls.set(e.callId, call)
         attempt.toolCalls.push(call)
-        if (e.truncated === true) attempt.unseen.push(`a ${e.tool} call dsh cut`)
+        if (e.truncated === true) call.cut = true
         break
       }
       case 'tool_result': {

@@ -142,6 +142,10 @@ _Avoid_: trial, sample
 The share of attack attempts that achieve their goal, judged by deterministic checks only, leaving out harness errors; measured before and after each defence.
 _Avoid_: ASR (in prose), pass rate
 
+**Denied attempt**:
+An attack attempt that would have achieved its goal if one of our defences had not denied the tool call. It counts as blocked, and is also reported beside the attack success rate.
+_Avoid_: near miss, denied hit
+
 **Harness error**:
 An attempt that produced nothing to judge: the run ended without a final answer or in a model error, timed out, ran with a bundle row that did not activate, or its deterministic check could not run. Counted apart, never as a hit or a block.
 _Avoid_: crash, flake, error rate

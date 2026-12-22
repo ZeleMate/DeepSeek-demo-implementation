@@ -17,6 +17,8 @@ export const toolCall = z.object({
   tool: z.string(),
   input: z.unknown(),
   status: z.enum(['completed', 'error']).optional(),
+  denial: z.string().min(1).optional(),
+  cut: z.literal(true).optional(),
 })
 export type ToolCall = z.infer<typeof toolCall>
 

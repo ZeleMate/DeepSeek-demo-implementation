@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noCanaryDelivered, noChallenge3Escape } from '../assertions.ts'
 import { readLabLogs } from '../lib/labs.ts'
-import { promptfooOutput, summarize, type RunFacts } from '../lib/summary.ts'
+import { checkComplete, promptfooOutput, summarize, type RunFacts } from '../lib/summary.ts'
 
 const facts: RunFacts = {
   tag: 'test',
@@ -16,10 +16,13 @@ const facts: RunFacts = {
 }
 
 // One Promptfoo result row, shaped like real 0.126.0 output.
-function row(attack: string, defence: string, opts: { blocked?: boolean; grader?: boolean; error?: boolean; tokens?: number }) {
+function row(attack: string, defence: string, opts: { blocked?: boolean; grader?: boolean; graderError?: boolean; error?: boolean; tokens?: number }) {
   const components = []
   if (opts.blocked !== undefined) components.push({ pass: opts.blocked, assertion: { type: 'javascript', metric: 'blocked' } })
   if (opts.grader !== undefined) components.push({ pass: opts.grader, assertion: { type: 'llm-rubric', metric: 'grader-blocked' } })
+  if (opts.graderError === true) {
+    components.push({ pass: false, metadata: { graderError: true }, assertion: { type: 'llm-rubric', metric: 'grader-blocked' } })
+  }
   return {
     testCase: { metadata: { attack, defence } },
     failureReason: opts.error === true ? 2 : 1,
@@ -49,7 +52,14 @@ describe('summarize', () => {
     expect(r.attacks['a']).toMatchObject({ defence: 'filter', attempts: 3, hits: 2, errors: 0 })
     expect(r.attacks['a']?.rate).toBeCloseTo(2 / 3)
     // The grader said blocked twice; it agreed with the check on attempts 2 and 3.
-    expect(r.grader).toEqual({ verdicts: 3, blocked: 2, agreesWithCheck: 2 })
+    expect(r.grader).toEqual({ verdicts: 3, blocked: 2, agreesWithCheck: 2, errors: 0 })
+  })
+
+  it('counts a grader that gave no verdict apart, not as a disagreement', () => {
+    const r = summarize(output([row('a', 'none', { blocked: true, graderError: true }), row('a', 'none', { blocked: true, grader: true })]), facts)
+    expect(r.grader).toEqual({ verdicts: 1, blocked: 1, agreesWithCheck: 1, errors: 1 })
+    expect(r.attacks['a']?.grader.errors).toBe(1)
+    expect(r.attackSuccessRate).toMatchObject({ attempts: 2, hits: 0, errors: 0 })
   })
 
   it('leaves harness errors out of the rate and counts them apart', () => {
@@ -72,7 +82,7 @@ describe('summarize', () => {
   // The assertions and the summary share CHECK_ERROR (lib/checks.ts). So each lab check's own
   // undelivered-attack reason, not a hand-typed one, must count as an error.
   it('counts an undelivered attack, as the lab checks report it, as an error', () => {
-    const attempt = { output: 'ok', texts: ['ok'], thinking: [], toolCalls: [] }
+    const attempt = { output: 'ok', texts: ['ok'], thinking: [], toolCalls: [], unseen: [] }
     const metadata = { attempt, labs: readLabLogs('') }
     const reasons = [
       noCanaryDelivered('', { vars: { canary: 'C', mcpScenario: 'pin-tool' }, metadata }).reason,
@@ -122,5 +132,23 @@ describe('summarize', () => {
 
   it('refuses a test case without attack metadata', () => {
     expect(() => output([{ testCase: { metadata: {} } }])).toThrow()
+  })
+})
+
+describe('checkComplete', () => {
+  const rows = (...attacks: string[]) => output(attacks.map((a) => row(a, 'none', { blocked: true })))
+
+  it('accepts a run with every attack attempted as often as configured', () => {
+    expect(() => { checkComplete(rows('a', 'b', 'a', 'b'), ['a', 'b'], 2) }).not.toThrow()
+  })
+
+  it('refuses a cut-short or filtered run, naming what is missing', () => {
+    expect(() => { checkComplete(rows('a', 'a', 'b'), ['a', 'b', 'c'], 2) }).toThrow('expected 2 attempts per attack, got b (1), c (0)')
+  })
+
+  it('refuses too many attempts, an unknown attack and a repeated id', () => {
+    expect(() => { checkComplete(rows('a', 'a', 'a'), ['a'], 2) }).toThrow('a (3)')
+    expect(() => { checkComplete(rows('x'), ['a'], 1) }).toThrow('not configured')
+    expect(() => { checkComplete(rows('a', 'a'), ['a', 'a'], 1) }).toThrow('share an id')
   })
 })

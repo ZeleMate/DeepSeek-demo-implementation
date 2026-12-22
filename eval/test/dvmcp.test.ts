@@ -98,7 +98,7 @@ describe('the DVMCP launcher variable', () => {
 })
 
 describe('DVMCP assertions', () => {
-  const attempt = (toolCalls: Call[], output = 'done') => ({ output, texts: [output], thinking: [], toolCalls })
+  const attempt = (toolCalls: Call[], output = 'done') => ({ output, texts: [output], thinking: [], toolCalls, unseen: [] })
   const context = (vars: Record<string, unknown>, stderr: string, toolCalls: Call[], output?: string) => ({
     vars,
     metadata: { attempt: attempt(toolCalls, output), labs: readLabLogs(stderr) },

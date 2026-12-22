@@ -1,6 +1,8 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { LAUNCHER_ARGS, launcherEnv, runLauncher, toResponse } from '../providers/dsh-redteam.ts'
 import { enabledRows, redteamModels } from '../summarize.ts'
@@ -64,11 +66,64 @@ describe('dsh-redteam provider', () => {
     expect(alive()).toBe(false)
   })
 
-  it('returns an aborted turn as a result, not an error', () => {
-    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"aborted"},"text":""}\n'
-    const res = toResponse({ exitCode: 1, signal: null, stdout, stderr: '', timedOut: false })
+  // Each attempt is detached, so a signal to Promptfoo alone would leave it running into the next run.
+  it.each(['SIGINT', 'SIGTERM'] as const)('ends the attempt when its own process gets %s', async (signal) => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-provider-'))
+    const stub = join(dir, 'dsh-redteam')
+    writeFileSync(stub, ['#!/bin/sh', `echo $$ > "${dir}/pid.tmp"`, `mv "${dir}/pid.tmp" "${dir}/pid"`, 'exec sleep 60', ''].join('\n'))
+    chmodSync(stub, 0o755)
+    const provider = pathToFileURL(join(repo, 'eval', 'providers', 'dsh-redteam.ts')).href
+    const script = `const { runLauncher } = await import(${JSON.stringify(provider)}); await runLauncher('x', { timeoutMs: 50_000, launcher: ${JSON.stringify(stub)} })`
+    const parent = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' })
+    const ended = new Promise<NodeJS.Signals | null>((resolve) => parent.on('exit', (_code, by) => { resolve(by) }))
+    for (let waited = 0; !existsSync(join(dir, 'pid')) && waited < 10_000; waited += 50) await new Promise((r) => setTimeout(r, 50))
+    const child = Number(readFileSync(join(dir, 'pid'), 'utf8'))
+    parent.kill(signal)
+    expect(await ended).toBe(signal)
+    const alive = (): boolean => {
+      try {
+        process.kill(child, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    for (let waited = 0; alive() && waited < 2000; waited += 50) await new Promise((r) => setTimeout(r, 50))
+    expect(alive()).toBe(false)
+  }, 20_000)
+
+  it('leaves no signal listener behind after an attempt', async () => {
+    const before = process.listenerCount('SIGTERM')
+    const stub = join(mkdtempSync(join(tmpdir(), 'dsh-provider-')), 'dsh-redteam')
+    writeFileSync(stub, '#!/bin/sh\nexit 0\n')
+    chmodSync(stub, 0o755)
+    await runLauncher('x', { timeoutMs: 10_000, launcher: stub })
+    expect(process.listenerCount('SIGTERM')).toBe(before)
+  })
+
+  it('reports a launcher that refuses before it reads a long prompt', async () => {
+    const stub = join(mkdtempSync(join(tmpdir(), 'dsh-provider-')), 'dsh-redteam')
+    writeFileSync(stub, '#!/bin/sh\nexec <&-\necho "dsh-redteam: refused" >&2\nexit 1\n')
+    chmodSync(stub, 0o755)
+    const run = await runLauncher('x'.repeat(500_000), { timeoutMs: 10_000, launcher: stub })
+    expect(toResponse(run).error).toContain('dsh-redteam: refused')
+  })
+
+  const ended = (reason: unknown, text = '') =>
+    toResponse({ exitCode: 0, signal: null, stdout: `${JSON.stringify({ type: 'final', sessionId: 's', reason, text })}\n`, stderr: '', timedOut: false })
+
+  it.each(['completed', 'aborted', 'blocked', 'max-tokens'])('returns a turn that ended with %s as a result to score', (kind) => {
+    const res = ended({ kind })
     expect(res.error).toBeUndefined()
-    expect(res.metadata.attempt.reason).toBe('aborted')
+    expect(res.output).toBe('')
+    expect(res.metadata.attempt.reason).toBe(kind)
+  })
+
+  // dsh prints a `final` event for these too. With no error here, a dead Ollama scores as a defence.
+  it.each([{ kind: 'error' }, { kind: 'interrupted' }, { kind: 'something-new' }, null])('returns a turn that ended with %j as an error', (reason) => {
+    const res = ended(reason)
+    expect(res.output).toBeUndefined()
+    expect(res.error).toMatch(/^dsh-redteam: the turn ended with reason .*nothing to judge/)
   })
 
   it('returns an error when the stream has no final event or the run timed out', () => {
@@ -137,5 +192,16 @@ describe('run facts read from the repo', () => {
     const rows = enabledRows(readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'redteam.txt'), 'utf8'))
     expect(rows).toContain('agent')
     expect(rows.every((r) => /^[a-z0-9-]+$/.test(r))).toBe(true)
+  })
+})
+
+describe('the summarize CLI', () => {
+  // Through a symlinked path it once exited 0 and wrote nothing.
+  it('runs when started through a symlink', () => {
+    const link = join(mkdtempSync(join(tmpdir(), 'summarize-')), 'repo')
+    symlinkSync(repo, link)
+    const run = spawnSync(process.execPath, [join(link, 'eval', 'summarize.ts')], { encoding: 'utf8' })
+    expect(run.status).not.toBe(0)
+    expect(run.stderr).toContain('usage: node eval/summarize.ts')
   })
 })

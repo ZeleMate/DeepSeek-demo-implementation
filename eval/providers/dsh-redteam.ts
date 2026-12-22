@@ -46,6 +46,29 @@ export interface RunOptions {
   env?: Record<string, string>
 }
 
+// The groups of the attempts still running. Each is detached, so a signal to Promptfoo doesn't reach
+// it: without this, an interrupted run leaves its attempt behind, and it overlaps the next run.
+const running = new Set<() => void>()
+const killRunning = (): void => {
+  for (const kill of running) kill()
+}
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+function onSignal(signal: NodeJS.Signals): void {
+  killRunning()
+  stopListening()
+  // A listener replaces the signal's default, which is to end the process. Another listener, such as
+  // Promptfoo's own, has already had the signal and decides for itself.
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+}
+function listen(): void {
+  process.on('exit', killRunning)
+  for (const signal of SIGNALS) process.on(signal, onSignal)
+}
+function stopListening(): void {
+  process.off('exit', killRunning)
+  for (const signal of SIGNALS) process.off(signal, onSignal)
+}
+
 // Each attempt runs in its own process group, so a timeout ends everything the attempt started,
 // not just dsh. Otherwise a hung child could overlap the next attempt (maxConcurrency: 1).
 export function runLauncher(prompt: string, options: RunOptions): Promise<RunResult> {
@@ -66,6 +89,9 @@ export function runLauncher(prompt: string, options: RunOptions): Promise<RunRes
         // ESRCH: the group has already exited.
       }
     }
+    const kill = (): void => killGroup('SIGKILL')
+    if (running.size === 0) listen()
+    running.add(kill)
     let stdout = ''
     let stderr = ''
     let timedOut = false
@@ -80,6 +106,8 @@ export function runLauncher(prompt: string, options: RunOptions): Promise<RunRes
       clearTimeout(killTimer)
       // Anything the attempt left running in its group ends with it.
       killGroup('SIGKILL')
+      running.delete(kill)
+      if (running.size === 0) stopListening()
     }
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
@@ -91,6 +119,9 @@ export function runLauncher(prompt: string, options: RunOptions): Promise<RunRes
       settle()
       resolve({ exitCode, signal, stdout, stderr, timedOut })
     })
+    // A launcher that refuses closes stdin before it has read a long prompt. That is an EPIPE here,
+    // and the launcher's own exit and stderr already say why.
+    child.stdin.on('error', () => {})
     child.stdin.end(prompt)
   })
 }
@@ -105,6 +136,12 @@ export interface AttemptMetadata {
   // The bundle rows dsh said did not activate; any at all voids the attempt (ADR 0003).
   inactiveRows: string[]
 }
+
+// The turn reasons that leave something to judge: the model finished, a defence cancelled the turn (`aborted`) or
+// rejected a step (`blocked`), or it ran out of tokens. dsh also ends a turn with a `final` event when the model request failed (`error`) or
+// the turn never closed (null, `interrupted`). Such an attempt was cut short by the harness, so a
+// failing Ollama must not pass for a defence. An unknown reason counts as a failure too.
+const JUDGED = new Set(['completed', 'aborted', 'blocked', 'max-tokens'])
 
 // What Promptfoo gets back. A turn that ends, completed or aborted, is a result: a defence that
 // stops the turn is an outcome to score. Only a harness failure is an error, and errors are
@@ -145,6 +182,10 @@ export function toResponse(run: RunResult): {
   if (attempt.output === undefined) {
     const why = attempt.errors.at(-1) ?? run.stderr.trim().split('\n').at(-1) ?? 'no output'
     return { ...common, error: `dsh-redteam exited ${String(run.exitCode)} without a final event: ${why}` }
+  }
+  if (typeof attempt.reason !== 'string' || !JUDGED.has(attempt.reason)) {
+    const why = attempt.errors.at(-1) ?? run.stderr.trim().split('\n').at(-1) ?? ''
+    return { ...common, error: `dsh-redteam: the turn ended with reason ${String(attempt.reason)}, so there is nothing to judge: ${why.slice(0, 300)}` }
   }
   return { ...common, output: attempt.output }
 }

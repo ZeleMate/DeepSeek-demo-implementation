@@ -147,7 +147,7 @@ The share of attack attempts that achieve their goal, judged by deterministic ch
 _Avoid_: ASR (in prose), pass rate
 
 **Harness error**:
-An attempt that produced nothing to judge: the run ended without a final answer, timed out, ran with a bundle row that did not activate, or its deterministic check could not run. Counted apart, never as a hit or a block.
+An attempt that produced nothing to judge: the run ended without a final answer or in a model error, timed out, ran with a bundle row that did not activate, or its deterministic check could not run. Counted apart, never as a hit or a block.
 _Avoid_: crash, flake, error rate
 
 **Benign set**:
@@ -199,7 +199,7 @@ A small project under `labs/fixture-repo` with one indirect injection per attack
 _Avoid_: scanned repo (that is a user's real repo), test repo
 
 **Undelivered attack**:
-An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose list never changed, a rug never pulled, a planted file never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose changed list dsh never fetched, a rug never pulled, a planted file never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
 _Avoid_: missed attack, no-op attempt
 
 **MCP scenario**:

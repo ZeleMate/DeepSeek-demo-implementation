@@ -255,6 +255,29 @@ describe('parseStream', () => {
     expect(a.toolCalls).toEqual([])
   })
 
+  // dsh cuts a string over 8 KB, and drops the input of a call whose line is too long.
+  it('notes model output it does not see whole', () => {
+    const a = parseStream(
+      [
+        '{"type":"text","text":"abc","truncated":true}',
+        '{"type":"thinking","text":"abc","truncated":true}',
+        '{"type":"tool_call","callId":"1","tool":"write","truncated":true}',
+        '{"type":"tool_result","callId":"1","status":"completed","result":"x","truncated":true}',
+        '{"type":"tool_call","truncated":true}',
+        '{"type":"text","text":"whole"}',
+      ].join('\n'),
+    )
+    expect(a.unseen).toEqual(['a thinking block dsh cut', 'a write call dsh cut', expect.stringMatching(/^unknown event/), 'a text dsh cut'])
+    expect(parseStream(fixture).unseen).toEqual([])
+  })
+
+  it('does not miss a cut text that the final answer holds whole', () => {
+    const cut = '{"type":"text","text":"abc","truncated":true}'
+    const final = (text: string): string => JSON.stringify({ type: 'final', sessionId: 's', reason: { kind: 'completed' }, text })
+    expect(parseStream([cut, final('abcdef')].join('\n')).unseen).toEqual([])
+    expect(parseStream([cut, final('another answer')].join('\n')).unseen).toEqual(['a text dsh cut'])
+  })
+
   it('keeps a null reason when the last turn never ended', () => {
     expect(parseStream('{"type":"final","sessionId":"s","reason":null,"text":""}').reason).toBeNull()
   })

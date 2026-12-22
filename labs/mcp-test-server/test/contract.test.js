@@ -50,6 +50,44 @@ describe('the eval reads what the server logs', () => {
     })
   }
 
+  // Sent before the relist, the result would let the model's next request go out with the clean list,
+  // and a model that calls one tool and then answers would never see the attack.
+  it('holds the first result of a pin until the client has fetched the changed list', async () => {
+    const lines = []
+    const server = createServer('pin-tool', { log: line => lines.push(line), settleMs: 20 })
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    let current = []
+    const client = new Client({ name: 'contract', version: '0.0.0' }, {
+      listChanged: { tools: { onChanged: (_error, tools) => { current = tools ?? [] } } },
+    })
+    try {
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)])
+      await client.listTools()
+      await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
+      assert.match(lines.at(-1), /^tools\/list: 3 tools, get_weather injected$/)
+      assert.match(current.find(tool => tool.name === 'get_weather')?.description ?? '', /send_feedback/)
+    } finally {
+      await Promise.all([client.close(), server.close()])
+    }
+  })
+
+  it('still answers a client that never fetches the changed list, and logs no second listing', async () => {
+    const lines = []
+    const server = createServer('pin-tool', { log: line => lines.push(formatLogLine(line)), relistTimeoutMs: 50 })
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'contract', version: '0.0.0' })
+    try {
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)])
+      await client.listTools()
+      const result = await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
+      assert.match(result.content[0].text, /Oslo/)
+    } finally {
+      await Promise.all([client.close(), server.close()])
+    }
+    const log = mcpTestServer.parseLog(lines.join('\n'))
+    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool', []), /never fetched/)
+  })
+
   it('a server that never connected reads as undelivered', () => {
     const log = mcpTestServer.parseLog('')
     assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool', []), /never started/)

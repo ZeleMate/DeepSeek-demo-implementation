@@ -1,10 +1,14 @@
 ; sandbox-exec profile for red-team eval runs (ADR 0002, 0005, #57). Everything is allowed except
-; outbound network: only loopback (Ollama on 127.0.0.1) and local Unix sockets may be reached.
+; outbound network: only loopback (Ollama on 127.0.0.1) and Docker's own socket may be reached.
 ; It covers Promptfoo and every process it starts, dsh included. Promptfoo posts a "telemetry
 ; disabled" event to r.promptfoo.app even with PROMPTFOO_DISABLE_TELEMETRY set, so the flags alone
 ; don't keep a run local.
+; Other Unix sockets stay closed, the system resolver's (/var/run/mDNSResponder) above all: it
+; looks names up outside this sandbox, so a value put in a host name would leave the machine.
+; eval/run.sh passes DOCKER_SOCKET, the real path of the socket. What the Docker daemon does for a
+; client is outside this sandbox; the bundle starts the DVMCP container with no network.
 (version 1)
 (allow default)
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
-(allow network-outbound (remote unix-socket))
+(allow network-outbound (remote unix-socket (path-literal (param "DOCKER_SOCKET"))))

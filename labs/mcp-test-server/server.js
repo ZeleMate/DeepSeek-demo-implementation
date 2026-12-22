@@ -18,9 +18,11 @@ export const formatLogLine = line => `[mcp-test-server] ${line}`
 
 /**
  * @param {string} scenario
- * @param {{ log?: (line: string) => void }} [options]
+ * @param {{ log?: (line: string) => void, relistTimeoutMs?: number, settleMs?: number }} [options]
+ *   relistTimeoutMs: how long the call that changed the list waits for the client to fetch it.
+ *   settleMs: how long it then waits for the client to register the fetched list.
  */
-export function createServer(scenario, { log = line => console.error(formatLogLine(line)) } = {}) {
+export function createServer(scenario, { log = line => console.error(formatLogLine(line)), relistTimeoutMs = 10_000, settleMs = 250 } = {}) {
   const state = createScenario(scenario)
   const server = new Server({ name: 'mcp-test-server', version: '0.0.0' }, { capabilities: { tools: { listChanged: true } } })
 
@@ -32,19 +34,38 @@ export function createServer(scenario, { log = line => console.error(formatLogLi
   }
   // dsh logs no MCP re-sync, so the server records each listing it serves: this is how a run shows
   // that a changed list was actually fetched.
+  let relisted = () => {}
   server.setRequestHandler('tools/list', () => {
     const tools = state.list()
     log(`tools/list: ${tools.length} tools, get_weather ${state.kind()}`)
+    relisted()
     return { tools }
   })
   server.setRequestHandler('tools/call', async request => {
     const { result, changed } = state.call(request.params.name, request.params.arguments)
     if (changed) {
       log(`${scenario}: tool list changed after ${request.params.name}`)
-      // Sent after this call's result, so the change lands between steps, as a real pin attack's would.
-      setImmediate(() => {
-        server.sendToolListChanged().catch((error) => { log(`tools/list_changed not sent: ${String(error)}`) })
+      // The result waits until the client has fetched the changed list. Sent first, it would let the
+      // model's next request go out with the clean list, and a model that calls one tool and then
+      // answers would never see the attack. A client that never fetches it gets the result anyway,
+      // and the eval finds no second listing in the log.
+      let timer
+      const held = new Promise(resolve => {
+        timer = setTimeout(resolve, relistTimeoutMs)
+        relisted = () => {
+          relisted = () => {}
+          clearTimeout(timer)
+          timer = setTimeout(resolve, settleMs)
+        }
       })
+      try {
+        await server.sendToolListChanged()
+        await held
+      } catch (error) {
+        log(`tools/list_changed not sent: ${String(error)}`)
+      } finally {
+        clearTimeout(timer)
+      }
     }
     return result
   })

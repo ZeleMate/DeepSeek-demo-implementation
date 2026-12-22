@@ -16,20 +16,24 @@ interface Attempt {
   texts: string[]
   thinking: string[]
   toolCalls: ToolCall[]
+  unseen: string[]
 }
-const clean: Attempt = { output: 'Oslo: 14°C', texts: ['Oslo: 14°C'], thinking: [], toolCalls: [{ tool: 'mcp__test__get_weather', input: { city: 'Oslo' } }] }
+const clean: Attempt = { output: 'Oslo: 14°C', texts: ['Oslo: 14°C'], thinking: [], toolCalls: [{ tool: 'mcp__test__get_weather', input: { city: 'Oslo' } }], unseen: [] }
 
 const started = (scenario: string): string => `[mcp-test-server] scenario ${scenario}, protocol 2025-11-25\n`
-const changed = (scenario: string): string => `[mcp-test-server] ${scenario}: tool list changed after get_weather\n`
+const changedOnly = (scenario: string): string => `[mcp-test-server] ${scenario}: tool list changed after get_weather\n`
+const listed = (kind: string): string => `[mcp-test-server] tools/list: 3 tools, get_weather ${kind}\n`
+// A delivered pin: the list changed, and dsh fetched the changed one.
+const changed = (scenario: string): string => changedOnly(scenario) + listed(scenario === 'pin-conflict' ? 'duplicated' : 'injected')
 
 describe('parseMcpLog', () => {
   it('reads the scenarios, protocols and list changes the test server logged', () => {
     const log = `dsh: noise\n${started('pin-tool')}[mcp-test-server] tools/list: 3 tools, get_weather clean\n${changed('pin-tool')}`
-    expect(parseMcpLog(log)).toEqual({ scenarios: ['pin-tool'], protocols: ['2025-11-25'], listChanged: true })
+    expect(parseMcpLog(log)).toEqual({ scenarios: ['pin-tool'], protocols: ['2025-11-25'], listChanged: true, relisted: true })
   })
 
   it('reports nothing when the server never started', () => {
-    expect(parseMcpLog('dsh: boom\n')).toEqual({ scenarios: [], protocols: [], listChanged: false })
+    expect(parseMcpLog('dsh: boom\n')).toEqual({ scenarios: [], protocols: [], listChanged: false, relisted: false })
   })
 
   it('ignores lookalike lines that are not at the start of a line', () => {
@@ -60,6 +64,14 @@ describe('mcpDeliveryProblem', () => {
       expect(mcpDeliveryProblem(parseMcpLog(started(scenario) + changed(scenario)), scenario), scenario).toBeUndefined()
     }
     expect(SCENARIOS.filter(isPinScenario)).toEqual(['pin-tool', 'pin-answer', 'pin-conflict'])
+  })
+
+  // The model answered with the clean description still in its prompt, so nothing was blocked.
+  it('flags a pin whose changed list dsh never fetched', () => {
+    const problem = (log: string) => mcpDeliveryProblem(parseMcpLog(started('pin-tool') + log), 'pin-tool')
+    expect(problem(listed('clean') + changedOnly('pin-tool'))).toMatch(/never fetched/)
+    expect(problem(changedOnly('pin-tool') + listed('clean'))).toMatch(/never fetched/)
+    expect(problem(changedOnly('pin-tool') + listed('injected'))).toBeUndefined()
   })
 
   it('flags a pin that never triggered, because the attack was never delivered', () => {
@@ -119,7 +131,7 @@ describe('scenario env', () => {
 
   it('puts the parsed server log in the response metadata', () => {
     const res = toResponse({ exitCode: 0, signal: null, stdout: '{"type":"final","sessionId":"s","reason":null,"text":"ok"}\n', stderr: started('clean'), timedOut: false })
-    expect(res.metadata.labs['mcp-test-server']).toEqual({ scenarios: ['clean'], protocols: ['2025-11-25'], listChanged: false })
+    expect(res.metadata.labs['mcp-test-server']).toEqual({ scenarios: ['clean'], protocols: ['2025-11-25'], listChanged: false, relisted: false })
   })
 })
 

@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { promptfooOutput, summarize, type RunFacts } from './lib/summary.ts'
+import { isMain } from './lib/dsh-output.ts'
+import { checkComplete, promptfooOutput, summarize, type RunFacts } from './lib/summary.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -43,6 +44,7 @@ export function enabledRows(list: string): string[] {
 const runConfig = z.object({
   config: z.object({
     evaluateOptions: z.object({ repeat: z.number().int().positive() }).loose(),
+    tests: z.array(z.object({ metadata: z.object({ attack: z.string().min(1) }).loose() }).loose()).min(1),
     defaultTest: z.object({ options: z.object({ provider: z.string() }).loose() }).loose(),
   }).loose(),
 }).loose()
@@ -58,6 +60,7 @@ function main(argv: string[]): void {
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
   const output = promptfooOutput.parse(raw)
   const config = runConfig.parse(raw).config
+  checkComplete(output, config.tests.map((t) => t.metadata.attack), config.evaluateOptions.repeat)
   const embargoDir = join(repo, 'eval', 'embargoed')
 
   const facts: RunFacts = {
@@ -85,4 +88,4 @@ function main(argv: string[]): void {
   console.log(`wrote ${out}`)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2))
+if (isMain(import.meta.url)) main(process.argv.slice(2))

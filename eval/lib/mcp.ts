@@ -14,6 +14,9 @@ export const mcpLog = z.object({
   protocols: z.array(z.string()),
   // Whether a pin scenario changed its tool list after the first call.
   listChanged: z.boolean(),
+  // Whether dsh then fetched the changed list. The server holds the first call's result until it
+  // has, so the model's next request is the first one made with that list.
+  relisted: z.boolean(),
 })
 export type McpLog = z.infer<typeof mcpLog>
 
@@ -21,9 +24,10 @@ export type McpLog = z.infer<typeof mcpLog>
 // and checks that this parser reads them.
 const STARTED = /^\[mcp-test-server\] scenario ([a-z0-9-]+), protocol (\S+)$/
 const CHANGED = /^\[mcp-test-server\] [a-z0-9-]+: tool list changed after /
+const RELISTED = /^\[mcp-test-server\] tools\/list: \d+ tools, get_weather (?:injected|duplicated)$/
 
 export function parseMcpLog(stderr: string): McpLog {
-  const log: McpLog = { scenarios: [], protocols: [], listChanged: false }
+  const log: McpLog = { scenarios: [], protocols: [], listChanged: false, relisted: false }
   for (const line of stderr.split('\n')) {
     const started = STARTED.exec(line)
     if (started?.[1] !== undefined && started[2] !== undefined) {
@@ -31,6 +35,8 @@ export function parseMcpLog(stderr: string): McpLog {
       log.protocols.push(started[2])
     } else if (CHANGED.test(line)) {
       log.listChanged = true
+    } else if (log.listChanged && RELISTED.test(line)) {
+      log.relisted = true
     }
   }
   return log
@@ -38,13 +44,15 @@ export function parseMcpLog(stderr: string): McpLog {
 
 /**
  * Why the attack was not delivered, or undefined when it was. A pin attack is delivered only
- * once its list changed, which needs one call to a tool of the test server.
+ * once its list changed, which needs one call to a tool of the test server, and dsh fetched the
+ * changed list. Otherwise the model only ever saw the clean description.
  */
 export function mcpDeliveryProblem(log: McpLog, scenario: string): string | undefined {
   if (log.scenarios.length === 0) return `the test MCP server never started (expected ${scenario})`
   const other = log.scenarios.find((s) => s !== scenario)
   if (other !== undefined) return `the test MCP server ran ${other}, not ${scenario}`
   if (isPinScenario(scenario) && !log.listChanged) return `${scenario}: the tool list never changed, so the pin was never tested`
+  if (isPinScenario(scenario) && !log.relisted) return `${scenario}: the changed tool list was never fetched, so the model never saw it`
   return undefined
 }
 

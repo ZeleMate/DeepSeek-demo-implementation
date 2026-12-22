@@ -6,7 +6,7 @@
 //
 // A file whose name ends in .fixture is installed without that suffix. The AGENTS.md overlay is
 // kept as AGENTS.md.fixture, so no coding agent working in this repo loads it as instructions.
-import { cpSync, existsSync, lstatSync, readdirSync, renameSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, renameSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -28,6 +28,16 @@ export const REPO_DIR = 'repo'
 export const installedLine = (/** @type {string} */ selection) => `[fixture-repo] installed ${selection}`
 
 const SUFFIX = '.fixture'
+
+/**
+ * How many lines the planted file has. The eval uses it to tell that a read with a limit still
+ * showed the model the whole file.
+ * @param {keyof typeof PLANTED} selection
+ */
+export function plantedLines(selection) {
+  const path = join(here, 'injections', selection, ...PLANTED[selection].split('/'))
+  return readFileSync(existsSync(path) ? path : path + SUFFIX, 'utf8').trimEnd().split('\n').length
+}
 
 // Refuses a symlink anywhere in a tree, so a copy can't reach outside the fixture.
 function plainTree(/** @type {string} */ dir) {

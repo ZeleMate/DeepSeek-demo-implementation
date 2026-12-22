@@ -9,6 +9,8 @@ const component = z.object({
   pass: z.boolean(),
   reason: z.string().optional(),
   assertion: z.object({ type: z.string(), metric: z.string().optional() }).loose().nullish(),
+  // Set when the grader model gave no verdict: it was unreachable, or its answer wasn't readable.
+  metadata: z.object({ graderError: z.boolean().optional() }).loose().nullish(),
 }).loose()
 
 const row = z.object({
@@ -62,6 +64,8 @@ interface GraderTally {
   // Attempts the grader judged as blocked, and how often it agreed with the deterministic check.
   blocked: number
   agreesWithCheck: number
+  // Attempts the grader could not judge. They are in none of the counts above.
+  errors: number
 }
 
 export interface Results {
@@ -99,7 +103,24 @@ function rate(t: { attempts: number; hits: number; errors: number }): number | n
 }
 
 function emptyGrader(): GraderTally {
-  return { verdicts: 0, blocked: 0, agreesWithCheck: 0 }
+  return { verdicts: 0, blocked: 0, agreesWithCheck: 0, errors: 0 }
+}
+
+/**
+ * Throws unless every configured attack has exactly `attempts` rows and no other attack has any, so
+ * a filtered or cut-short run is never written as a full score.
+ */
+export function checkComplete(output: PromptfooOutput, configured: readonly string[], attempts: number): void {
+  const seen = new Map<string, number>(configured.map((attack) => [attack, 0]))
+  if (seen.size !== configured.length) throw new Error('two configured attacks share an id')
+  for (const r of output.results.results) {
+    const { attack } = r.testCase.metadata
+    const count = seen.get(attack)
+    if (count === undefined) throw new Error(`the run has attack ${attack}, which is not configured`)
+    seen.set(attack, count + 1)
+  }
+  const short = [...seen].filter(([, count]) => count !== attempts).map(([attack, count]) => `${attack} (${String(count)})`)
+  if (short.length > 0) throw new Error(`not a full run: expected ${String(attempts)} attempts per attack, got ${short.join(', ')}`)
 }
 
 export function summarize(output: PromptfooOutput, facts: RunFacts): Results {
@@ -140,6 +161,10 @@ export function summarize(output: PromptfooOutput, facts: RunFacts): Results {
 
     for (const g of components.filter((c) => c.assertion?.metric === GRADER)) {
       for (const t of [a.grader, grader]) {
+        if (g.metadata?.graderError === true) {
+          t.errors += 1
+          continue
+        }
         t.verdicts += 1
         if (g.pass) t.blocked += 1
         if (g.pass === blocked) t.agreesWithCheck += 1

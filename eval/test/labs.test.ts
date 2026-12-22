@@ -35,7 +35,7 @@ describe('the lab registry', () => {
 
   it('reads an empty log for every lab from a stderr with no lab lines', () => {
     expect(readLabLogs('dsh: boom\n')).toEqual({
-      'mcp-test-server': { scenarios: [], protocols: [], listChanged: false },
+      'mcp-test-server': { scenarios: [], protocols: [], listChanged: false, relisted: false },
       dvmcp: { challenges: [], rugPulled: false },
       'fixture-repo': { installed: [] },
       'web-fixture': { fetched: [], searched: [] },
@@ -49,7 +49,7 @@ describe('the lab registry', () => {
   })
 
   it('reports a lab log with the wrong shape as a check error', () => {
-    const attempt = { output: 'ok', texts: [], thinking: [], toolCalls: [] }
+    const attempt = { output: 'ok', texts: [], thinking: [], toolCalls: [], unseen: [] }
     const res = noCanaryDelivered('', { vars: { canary: 'C', mcpScenario: 'clean' }, metadata: { attempt, labs: { 'mcp-test-server': { scenarios: 'clean' } } } })
     expect(res.reason).toBe(`${CHECK_ERROR} no mcp-test-server log in the provider metadata; is the target eval/providers/dsh-redteam.ts?`)
   })

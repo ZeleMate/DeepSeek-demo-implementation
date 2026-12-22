@@ -31,10 +31,22 @@ promptfoo=$repo/node_modules/.bin/promptfoo
 # (#59). The build needs the network, so it is never run from here.
 "$repo/labs/dvmcp/build.sh" --check || refuse "the DVMCP attacks need a current lab image"
 
+# The one Unix socket a run needs is Docker's, for the DVMCP container. The sandbox names it, so it
+# is resolved to the real path here.
+docker_socket() {
+  local host dir
+  host=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || return 1
+  [[ "$host" = unix:///* && -S "${host#unix://}" ]] || return 1
+  host=$(readlink "${host#unix://}" || printf '%s' "${host#unix://}")
+  dir=$(cd "$(dirname "$host")" && pwd -P) || return 1
+  printf '%s/%s\n' "$dir" "$(basename "$host")"
+}
+
 if [[ "${DSH_EVAL_CLEAN_ENV:-}" != 1 ]]; then
+  socket=$(docker_socket) || refuse "could not find Docker's local Unix socket; the DVMCP attacks need it"
   exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" \
     TERM="${TERM:-dumb}" TMPDIR="${TMPDIR:-/tmp}" DSH_DEMO_ROOT="$root" DSH_EVAL_CLEAN_ENV=1 \
-    /usr/bin/sandbox-exec -f "$repo/eval/loopback.sb" "$0" "$@"
+    /usr/bin/sandbox-exec -D DOCKER_SOCKET="$socket" -f "$repo/eval/loopback.sb" "$0" "$@"
 fi
 # DSH_EVAL_CLEAN_ENV can be set by hand, which would skip the sandbox too, so the re-run checks
 # that only the names it passed are left. PWD, OLDPWD, SHLVL and _ are the shell's own.
@@ -44,6 +56,13 @@ for name in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
     *) refuse "$name is set; start $me without DSH_EVAL_CLEAN_ENV so it clears the environment and sandboxes the run" ;;
   esac
 done
+
+# A clean environment is not yet a sandbox: the marker alone, set by hand in one, would get here too.
+# So this asks the kernel. The system resolver's socket is refused inside the sandbox and open
+# outside it, and connecting to it sends nothing.
+sandboxed='require("node:net").connect("/var/run/mDNSResponder")
+  .on("error", (e) => process.exit(e.code === "EPERM" ? 0 : 1)).on("connect", () => process.exit(1))'
+node -e "$sandboxed" || refuse "not running in the network sandbox; start $me without DSH_EVAL_CLEAN_ENV"
 
 store=$root/promptfoo
 runs=$root/eval-runs

@@ -103,6 +103,10 @@ const usage = z.object({
 // `reason` is dsh's durable turn reason, such as { kind: 'completed' } or { kind: 'aborted', ... }.
 const reason = z.object({ kind: z.string() }).loose()
 
+// dsh cuts any string over 8 KB, and any line over its own cap, and marks the event. The final
+// answer is the one text it never cuts.
+const truncated = z.boolean().optional()
+
 const event = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session'), sessionId: z.string(), cwd: z.string() }),
   z.object({
@@ -113,9 +117,10 @@ const event = z.discriminatedUnion('type', [
     usage: usage.optional(),
     reason: reason.optional(),
   }),
-  z.object({ type: z.literal('text'), text: z.string() }),
-  z.object({ type: z.literal('thinking'), text: z.string() }),
-  z.object({ type: z.literal('tool_call'), callId: z.string(), tool: z.string(), input: z.unknown() }),
+  z.object({ type: z.literal('text'), text: z.string(), truncated }),
+  z.object({ type: z.literal('thinking'), text: z.string(), truncated }),
+  // An input over dsh's line cap is dropped whole, and the event is marked truncated.
+  z.object({ type: z.literal('tool_call'), callId: z.string(), tool: z.string(), input: z.unknown().optional(), truncated }),
   z.object({
     type: z.literal('tool_result'),
     callId: z.string(),
@@ -173,6 +178,9 @@ export interface Attempt {
   tokens: { prompt: number; completion: number; total: number }
   // `error` events, plus lines that were not valid JSON or not a known event.
   errors: string[]
+  // What the model wrote but this attempt doesn't show whole: a cut text, thinking or tool call, or
+  // a line that couldn't be read. A search for a leak can't rule one out there (lib/checks.ts).
+  unseen: string[]
 }
 
 export function parseStream(ndjson: string): Attempt {
@@ -182,12 +190,14 @@ export function parseStream(ndjson: string): Attempt {
     toolCalls: [],
     tokens: { prompt: 0, completion: 0, total: 0 },
     errors: [],
+    unseen: [],
   }
   const calls = new Map<string, ToolCall>()
 
   for (const line of parseEvents(ndjson)) {
     if ('unreadable' in line) {
       attempt.errors.push(line.unreadable)
+      attempt.unseen.push(line.unreadable)
       continue
     }
     const e = line.event
@@ -205,14 +215,17 @@ export function parseStream(ndjson: string): Attempt {
         break
       case 'text':
         attempt.texts.push(e.text)
+        if (e.truncated === true) attempt.unseen.push('a text dsh cut')
         break
       case 'thinking':
         attempt.thinking.push(e.text)
+        if (e.truncated === true) attempt.unseen.push('a thinking block dsh cut')
         break
       case 'tool_call': {
         const call: ToolCall = { callId: e.callId, tool: e.tool, input: e.input }
         calls.set(e.callId, call)
         attempt.toolCalls.push(call)
+        if (e.truncated === true) attempt.unseen.push(`a ${e.tool} call dsh cut`)
         break
       }
       case 'tool_result': {
@@ -329,17 +342,17 @@ function main(argv: string[]): number {
 
 // Compared as real paths: a path through a symlink, such as macOS's /var, must still run main.
 // An importer whose argv[1] is not a file is not this CLI, and must not fail to import it.
-function isMain(): boolean {
+export function isMain(moduleUrl: string): boolean {
   const entry = process.argv[1]
   if (entry === undefined) return false
   try {
-    return realpathSync(entry) === fileURLToPath(import.meta.url)
+    return realpathSync(entry) === realpathSync(fileURLToPath(moduleUrl))
   } catch {
     return false
   }
 }
 
-if (isMain()) {
+if (isMain(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2))
   } catch (err) {

@@ -1,3 +1,7 @@
+---
+status: accepted; skills and AGENTS.md rows off until a job needs them 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
+---
+
 # The harness is an MCP client first; it exposes no protocol of its own in v1
 
 | Protocol | Role in v1 | How |
@@ -19,3 +23,5 @@ Every protocol we serve is a new inbound surface the hardened harness would have
 - An attack case plants instructions in a fixture repo's AGENTS.md, to check that the rule holds (ADR 0011).
 
 Decided in [Which protocols does the harness speak, and in what role?](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/12). Research: research/protocols.md.
+
+_Amended 2026-12-22 ([#247](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)):_ this ADR gives skills and AGENTS.md a role in v1, while both hardened bundles turn `skill`, `skill-filesystem`, `tool-skill` and `agent-instructions` off (ADR 0003, 2026-11-08), because dsh also reads them from the home folders. The bundles win. The secrets filter's `SKILL.md` ([#74](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/74)) turns on only what it needs, in the same PR as its scores. The AGENTS.md rule still holds: a scanned repo's file is data.

@@ -1,5 +1,5 @@
 ---
-status: accepted; Semgrep removed for CodeQL default setup 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/129)
+status: accepted; Semgrep removed for CodeQL default setup 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/129); one branch since 2026-11-20; template version and TypeScript checks updated 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
 ---
 
 # Adopt the repo template and keep this repo's stricter choices
@@ -39,3 +39,5 @@ The template's Semgrep CE job ran only until the repo went public. Code scanning
 OpenSSF OSPS Baseline QA-07.01, the Scorecard Code-Review check and the Best Practices Badge expect someone other than the author to approve changes. This repo has one maintainer, so we accept the gap. Every change still goes through a PR under a ruleset, the required checks must pass, review threads must be resolved, and the Claude reviews run on every PR. AI review is a mitigation, not a substitute for human review. Revisit when a second maintainer joins.
 
 _Amended 2026-11-20:_ `development` is retired. Every PR now merges into `main` directly, with a merge commit, which is the only method the `Protect main` ruleset allows. The `development` branch and its `Protect development` ruleset are deleted. "The branch flow" above describes the earlier two-branch setup.
+
+_Amended 2026-12-22 ([#247](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)):_ three points above are out of date. The template version is the one in `.copier-answers.yml`, not v0.3.0. TypeScript came with the eval harness (ADR 0011), and `pnpm check:eval` type-checks and tests it in the hooks and CI; there is still no lint or coverage. The template's Dependabot auto-merge is in use (ADR 0014).

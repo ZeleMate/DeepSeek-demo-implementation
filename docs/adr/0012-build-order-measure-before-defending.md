@@ -1,5 +1,5 @@
 ---
-status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); benign set in M2 2026-11-09 (#117); harnessing track H1 to H4 after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
+status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); variant sweep ends each defence milestone 2026-11-07 (ADR 0017, #116); benign set in M2 2026-11-09 (#117); harnessing track H1 to H4 after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
 ---
 
 # v1 is built skeleton first, measured before it is defended, and loads only our own plugins

@@ -1,3 +1,7 @@
+---
+status: accepted; local model size to be measured 2026-10-19
+---
+
 # Security purpose: a hardened harness running defensive jobs, never offensive work
 
 The harness's purpose is security, in two layers. First, a **hardened harness**: our dsh profile with five simple defences (network egress allowlist, injection filter on tool results, MCP pinning guard, canary secret, and dsh's session log as the audit trail), scored by **attack success rate** before and after against a fixed attack set. Second, **security jobs** that run on it against the user's own material. The first job is a secrets false-positive filter (gitleaks finds candidates, the Decisions API judges them, the user confirms); a security reviewer for the user's own PRs comes second.

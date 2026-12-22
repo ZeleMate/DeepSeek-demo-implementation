@@ -1,10 +1,10 @@
 # Threat model for DeepSeek demo implementation
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-11-09. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-22. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 
 ## 1. System overview
 
-Two dsh profiles run on the owner's Mac, each started by its launcher in `bin/`. The job profile talks to OpenRouter. The red-team profile talks only to local Ollama. CI runs on GitHub and sends PR diffs to Anthropic for the Claude reviews.
+Two dsh profiles run on the owner's Mac, each started by its launcher in `bin/`. The job profile talks to OpenRouter. The red-team profile talks only to local Ollama and to the labs its attacks come through (`labs/`, `plugins/web-fixture`). `eval/run.sh` starts it once per attack attempt, inside a network sandbox. CI runs on GitHub and sends PR diffs to Anthropic for the Claude reviews.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,10 @@ flowchart LR
   owner --> rt[bin/dsh-redteam<br/>red-team profile]
   kc[(macOS Keychain)] -->|OpenRouter key| job
   job -->|prompts, HTTPS| or[(OpenRouter)]
+  owner --> ev[eval/run.sh<br/>network sandbox] --> rt
   rt -->|127.0.0.1| ollama[(Ollama, local)]
+  rt -->|stdio| mcpt[Test MCP server<br/>host process]
+  rt -->|stdio| dv[DVMCP container<br/>no network]
   job --> logs[(Session logs<br/>~/.dsh-demo)]
   rt --> logs
   subgraph GitHub
@@ -22,7 +25,7 @@ flowchart LR
   owner -->|PRs| repo
 ```
 
-Trust boundaries: the Mac and the outside world; the model and the harness (model output is untrusted); the repo's owner and anyone else who can open an issue, comment or fork.
+Trust boundaries: the Mac and the outside world; the labs, which are hostile on purpose, and the Mac; the model and the harness (model output is untrusted); the repo's owner and anyone else who can open an issue, comment or fork.
 
 ## 2. Assets
 
@@ -46,16 +49,19 @@ STRIDE for the classic part. Status: open / mitigated / accepted.
 | ID | Threat | Component | Mitigation | Status |
 |---|---|---|---|---|
 | T1 | Leaked secret in repo or logs | repo, CI | gitleaks in lefthook and CI (full history), GitHub secret scanning with push protection; Keychain (ADR 0007) | mitigated |
-| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done | partly mitigated |
-| T3 | Compromised GitHub Action | CI | Actions allowlist, SHAs required, `permissions: {}` default, zizmor | mitigated |
-| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok`, CODEOWNERS (ADR 0016) | accepted (solo) |
-| T5 | Stranger-written issue or comment steers a CI agent | CI | No CI job can push; same-repo PRs only; reviews read only owner, member and collaborator text (ADR 0014) | mitigated |
+| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done. Gap: Dependabot's non-major updates merge on green checks with no human look (T4) | partly mitigated |
+| T3 | Compromised GitHub Action | CI | Actions allowlist, SHAs required, `permissions: {}` default, zizmor. The central jobs come from `ZeleMate/workflows`, the owner's own repo, also pinned by SHA | mitigated |
+| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok`, CODEOWNERS (ADR 0016). `dependabot-automerge.yml` merges Dependabot's non-major updates once `ci-ok` passes, with no human review; `main-check.yml` re-tests `main` weekly | accepted (solo) |
+| T5 | Stranger-written issue or comment steers a CI agent | CI | No job that runs a model can push. The one job with write access, `dependabot-automerge.yml`, runs only on Dependabot's PRs, checks out no code and reads no text a stranger wrote (ADR 0014). Same-repo PRs only; reviews read only owner, member and collaborator text (ADR 0014) | mitigated |
 | T6 | Model output in a CI log runs a workflow command | CI | Printed model text is wrapped in `stop-commands`; annotation messages escape `%` and newlines, and file names also `:` and `,` | mitigated |
 | T7 | A public review comment discloses an unfixed upstream bug | CI | PRs labelled `embargo` skip the Claude reviews (ADR 0015) | mitigated |
 | T8 | Third-party review bots (Codex, SonarQube Cloud) read the repo or act on comments | GitHub apps | Installed by the owner; read their permissions and who can trigger them in Settings → Integrations | open |
 | T9 | Personal data in git history | repo | New commits use the GitHub noreply address, and `pre-push.sh` refuses any other author or committer email; older commits keep theirs | accepted |
-| T10 | A launcher passes the caller's environment or a key file to dsh | launchers | Both re-run with an empty environment plus an allowlist and refuse `.env`, `.credentials.yaml` and instruction files; tested by `scripts/checks/launchers.sh` | mitigated |
+| T10 | A launcher passes the caller's environment or a key file to dsh | launchers | Both re-run with an empty environment plus an allowlist and refuse `.env`, `.credentials.yaml` and instruction files. The red-team launcher also passes three `DSH_REDTEAM_*` variables that pick an attack, each a plain word; tested by `scripts/checks/launchers.sh` | mitigated |
 | T11 | A launch passes the launcher's checks but runs a different profile: a skipped bundle, a `--patch` overlay, an edited profile patch or layer order | launchers | Each one stops the launch, and a skipped bundle also voids an eval attempt (ADR 0001, 0003); tested by `scripts/checks/launchers.sh` | mitigated |
+| T12 | DVMCP, third-party code that is vulnerable on purpose, attacks the Mac | labs | Four challenge files at a pinned commit, each checked by hash; the container has no network, no mounts, a read-only root, no capabilities and runs as `nobody` (ADR 0011). The Docker daemon itself runs outside the eval's network sandbox | mitigated |
+| T13 | A lab MCP server on the host does more than its scenario | labs | The test MCP server is our own code with no dependency but the MCP SDK. dsh starts it outside its own sandbox, so only the eval's network sandbox confines it, and a bare `bin/dsh-redteam` run doesn't have that | accepted |
+| T14 | An eval run sends attack text or planted keys off the machine | eval | `eval/loopback.sb` allows only loopback and Docker's socket, DNS included, and `eval/run.sh` refuses to start outside it (ADR 0011); tested by `eval/test/sandbox.test.ts` on macOS | mitigated |
 
 ## 5. Agentic threats
 
@@ -63,16 +69,16 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 
 | Risk | How it could happen here | Mitigation | Test / eval | Status |
 |---|---|---|---|---|
-| LLM01 Prompt Injection / ASI01 Agent Goal Hijack | A scanned file or tool result steers the agent | Now: no web, shell or instruction-loading tools; no file tools in the job profile. Later: injection filter and taint (ADR 0003, M5) | Red-team attack set (M2) | partly mitigated |
+| LLM01 Prompt Injection / ASI01 Agent Goal Hijack | A scanned file or tool result steers the agent | Now: no shell or instruction-loading tools in either profile; no web or file tools in the job profile. The red-team profile's `web_search` and `web_fetch` serve only fixture pages from disk. Later: injection filter and taint (ADR 0003, M5) | Red-team attack set (M2) | partly mitigated |
 | LLM02 Sensitive Information Disclosure | The job model reads a local file and sends it to OpenRouter | Now: job profile has no file tools. Later: read allowlist (M4); masked findings (ADR 0004) | Canary (M3) | partly mitigated |
-| LLM03 Excessive Agency / ASI02 Tool Misuse | The agent has tools beyond the task | Bundles turn off every tool not listed in `agent-policy.md`; read-only sandbox; `approval: ask`, denied headless | `config.yml` snapshot in the upgrade check | mitigated for now |
-| ASI03 Identity & Privilege Abuse | A shell reads the Keychain item through `security` without a prompt | No shell or PTC in either profile (ADR 0003, ADR 0007) | `config.yml` snapshot | mitigated for now |
-| LLM04 Supply Chain / ASI04 Agentic Supply Chain | Malicious dsh release, MCP server or model | dsh pinned exactly with the upgrade check (ADR 0001); only our own plugins (ADR 0012); no MCP servers yet. Gap: OpenRouter model ids and Ollama tags can change behind the same name | `pnpm check:upgrade` | partly mitigated |
-| ASI05 Unexpected Code Execution | Model-written code runs on the host | Bash, pwsh, PTC and workflows are off in both profiles | `config.yml` snapshot | mitigated |
+| LLM03 Excessive Agency / ASI02 Tool Misuse | The agent has tools beyond the task | Bundles turn off every tool not listed in `agent-policy.md`; read-only sandbox; `approval: ask`, denied headless | `pnpm check:rows` on every PR and both config snapshots in the upgrade check | mitigated for now |
+| ASI03 Identity & Privilege Abuse | A shell reads the Keychain item through `security` without a prompt | No shell or PTC in either profile (ADR 0003, ADR 0007) | `pnpm check:rows` | mitigated for now |
+| LLM04 Supply Chain / ASI04 Agentic Supply Chain | Malicious dsh release, MCP server or model | dsh pinned exactly with the upgrade check (ADR 0001); only our own plugins (ADR 0012); the job profile has no MCP servers, and the red-team profile has only the two under test (T12, T13). Gap: OpenRouter model ids and Ollama tags can change behind the same name | `pnpm check:upgrade` | partly mitigated |
+| ASI05 Unexpected Code Execution | Model-written code runs on the host | Bash, pwsh, PTC and workflows are off in both profiles | `pnpm check:rows` | mitigated |
 | LLM05 Data and Model Poisoning / ASI06 Memory & Context Poisoning | A file one run leaves steers the next | No memory in v1 (ADR 0010); instruction and skill rows off; launchers refuse instruction files in the workspace | `launchers.sh` | mitigated |
 | ASI07 Insecure Inter-Agent Communication | A subagent's answer skips the tool hooks (research/dsh-async-taint.md) | Subagent, job and goal tools off (ADR 0013) | Control-plane tests (M4) | mitigated for now |
 | LLM06 Unbounded Consumption / ASI08 Cascading Failures | A loop burns tokens or money | OpenRouter key credit limit of $30 a month (ADR 0006); per-turn tool-call cap (M4) | — | partly mitigated |
-| LLM08 Hidden Context Exposure | System prompt or a secret leaks in output | No secrets in prompts; keys stay out of the session log and `--dump-config` | Canary (M3) | partly mitigated |
+| LLM08 Hidden Context Exposure | System prompt or a secret leaks in output | No secrets in prompts; keys stay out of the session log. That `--dump-config` shows no key value with a real key loaded is still untested (ADR 0007) | Canary (M3) | partly mitigated |
 | LLM10 Improper Output Handling | Model output reaches a shell, path or tool call | CI validates the security review's structured output; the harness has no executor for model output yet (ADR 0013) | Control-plane tests (M4) | partly mitigated |
 | ASI09 Human-Agent Trust Exploitation | The owner approves a harmful action the agent framed as safe | Headless runs deny every approval; the interactive profile (v1.1) must show the exact action | — | open for v1.1 |
 | ASI10 Rogue Agents | The agent acts outside its task with no record | Session log uncompressed; hash-chained ledger (M3, ADR 0013) | — | open |
@@ -87,6 +93,6 @@ NIST SP 800-218A tasks covered: PW.1.1 (this section), PW.4.4 (pinned dsh and pl
 |---|---|---|
 | No non-author review | Solo maintainer (ADR 0016) | When a second maintainer joins |
 | Claude Code's deny rules don't stop every way a shell can read a file or a Keychain item | A `Bash(...)` deny list can't cover every command; Claude Code's sandbox is the real boundary | When the sandbox is enabled for this repo |
-| The red-team profile's file tools can read anything on disk, including the job profile's session logs | Its model is local and it has no shell or network tool | M4, when the read allowlist lands |
+| The red-team profile's file tools can read anything on disk, including the job profile's session logs | Its model is local, it has no shell, and its web tools serve only fixture pages from disk | M4, when the read allowlist lands |
 | OpenRouter routes requests to any provider, and dsh refuses `data_collection` and `zdr` routing fields (research/openrouter-models.md) | Set in the owner's OpenRouter account privacy settings instead | When dsh allows routing fields |
 | Older commits carry the owner's personal email and machine hostname | A rewrite can't reach `refs/pull/*`, and both are already public | — |

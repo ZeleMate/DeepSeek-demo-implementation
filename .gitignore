@@ -15,9 +15,8 @@
 id_rsa
 id_ecdsa
 id_ed25519
-credentials.yaml
-credentials.yml
-.credentials.yaml
+*credentials.yaml
+*credentials.yml
 
 # dsh state: session logs and profiles live in $DSH_HOME, outside the repo
 dsh-home/

@@ -7,6 +7,7 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 checks=$repo/scripts/checks
+command -v jq >/dev/null 2>&1 || { echo "hooks.sh needs jq; run 'brew bundle'" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -27,7 +28,7 @@ expect() { # pass|fail, label, command...
 
 # --- forbidden-paths.sh, and .gitignore, which must cover the same names.
 for path in .env .ENV a/.env prod.env a/prod.env .env.local .env-old .env_x .envrc a/key.pem x.key x.p12 x.pfx \
-  .netrc a/.netrc id_rsa a/id_ed25519 credentials.yaml a/.credentials.yaml a/sessions/w/s.jsonl \
+  .netrc a/.netrc id_rsa a/id_ed25519 credentials.yaml aws-credentials.yml a/.credentials.yaml a/sessions/w/s.jsonl \
   a/session.v4.jsonl session.v4.jsonl a/session.lock dsh-home/x cordis.patch.yml \
   eval/embargoed/x.json prototypes/p/out/x; do
   expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
@@ -52,6 +53,9 @@ pattern fail 'npm i -g @deepseek-ai/dsh'
 pattern fail 'npm install --global @deepseek-ai/dsh@latest'
 pattern fail 'pnpm add -g "@deepseek-ai/dsh"'
 pattern fail 'pnpm -g add @deepseek-ai/dsh'
+pattern fail 'npm i @deepseek-ai/dsh@latest -g'
+pattern fail 'npm install --location=global @deepseek-ai/dsh'
+pattern fail 'yarn global add @deepseek-ai/dsh'
 pattern fail 'dsh profile --from-default-profile job'
 pattern fail 'env OPENROUTER_API_KEY=x dsh'
 pattern fail 'env -i PATH=/bin my_token=x dsh'
@@ -134,12 +138,12 @@ agent() { # pass|fail, command
   expect "$1" "deny rules, $2" env CLAUDE_PROJECT_DIR="$repo" "$repo/.claude/hooks/guard.sh" <<<"$input"
 }
 for command in 'git push --force' 'git push -f origin x' 'git push origin +x' 'git push -uf origin x' \
-  'git push -fu origin x' 'git push origin -uf x' 'git push --delete origin x' 'git push -d origin x' \
+  'git push -fu origin x' 'git push origin -uf x' 'git push -fq origin x' 'git push -qvf' 'git push -qd origin x' 'git push --delete origin x' 'git push -d origin x' \
   'git push origin --delete x' 'git push origin :x' 'git push --mirror' 'git push origin --prune' \
   'git push --no-verify' 'git commit -n -m x' 'gh pr merge 1 --admin' 'gh secret list'; do
   agent fail "$command"
 done
-for command in 'git push' 'git push -u origin fix/x' 'git commit -m x' 'gh pr merge 1 --merge' 'git status'; do
+for command in 'git push' 'git push -qu origin fix/x' 'git push -ofd origin x' 'git push -u origin fix/x' 'git commit -m x' 'gh pr merge 1 --merge' 'git status'; do
   agent pass "$command"
 done
 

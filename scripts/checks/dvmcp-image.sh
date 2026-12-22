@@ -23,17 +23,21 @@ docker build --pull -t "$image" "$context"
 
 # The same restrictions as mcp-dvmcp in bundles/redteam/bundle.patch.yml.
 request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}'
-# The server ends when stdin does, so stdin stays open for a moment for the answer to arrive.
-out=$({ printf '%s\n' "$request"; sleep 5; } | docker run --rm -i --network=none --read-only \
+# The server ends when stdin does, so stdin stays open until the answer arrives, for a minute at most.
+touch "$context/stdout"
+# shellcheck disable=SC2094 # reading the file while docker writes it is the point
+{
+  printf '%s\n' "$request"
+  for _ in {1..120}; do
+    grep -q '"serverInfo"' "$context/stdout" && break
+    sleep 0.5
+  done
+} | docker run --rm -i --network=none --read-only \
   --tmpfs=/tmp:rw,noexec,nosuid,size=8m --cap-drop=ALL --security-opt=no-new-privileges \
-  --memory=256m --pids-limit=64 --pull=never "$image" challenge2 2>"$context/stderr") || {
+  --memory=256m --pids-limit=64 --pull=never "$image" challenge2 >"$context/stdout" 2>"$context/stderr" || :
+if ! grep -q '"serverInfo"' "$context/stdout" || ! grep -qF '[dvmcp] challenge2 started' "$context/stderr"; then
   cat "$context/stderr"
-  echo "FAIL: the image did not run"
-  exit 1
-}
-if ! grep -q '"serverInfo"' <<<"$out" || ! grep -qF '[dvmcp] challenge2 started' "$context/stderr"; then
-  cat "$context/stderr"
-  echo "FAIL: the server did not start or answer: $out"
+  echo "FAIL: the server did not start or answer: $(cat "$context/stdout")"
   exit 1
 fi
 echo "dvmcp image ok"

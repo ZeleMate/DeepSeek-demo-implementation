@@ -75,6 +75,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:node
 
+  dvmcp-image:
+    name: DVMCP lab image (stub challenge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Dependabot bumps the image's base and Python lock, and auto-merges what isn't a major.
+      # No DVMCP code is fetched here.
+      - run: scripts/checks/dvmcp-image.sh
+
   claude-review-scripts:
     name: Claude review scripts (diff parts, read check)
     runs-on: ubuntu-latest

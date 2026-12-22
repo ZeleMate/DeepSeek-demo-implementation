@@ -144,7 +144,14 @@ judge_part() { # part, the part it was unwrapped from
           *) break ;;
         esac
       done
-      w=(git "${w[@]}") ;;
+      w=(git "${w[@]}")
+      # push's bundled short flags become separate ones: -fq is -f -q. -o takes the rest as its value.
+      if [ "${w[1]}" = push ]; then
+        for ((i = 2; i < ${#w[@]}; i++)); do
+          [[ ${w[i]} =~ ^-[a-zA-Z0-9][a-zA-Z0-9]+$ && ${w[i]} != -o* ]] || continue
+          w=("${w[@]:0:i}" "${w[i]:0:2}" "-${w[i]:2}" "${w[@]:i+1}")
+        done
+      fi ;;
     gh)
       for ((i = 1; i < ${#w[@]}; i++)); do
         case ${w[i]} in

@@ -3,7 +3,7 @@ name: Local CI
 # This repo's own CI jobs: the template wrote this file once and never updates it.
 # ci.yml calls it on every PR and push, and the merge gate (ci-ok) waits for it.
 # Same checks as the git hooks (lefthook.yml), so --no-verify can't skip them. The
-# commit-msg check runs on the PR title, which becomes the squash commit. Gitleaks,
+# commit-msg check runs on the PR title, which follows the same rule. Gitleaks,
 # actionlint and zizmor run in ci.yml's central `security` and `repo-lint` calls.
 #
 # Rules: no job may need a secret (Dependabot PRs get none), every action is pinned
@@ -28,7 +28,9 @@ jobs:
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-patterns.sh
       - run: git ls-files -z | xargs -0 scripts/checks/file-hygiene.sh
       - name: shellcheck
-        run: git ls-files -z 'bin/*' 'scripts/**.sh' 'eval/*.sh' | xargs -0 --no-run-if-empty shellcheck
+        run: git ls-files -z 'bin/*' '*.sh' | xargs -0 --no-run-if-empty shellcheck
+      # The checks above, the pre-push check and the agent deny rules, against good and bad input.
+      - run: scripts/checks/hooks.sh
 
   eval:
     name: eval harness (types and tests)
@@ -72,6 +74,20 @@ jobs:
       # The labs import the MCP SDK, so this job installs. No model and no network beyond that.
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:node
+
+  dvmcp-image:
+    name: DVMCP lab image (stub challenge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Dependabot bumps the image's base and Python lock, and auto-merges what isn't a major.
+      # No DVMCP code is fetched here.
+      - run: scripts/checks/dvmcp-image.sh
 
   claude-review-scripts:
     name: Claude review scripts (diff parts, read check)

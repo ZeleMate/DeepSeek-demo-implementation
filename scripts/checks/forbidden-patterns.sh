@@ -3,11 +3,11 @@
 # Usage: forbidden-patterns.sh <file>...
 set -euo pipefail
 
-# Docs and this script describe the rules, so they are not checked.
+# Docs, this script and its test describe the rules, so they are not checked.
 files=()
 for f in "$@"; do
   case "$f" in
-    *.md | scripts/checks/forbidden-patterns.sh) ;;
+    *.md | scripts/checks/forbidden-patterns.sh | scripts/checks/hooks.sh) ;;
     *) [[ -f "$f" ]] && files+=("$f") ;;
   esac
 done
@@ -23,9 +23,16 @@ check() {
 
 q="[\"']?" # optional quote before an assignment
 
-# A one-off runner (npx, bunx, yarn dlx, pnpm dlx, npm exec/x, flags allowed) that names the
+# A one-off runner (npx, pnpx, pnx, bunx, bun x, yarn dlx, pnpm dlx, npm exec/x, flags allowed) that names the
 # package in the same command fetches npm's latest tag. The match stops at ; | & and #.
-check "(^|[^a-z0-9_-])(npx|bunx|yarn[[:space:]]+dlx|pnpm([[:space:]]+-[^[:space:]]+)*[[:space:]]+dlx|npm([[:space:]]+-[^[:space:]]+)*[[:space:]]+(exec|x))[[:space:]][^;|&#]*@deepseek-ai/dsh([^a-z0-9_-]|$)" "npm's latest tag is a prerelease; use pnpm exec dsh (ADR 0001)"
+check "(^|[^a-z0-9_-])(npx|pnpx|pnx|bunx|bun[[:space:]]+x|yarn[[:space:]]+dlx|pnpm([[:space:]]+-[^[:space:]]+)*[[:space:]]+dlx|npm([[:space:]]+-[^[:space:]]+)*[[:space:]]+(exec|x))[[:space:]][^;|&#]*@deepseek-ai/dsh([^a-z0-9_-]|$)" "npm's latest tag is a prerelease; use pnpm exec dsh (ADR 0001)"
+# So does a global install, and it leaves an unpinned dsh on PATH.
+dsh="[^;|&#]*@deepseek-ai/dsh([^a-z0-9_-]|$)"
+global='(-g|--global|--location[= ]global)'
+for install in "(npm|pnpm|bun)[[:space:]]([^;|&#]*[[:space:]])?${global}[[:space:]]$dsh" \
+  "(npm|pnpm|bun)[[:space:]]${dsh}[^;|&#]*[[:space:]]${global}([[:space:]]|$)" "yarn[[:space:]]+global[[:space:]]$dsh"; do
+  check "(^|[^a-z0-9_-])$install" "a global dsh is not the pinned one; use pnpm exec dsh (ADR 0001)"
+done
 check '--from-default-profile' 'deletes the existing profile (ADR 0001)'
 # A secret-named assignment among env's own arguments: flags (with values) and other
 # assignments may come first; the first other word is the command, and the match stops there.

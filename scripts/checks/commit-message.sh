@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Requires a conventional-commit subject: type(scope): summary
-# Usage: commit-message.sh <message-file>   (commit-msg hook; CI pipes the PR title, which becomes the squash commit)
+# Usage: commit-message.sh <message-file>   (commit-msg hook; CI pipes the PR title, which follows the same rule)
 set -euo pipefail
 
 types='feat|fix|docs|chore|ci|test|refactor|perf|build|style|research|prototype'

@@ -3,16 +3,19 @@
 # Usage: forbidden-paths.sh <file>...   (pre-commit passes staged files; CI passes `git ls-files`)
 set -euo pipefail
 
+# A name in other case is the same file on macOS, and the same secret anywhere.
+shopt -s nocasematch
 status=0
 for f in "$@"; do
   case "$f" in
     .env.example | */.env.example) ;;
-    # Keep in step with the .env lines in .gitignore.
-    .env | .env[._-]* | .envrc | */.env | */.env[._-]* | */.envrc)
+    # Keep in step with .gitignore.
+    *.env | .env[._-]* | .envrc | */.env[._-]* | */.envrc)
       echo "forbidden: $f (keys live in the Keychain, ADR 0007)"; status=1 ;;
-    *.pem | *.key | *.p12 | *.credentials.yaml)
+    *.pem | *.key | *.p12 | *.pfx | *credentials.yaml | *credentials.yml | .netrc | */.netrc | \
+      id_rsa | id_ecdsa | id_ed25519 | */id_rsa | */id_ecdsa | */id_ed25519)
       echo "forbidden: $f (credential file)"; status=1 ;;
-    *dsh-home/* | *.jsonl.zstd | *session.lock | *sessions/*.jsonl)
+    *dsh-home/* | *.jsonl.zstd | *session.lock | *sessions/*.jsonl | session.v*.jsonl | */session.v*.jsonl)
       echo "forbidden: $f (dsh state belongs in \$DSH_HOME, outside the repo)"; status=1 ;;
     cordis.patch.yml | */cordis.patch.yml)
       echo "forbidden: $f (user-owned profile layer, ADR 0007)"; status=1 ;;

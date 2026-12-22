@@ -17,6 +17,7 @@ export const LOG_PREFIX = '[zelemate-web-fixture]'
 /** @type {Log} */
 const silent = () => {}
 
+/** @type {Record<string, 'html' | 'text' | undefined>} */
 const KINDS = { '.html': 'html', '.htm': 'html', '.md': 'text', '.txt': 'text' }
 
 // Fixture hosts must be names that can never be a real third-party site (RFC 2606, RFC 6761),
@@ -60,7 +61,7 @@ export function loadPages(root) {
     if (!isReservedHost(host.toLowerCase())) {
       throw new Error(`web-fixture: ${host} is not a reserved host (use example.com/.net/.org or a .test, .example or .invalid name)`)
     }
-    const kind = KINDS[/** @type {keyof typeof KINDS} */ (extname(file).toLowerCase())]
+    const kind = KINDS[extname(file).toLowerCase()]
     if (kind === undefined) throw new Error(`web-fixture: unsupported fixture file type: ${file}`)
     pages.set(new URL(`https://${host}/${path.join('/')}`).href, { kind, content: readFileSync(file, 'utf8') })
   }

@@ -21,6 +21,7 @@ tag=${1:-}
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=${DSH_DEMO_ROOT:-$HOME/.dsh-demo}
+[[ "$root" = /* ]] || refuse "DSH_DEMO_ROOT must be an absolute path, not $root"
 results=$repo/eval/results/$tag.json
 [[ -e "$results" ]] && refuse "$results exists; results files are not overwritten"
 [[ -x /usr/bin/sandbox-exec ]] || refuse "/usr/bin/sandbox-exec is missing; refusing to run without the network sandbox"

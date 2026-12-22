@@ -13,6 +13,9 @@ models=
 # One shared workspace: a job's report outlives the run.
 fresh_workspace=false
 
+# The upgrade check runs this profile on a local model, and with a row that can't start (ADR 0001).
+overlays="ollama.patch.yml inactive-row.patch.yml"
+
 # Nothing from the calling shell reaches dsh.
 pass_env=
 

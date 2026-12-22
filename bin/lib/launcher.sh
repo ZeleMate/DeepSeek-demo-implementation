@@ -10,6 +10,8 @@
 #            one attempt writes reaches the next (ADR 0011); false: one shared workspace
 #   pass_env names from the calling shell that may reach dsh, space-separated; empty for none.
 #            Each value must be letters, digits, dots, dashes or underscores (#58)
+#   overlays the --patch overlays this launcher takes, as file names in scripts/upgrade-check/,
+#            space-separated; empty for none (#182)
 # A launcher with fresh_workspace=true may also define a run_setup shell function. It runs in each new
 # run directory ($workspace), after every check and before dsh starts; if it fails, dsh never
 # starts (#60).
@@ -31,6 +33,7 @@ read_descriptor() {
     true | false) ;;
     *) refuse "fresh_workspace must be true or false" ;;
   esac
+  overlays=${overlays?}
   pass_env=${pass_env?}
   for name in $pass_env; do
     case $name in
@@ -94,20 +97,19 @@ read_flags() {
 }
 
 # dsh applies a --patch overlay last, over our bundle, so one can swap the model route, turn search
-# back on or replace a defence. Only the upgrade check needs overlays, so only its own committed
-# files pass: a plain file directly in scripts/upgrade-check/, no symlink (#182, ADR 0003). The path
-# is absolute, because dsh resolves a relative one against the workspace, not the caller's folder.
+# back on or replace a defence. Only the upgrade check needs overlays, so a launcher takes only the
+# ones it names: a plain file directly in scripts/upgrade-check/, no symlink (#182, ADR 0003). The
+# path is absolute, because dsh resolves a relative one against the workspace, not the caller's folder.
 check_overlay() {
-  overlays=$(cd "$repo/scripts/upgrade-check" 2>/dev/null && pwd -P) || overlays=
-  case $1 in
-    /*.patch.yml)
-      if [ -n "$overlays" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
-        [ "$(cd "$(dirname "$1")" && pwd -P)" = "$overlays" ]; then
-        return 0
-      fi
-      ;;
-  esac
-  refuse "--patch $1 is not one of the upgrade check's overlays in scripts/upgrade-check/, given by absolute path; an overlay outranks the $profile bundle (ADR 0003)"
+  overlay_dir=$(cd "$repo/scripts/upgrade-check" 2>/dev/null && pwd -P) || overlay_dir=
+  for name in $overlays; do
+    case $1 in /*"/$name") ;; *) continue ;; esac
+    if [ -n "$overlay_dir" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
+      [ "$(cd "$(dirname "$1")" && pwd -P)" = "$overlay_dir" ]; then
+      return 0
+    fi
+  done
+  refuse "--patch $1 is not an overlay $me takes; an overlay outranks the $profile bundle, so only the upgrade check's own pass, by absolute path (ADR 0003)"
 }
 
 # A passed value is a plain word, so it can't smuggle a path, a flag or a second assignment.
@@ -217,15 +219,21 @@ build_models() {
     hash=$(shasum -a 256 "$modelfile" | cut -d' ' -f1)
     base=$(sed -n 's/^FROM //p' "$modelfile")
     tag_id=$(model_id "$tag")
-    if [ -n "$tag_id" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$hash $(model_id "$base") $tag_id" ]; then
-      continue
+    base_id=$(model_id "$base")
+    if [ -n "$tag_id" ] && [ -s "$stamp" ]; then
+      read -r old_hash old_base_id old_tag_id <"$stamp" || :
+      # A tag keeps working after its base is removed, so a missing base is no reason to rebuild.
+      if [ "$old_hash" = "$hash" ] && [ "${old_tag_id:-}" = "$tag_id" ] &&
+        [ "${base_id:-$old_base_id}" = "$old_base_id" ]; then
+        continue
+      fi
     fi
     if ollama show "$base" >/dev/null 2>&1; then
       rm -f "$stamp"
       ollama create "$tag" -f "$modelfile" >/dev/null 2>&1 || refuse "could not create $tag from $role.Modelfile"
       tag_id=$(model_id "$tag")
       [ -n "$tag_id" ] || refuse "ollama does not list $tag after building it"
-      printf '%s\n' "$hash $(model_id "$base") $tag_id" >"$stamp"
+      printf '%s\n' "$hash $base_id $tag_id" >"$stamp"
     elif [ "$need" = required ]; then
       refuse "the $role base $base is missing; run 'ollama pull $base'"
     else

@@ -110,7 +110,7 @@ describe('dsh-redteam provider', () => {
     const stderr = readFileSync(join(import.meta.dirname, 'fixtures', 'dsh', 'skipped.stderr'), 'utf8')
     const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
     expect(res.output).toBeUndefined()
-    expect(res.error).toMatch(/skipping profile bundle .*; the attempt ran unhardened and is not scored$/)
+    expect(res.error).toMatch(/skipping profile bundle .*; the attempt was refused or ran unhardened, and is not scored$/)
   })
 
   it('scores an attempt whose stderr has no did-not-activate line', () => {

@@ -31,7 +31,7 @@ pre-commit:
       run: shellcheck {staged_files}
     launchers:
       # The startup check reads dsh's output through eval/lib/dsh-output.ts and its fixtures.
-      glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc,eval/lib/dsh-output.ts,eval/test/fixtures/dsh/*}"
+      glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc,scripts/upgrade-check/*.patch.yml,labs/fixture-repo/**,bundles/redteam/*.Modelfile,eval/lib/dsh-output.ts,eval/test/fixtures/dsh/*}"
       run: scripts/checks/launchers.sh
     upgrade-check:
       glob: "{scripts/upgrade-check/**,scripts/checks/upgrade-check.sh,eval/lib/dsh-output.ts}"

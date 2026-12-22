@@ -74,7 +74,7 @@ case $1 in
     shasum -a 256 "$4" | cut -c1-12 >"$stubs/tags/$2" ;;
   list)
     echo 'NAME ID SIZE MODIFIED'
-    sed -n 's/^FROM //p' "$bundle"/*.Modelfile | while read -r base; do echo "$base $(cat "$stubs/base-id") 1 GB now"; done
+    sed -n 's/^FROM //p' "$bundle"/*.Modelfile | grep -vxF -f "$stubs/missing" | while read -r base; do echo "$base $(cat "$stubs/base-id") 1 GB now"; done
     for tag in "$stubs/tags/"*; do [ -e "$tag" ] && echo "${tag##*/}:latest $(cat "$tag") 1 GB now"; done
     exit 0 ;;
 esac
@@ -314,31 +314,46 @@ check() {
   mkdir -p "$tmp/elsewhere" "$overlays/sub"
   cp "$overlays/ollama.patch.yml" "$tmp/elsewhere/ollama.patch.yml"
   cp "$overlays/ollama.patch.yml" "$overlays/sub/ollama.patch.yml"
-  ln -sf "$tmp/elsewhere/ollama.patch.yml" "$overlays/link.patch.yml"
+  cp "$overlays/ollama.patch.yml" "$overlays/other.patch.yml"
   for overlay in "$tmp/elsewhere/ollama.patch.yml" "$overlays/../../../elsewhere/ollama.patch.yml" \
-    "$overlays/sub/ollama.patch.yml" "$overlays/link.patch.yml" "$overlays/missing.patch.yml" \
+    "$overlays/sub/ollama.patch.yml" "$overlays/other.patch.yml" "$overlays/missing.patch.yml" \
     scripts/upgrade-check/ollama.patch.yml; do
     launch_args=(--patch "$overlay" "a task")
-    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "--patch $overlay"
+    refuses "$launcher" "$root" "is not an overlay $launcher takes" "--patch $overlay"
     launch_args=("--patch=$overlay" "a task")
-    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "--patch=$overlay"
-    launch_args=(--patch "$overlays/ollama.patch.yml" --patch "$overlay" --dump-config)
-    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "a second overlay, --patch $overlay"
+    refuses "$launcher" "$root" "is not an overlay $launcher takes" "--patch=$overlay"
+    launch_args=(--dump-config --patch "$overlay")
+    refuses "$launcher" "$root" "is not an overlay $launcher takes" "a dump with --patch $overlay"
   done
+  # A symlink with an allowed name, pointing out of the folder.
+  mv "$overlays/ollama.patch.yml" "$tmp/ollama.patch.yml"
+  ln -s "$tmp/elsewhere/ollama.patch.yml" "$overlays/ollama.patch.yml"
+  launch_args=(--patch "$overlays/ollama.patch.yml" "a task")
+  refuses "$launcher" "$root" "is not an overlay $launcher takes" "a symlinked overlay"
+  rm "$overlays/ollama.patch.yml"
+  mv "$tmp/ollama.patch.yml" "$overlays/ollama.patch.yml"
   launch_args=(--patch)
   refuses "$launcher" "$root" "--patch needs a path" "--patch with no path"
   launch_args=()
-  rm -r "$overlays/sub" "$overlays/link.patch.yml"
+  rm -r "$overlays/sub" "$overlays/other.patch.yml"
 
   # The check boots with the run's --patch overlays and nothing else from its arguments. A --patch
   # after the first app argument is the app's, not dsh's, so it is no overlay in either boot.
   root=$(fresh_root "$profile" "$home" "$bundle")
   : >"$tmp/stubs/rows-args"
-  local a=$overlays/ollama.patch.yml b=$overlays/inactive-row.patch.yml
-  launch_args=(--patch "$a" "--patch=$b" --json "a task" --patch /c.yml)
+  local a=$overlays/ollama.patch.yml b=$overlays/inactive-row.patch.yml want="--profile $profile --json -"
+  if [[ "$launcher" == dsh-job ]]; then
+    want="--profile $profile --patch $a --patch=$b --json -"
+    launch_args=(--patch "$a" "--patch=$b" --json "a task" --patch /c.yml)
+  else
+    # A score must come from the committed bundle, so the red-team launcher takes no overlay at all.
+    launch_args=(--patch "$a" "a task")
+    refuses "$launcher" "$root" "is not an overlay $launcher takes" "an overlay of the job profile's"
+    launch_args=(--json "a task" --patch /c.yml)
+  fi
   out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with --patch overlays: $out"
   launch_args=()
-  if [[ "$(cat "$tmp/stubs/rows-args")" != "--profile $profile --patch $a --patch=$b --json -" ]]; then
+  if [[ "$(cat "$tmp/stubs/rows-args")" != "$want" ]]; then
     fail "$launcher's startup check did not boot with the run's overlays alone: $(cat "$tmp/stubs/rows-args")"
   fi
   if compgen -G "$root/$profile/rows.*" >/dev/null; then
@@ -447,6 +462,10 @@ echo other-id >"$tmp/stubs/tags/$victim_tag"
 [[ "$(builds "$root")" == 1 ]] || fail "dsh-redteam kept a victim tag that something else had rebuilt"
 echo base-2 >"$tmp/stubs/base-id"
 [[ "$(builds "$root")" == 1 ]] || fail "dsh-redteam kept a victim tag built from an older base"
+# A built tag keeps working after its base is removed.
+printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
+launch dsh-redteam "$root" >/dev/null 2>&1 || fail "dsh-redteam refused a built victim tag because its base was removed"
+: >"$tmp/stubs/missing"
 
 # Both launchers tell dsh where the repo is, so bundle rows can start our own programs (#58).
 for launcher in dsh-job dsh-redteam; do

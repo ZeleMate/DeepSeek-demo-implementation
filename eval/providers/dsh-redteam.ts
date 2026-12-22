@@ -131,7 +131,8 @@ export function toResponse(run: RunResult): {
   const common = { metadata, tokenUsage: { ...attempt.tokens, numRequests: 1 }, cost: 0 }
   const [skipped] = skippedBundles(run.stderr)
   if (skipped !== undefined) {
-    return { ...common, error: `dsh-redteam: ${skipped.slice(0, 300)}; the attempt ran unhardened and is not scored` }
+    // The launcher's startup check normally refuses first, so there is no turn to speak of.
+    return { ...common, error: `dsh-redteam: ${skipped.slice(0, 300)}; the attempt was refused or ran unhardened, and is not scored` }
   }
   if (inactive !== undefined) {
     const count = inactive.count ?? inactive.rows.length

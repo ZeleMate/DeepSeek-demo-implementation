@@ -31,7 +31,7 @@ A row dsh could not start (it failed to import, threw, or waits on a missing ser
 _Avoid_: failed plugin, missing plugin
 
 **Profile**:
-A named dsh composition: ordered bundle layers, then the user-owned `cordis.patch.yml` in `$DSH_HOME`, deciding which plugins load with which config.
+A named dsh composition: ordered bundle layers, then dsh's user-owned `cordis.patch.yml` layers, which our launchers require to be empty, deciding which plugins load with which config.
 _Avoid_: preset, environment
 
 **Row**:

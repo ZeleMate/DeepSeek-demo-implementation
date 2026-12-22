@@ -36,7 +36,7 @@ _Amended 2026-11-29 ([#104](https://github.com/ZeleMate/DeepSeek-demo-implementa
 _Amended 2026-12-22 ([#182](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/182)):_ four ways past the launcher's checks are closed. Each let a launch pass every check and then run something other than the profile that was checked.
 
 - **A skipped bundle.** When dsh can't load a bundle, or its `engines.dsh` doesn't match, dsh prints `skipping profile bundle` and runs the rest. Without our bundle that is plain headless, with bash, write and web tools on, and no row is reported inactive. The startup check and the eval provider now treat that line like an inactive row, and the upgrade check captures its real text.
-- **A `--patch` overlay.** Overlays apply last, over our bundle. Only the upgrade check needs them, so the launchers take only its own committed files in `scripts/upgrade-check/`, by absolute path and never through a symlink. Comparing the composed tree with rules was rejected: the rules would have to restate the bundle.
+- **A `--patch` overlay.** Overlays apply last, over our bundle. Only the upgrade check needs them, so `bin/dsh-job` takes only the two it names, `ollama.patch.yml` and `inactive-row.patch.yml` in `scripts/upgrade-check/`, by absolute path and never through a symlink. `bin/dsh-redteam` takes none. Comparing the composed tree with rules was rejected: the rules would have to restate the bundle.
 - **A `--dump-*` flag in the task.** It skipped the startup check wherever it stood. The launcher now stops reading flags where dsh does, at the first argument that isn't one of dsh's own.
 - **The profile's own patch and layer order.** ADR 0001 has that change.
 

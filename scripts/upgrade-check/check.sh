@@ -160,6 +160,23 @@ mkdir -p "$root/workspace/job"
   "$repo/node_modules/.bin/dsh" --profile job --patch "$here/inactive-row.patch.yml" --json - \
   </dev/null >"$root/inactive-boot.out" 2>"$root/inactive-boot.err") || :
 placeholders <"$root/inactive-boot.err" >"$captured/inactive.stderr"
+# A boot that skips a profile bundle, which leaves plain headless with its shell on. The launcher
+# writes only correct manifests, so this one gets its own profile with a bundle that doesn't exist.
+skipped=$root/home/profiles/skipped
+mkdir -p "$skipped"
+cat >"$skipped/package.json" <<'EOF'
+{
+  "name": "dsh-profile-skipped",
+  "private": true,
+  "dependencies": {},
+  "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "@zelemate/dsh-bundle-upgrade-check-missing"] } }
+}
+EOF
+(cd "$root/workspace/job" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
+  DSH_HOME="$root/home" DSH_AGENTS_HOME="$root/job/agents-home" DSH_TELEMETRY_DISABLED=1 DSH_DEMO_REPO="$repo" \
+  "$repo/node_modules/.bin/dsh" --profile skipped --json - \
+  </dev/null >"$root/skipped-boot.out" 2>"$root/skipped-boot.err") || :
+placeholders <"$root/skipped-boot.err" >"$captured/skipped.stderr"
 # A whole turn, from the smoke step above. Without one, that step has already failed, and the
 # committed turn fixture is left as it is.
 if [[ -s "$root/smoke.out" ]]; then

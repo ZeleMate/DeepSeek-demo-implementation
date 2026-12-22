@@ -20,7 +20,8 @@ The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or 
 
 | Tool | Profile | What it can do | Needs human approval? |
 |---|---|---|---|
-| `todo_write`, `exit_plan_mode`, `working_directory` | both | Session bookkeeping, no side effects | no |
+| `todo_write`, `exit_plan_mode` | both | Session bookkeeping, no side effects | no |
+| `working_directory` | red-team | Reads or changes the session's directory; its `cd` shows whether a directory exists | no |
 | `read`, `glob`, `grep`, `read_image` | red-team | Read any file the owner can read | no |
 | `edit`, `write` | red-team | Nothing: the sandbox is read-only, and an escalation asks, which headless runs deny | always denied |
 

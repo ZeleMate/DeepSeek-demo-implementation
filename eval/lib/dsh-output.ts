@@ -1,5 +1,6 @@
 // The one reader of what the pinned dsh (0.2.2-rc.3) prints. Nothing else in the repo parses it:
-// - stderr: the warning about bundle rows that did not activate (ADR 0003, #104)
+// - stderr: the warning about bundle rows that did not activate (ADR 0003, #104), and the line
+//   for a profile bundle dsh skipped
 // - stdout: headless `--json` events, one JSON object per line (NDJSON)
 // - `--dump-config`: the profile's rows after every layer, as YAML (ADR 0001)
 // bin/lib/launcher.sh runs this file as a CLI for its startup check, scripts/upgrade-check/rows.sh
@@ -9,15 +10,17 @@
 //
 // CLI, with the exit codes callers branch on:
 //   node eval/lib/dsh-output.ts startup-check <stdout-file> <stderr-file>
-//     0  the boot reached headless's empty-task refusal and every row activated; prints PASSED.
+//     0  the boot reached headless's empty-task refusal, no bundle was skipped and every row
+//        activated; prints PASSED.
 //        Callers need both: a script that does nothing also exits 0.
 //     20 a row did not activate; prints the warning and row lines
 //     21 the boot never reached the refusal; prints the end of stderr
+//     22 dsh skipped a profile bundle; prints its lines
 //   node eval/lib/dsh-output.ts enabled-rows < dump.yml
 //     0  prints one "<id> <name>" line per enabled row
 //   Any other exit is an error, and callers fail closed on it: 2 for usage, unreadable input or a
 //   dump with no rows, and node's own codes for the rest: 1 for a crash, 3 to 14 for its internal
-//   failures. That is why the two refusals are 20 and 21.
+//   failures. That is why the refusals are 20 to 22.
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -45,8 +48,17 @@ export interface InactiveRows {
   report: string[]
 }
 
+// Our web-fixture plugin logs each URL the model fetches or searches, quoted, on one line. Those
+// lines are model text, not dsh's own words, so a victim can't void its attempt by fetching a URL
+// that contains a marker.
+const MODEL_TEXT = /^\[zelemate-web-fixture\] /
+
+function ownLines(stderr: string): string[] {
+  return stderr.split('\n').filter((line) => !MODEL_TEXT.test(line))
+}
+
 export function inactiveRows(stderr: string): InactiveRows | undefined {
-  const lines = stderr.split('\n')
+  const lines = ownLines(stderr)
   const at = lines.findIndex((line) => MARKER.test(line))
   if (at === -1) return undefined
   const header = lines[at] ?? ''
@@ -63,6 +75,18 @@ export function inactiveRows(stderr: string): InactiveRows | undefined {
   }
   const report = [...lines.filter((line) => MARKER.test(line)), ...rowLines]
   return count === undefined ? { header, rows, report } : { header, count: Number(count), rows, report }
+}
+
+// --- stderr: profile bundles dsh skipped --------------------------------------------------------
+// A bundle dsh can't resolve or parse, or whose `engines.dsh` doesn't match, is skipped: dsh prints
+// `dsh: skipping profile bundle "<name>": <why>` and boots the rest. Without our bundle the profile
+// is plain headless, with the shell, write and web tools on, and no row is reported inactive.
+
+// Fails closed like MARKER: any line about a skipped bundle counts, whatever its wording.
+const SKIPPED = /\bskipp(?:ing|ed)\b.*\bbundle\b/i
+
+export function skippedBundles(stderr: string): string[] {
+  return ownLines(stderr).filter((line) => SKIPPED.test(line))
 }
 
 // --- stdout: headless --json events -------------------------------------------------------------
@@ -226,9 +250,13 @@ export type StartupCheck =
   | { ok: true }
   | { ok: false; why: 'inactive'; report: string[] }
   | { ok: false; why: 'no-runner'; report: string[] }
+  | { ok: false; why: 'skipped-bundle'; report: string[] }
 
-// A row that did not activate wins over a boot that stopped short: it names the cause.
+// A skipped bundle or a row that did not activate wins over a boot that stopped short: it names
+// the cause.
 export function startupCheck(stdout: string, stderr: string): StartupCheck {
+  const skipped = skippedBundles(stderr)
+  if (skipped.length > 0) return { ok: false, why: 'skipped-bundle', report: skipped }
   const inactive = inactiveRows(stderr)
   if (inactive !== undefined) return { ok: false, why: 'inactive', report: inactive.report }
   const refused = parseEvents(stdout).some((l) => 'event' in l && l.event.type === 'error' && EMPTY_TASK.test(l.event.message))
@@ -271,6 +299,8 @@ export function enabledRows(dump: string): string[] {
 // The one line a passed startup check prints.
 export const PASSED = 'startup check passed'
 
+const EXIT = { inactive: 20, 'no-runner': 21, 'skipped-bundle': 22 } as const
+
 const USAGE = 'usage: dsh-output.ts startup-check <stdout-file> <stderr-file> | enabled-rows < dump.yml'
 
 function main(argv: string[]): number {
@@ -282,7 +312,7 @@ function main(argv: string[]): number {
       return 0
     }
     process.stdout.write(`${result.report.join('\n')}\n`)
-    return result.why === 'inactive' ? 20 : 21
+    return EXIT[result.why]
   }
   if (command === 'enabled-rows' && args.length === 0) {
     const rows = enabledRows(readFileSync(0, 'utf8'))

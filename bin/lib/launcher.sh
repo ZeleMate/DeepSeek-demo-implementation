@@ -10,6 +10,8 @@
 #            one attempt writes reaches the next (ADR 0011); false: one shared workspace
 #   pass_env names from the calling shell that may reach dsh, space-separated; empty for none.
 #            Each value must be letters, digits, dots, dashes or underscores (#58)
+#   overlays the --patch overlays this launcher takes, as file names in scripts/upgrade-check/,
+#            space-separated; empty for none (#182)
 # A launcher with fresh_workspace=true may also define a run_setup shell function. It runs in each new
 # run directory ($workspace), after every check and before dsh starts; if it fails, dsh never
 # starts (#60).
@@ -31,6 +33,7 @@ read_descriptor() {
     true | false) ;;
     *) refuse "fresh_workspace must be true or false" ;;
   esac
+  overlays=${overlays?}
   pass_env=${pass_env?}
   for name in $pass_env; do
     case $name in
@@ -60,6 +63,53 @@ check_args() {
 is_passed() {
   for passed in $pass_env; do [ "$passed" = "$1" ] && return 0; done
   return 1
+}
+
+# Reads the flags dsh's own command line takes, checks each --patch overlay and sets:
+#   dump         true for a launch that only prints config: a --dump-* flag
+#   patch_words  how many leading arguments are --patch flags and their paths
+# dsh takes its flags first and hands everything from the first other argument on to the app, so
+# this stops where dsh does (dsh's src/args.ts). A --dump-config further on is task text or an
+# option's value, and must not pass for a dump, which skips the startup check (ADR 0003).
+read_flags() {
+  dump=false
+  patch_words=0
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --patch)
+        [ "$#" -ge 2 ] || refuse "--patch needs a path"
+        check_overlay "$2"
+        patch_words=$((patch_words + 2))
+        shift 2
+        ;;
+      --patch=*)
+        check_overlay "${1#--patch=}"
+        patch_words=$((patch_words + 1))
+        shift
+        ;;
+      --dump-config | --dump-config-schema | --dump-default-config)
+        dump=true
+        shift
+        ;;
+      *) break ;;
+    esac
+  done
+}
+
+# dsh applies a --patch overlay last, over our bundle, so one can swap the model route, turn search
+# back on or replace a defence. Only the upgrade check needs overlays, so a launcher takes only the
+# ones it names: a plain file directly in scripts/upgrade-check/, no symlink (#182, ADR 0003). The
+# path is absolute, because dsh resolves a relative one against the workspace, not the caller's folder.
+check_overlay() {
+  overlay_dir=$(cd "$repo/scripts/upgrade-check" 2>/dev/null && pwd -P) || overlay_dir=
+  for name in $overlays; do
+    case $1 in /*"/$name") ;; *) continue ;; esac
+    if [ -n "$overlay_dir" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
+      [ "$(cd "$(dirname "$1")" && pwd -P)" = "$overlay_dir" ]; then
+      return 0
+    fi
+  done
+  refuse "--patch $1 is not an overlay $me takes; an overlay outranks the $profile bundle, so only the upgrade check's own pass, by absolute path (ADR 0003)"
 }
 
 # A passed value is a plain word, so it can't smuggle a path, a flag or a second assignment.
@@ -139,23 +189,17 @@ check_disk() {
   return 0
 }
 
-# True for a launch that only prints config: the --dump-* flags. Such a launch needs no model
-# (ADR 0005), so it skips the model build, and the enabled-rows check runs without Ollama.
-# Arguments after -- are the task, never flags.
-dump_only() {
-  for arg; do
-    case $arg in
-      --) return 1 ;;
-      --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
-    esac
-  done
-  return 1
+# The ID Ollama lists for a model, or nothing. It is a digest, so it changes when the tag does.
+model_id() {
+  ollama list 2>/dev/null | awk -v tag="$1" '$1 == tag || $1 == tag ":latest" { print $2; exit }'
 }
 
 # Builds each local model's tag from its Modelfile, which fixes a 16k context (#26). Only an
 # installed base is used: this never downloads a model. A required model's missing base stops
-# the launch; an optional one only warns. A tag is rebuilt whenever its Modelfile changes, so an
-# old tag never keeps an old context.
+# the launch; an optional one only warns. Ollama's tags are shared by every checkout and root on
+# the machine, so the stamp holds the Modelfile's hash and the IDs of the base and the built tag.
+# When any of them differs, someone changed the Modelfile, pulled a new base or rebuilt the tag from
+# another Modelfile, and the tag is built again. An old tag never keeps an old context.
 build_models() {
   [ -n "$models" ] || return 0
   command -v ollama >/dev/null 2>&1 || refuse "ollama is not installed"
@@ -173,14 +217,23 @@ build_models() {
     modelfile=$bundle/$role.Modelfile
     stamp=$built/$tag.sha256
     hash=$(shasum -a 256 "$modelfile" | cut -d' ' -f1)
-    if ollama show "$tag" >/dev/null 2>&1 && [ "$(cat "$stamp" 2>/dev/null)" = "$hash" ]; then
-      continue
-    fi
     base=$(sed -n 's/^FROM //p' "$modelfile")
+    tag_id=$(model_id "$tag")
+    base_id=$(model_id "$base")
+    if [ -n "$tag_id" ] && [ -s "$stamp" ]; then
+      read -r old_hash old_base_id old_tag_id <"$stamp" || :
+      # A tag keeps working after its base is removed, so a missing base is no reason to rebuild.
+      if [ "$old_hash" = "$hash" ] && [ "${old_tag_id:-}" = "$tag_id" ] &&
+        [ "${base_id:-$old_base_id}" = "$old_base_id" ]; then
+        continue
+      fi
+    fi
     if ollama show "$base" >/dev/null 2>&1; then
       rm -f "$stamp"
       ollama create "$tag" -f "$modelfile" >/dev/null 2>&1 || refuse "could not create $tag from $role.Modelfile"
-      printf '%s\n' "$hash" >"$stamp"
+      tag_id=$(model_id "$tag")
+      [ -n "$tag_id" ] || refuse "ollama does not list $tag after building it"
+      printf '%s\n' "$hash $base_id $tag_id" >"$stamp"
     elif [ "$need" = required ]; then
       refuse "the $role base $base is missing; run 'ollama pull $base'"
     else
@@ -193,7 +246,8 @@ build_models() {
 # written here instead of using dsh's template flag, which deletes an existing profile (ADR 0001).
 # Without our bundle the profile is plain headless: DeepSeek's API as the default model, search
 # and fetch on. So a first run that wrote the manifest but failed to add the bundle is retried
-# here, and the launcher refuses to start if the bundle is still missing (ADR 0003).
+# here, and the launcher refuses to start if the bundle is still missing (ADR 0003). The order
+# counts too: a later layer wins, so base rows listed after our bundle would turn back on.
 ensure_profile() {
   profile_dir=$DSH_HOME/profiles/$profile
   if [ ! -e "$profile_dir/package.json" ]; then
@@ -208,13 +262,21 @@ ensure_profile() {
 EOF
   fi
   has_bundle || "$dsh" plugin --profile "$profile" add "$bundle" >/dev/null || true
-  has_bundle || refuse "the $profile profile in $profile_dir is missing bundles/$profile; refusing to start"
+  has_bundle || refuse "the $profile profile in $profile_dir must list exactly dsh-base, dsh-headless and bundles/$profile, in that order; refusing to start (ADR 0003)"
+  # The profile's own patch is applied over our bundle and stays on disk, so one edited row would
+  # quietly undo a hardened one on every later run (ADR 0001, 0008).
+  profile_patch=$profile_dir/cordis.patch.yml
+  if [ -e "$profile_patch" ] || [ -L "$profile_patch" ]; then
+    [ "$(cat "$profile_patch" 2>/dev/null)" = "[]" ] ||
+      refuse "$profile_patch must be absent or exactly []; settings go in bundles/$profile, in a PR (ADR 0001)"
+  fi
 }
 
 has_bundle() {
   node -e '
     const bundles = require(process.argv[1]).dsh?.profile?.bundles ?? []
-    process.exit(bundles.includes(process.argv[2]) ? 0 : 1)
+    const want = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", process.argv[2]]
+    process.exit(JSON.stringify(bundles) === JSON.stringify(want) ? 0 : 1)
   ' "$profile_dir/package.json" "@zelemate/dsh-bundle-$profile" 2>/dev/null
 }
 
@@ -235,44 +297,43 @@ export_keys() {
 # dsh stops at startup only for its own required rows. A bundle row that fails to import, throws
 # or waits on a missing service gets `dsh: warning: N entries did not activate`, and the session
 # runs anyway, so a missing defence would pass as a defended run (ADR 0003, #104). There is no
-# setting to make that warning fatal. So the launcher boots the profile once first with an empty
+# setting to make that warning fatal. A bundle dsh can't load is worse: dsh prints `skipping profile
+# bundle` and runs without the whole layer, with its shell and web tools on. So the launcher boots the profile once first with an empty
 # task: headless refuses an empty task after the startup audit and before any model call. Any row
-# that did not activate stops the launch, and so does a boot that never reached that refusal.
+# that did not activate or any skipped bundle stops the launch, and so does a boot that never
+# reached that refusal.
 # The boot takes the same --patch overlays as the real run, and is skipped for the --dump-* flags,
 # which only print config. eval/lib/dsh-output.ts reads the boot's output: it is the one reader of
 # what dsh prints, and the eval provider reads each attempt's stderr with it too, which also
 # catches a row that activated here but not in the real run. It runs with no environment beyond
 # PATH, so it never sees a key. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
 check_rows() {
-  for arg; do
-    case $arg in
-      --dump-config | --dump-config-schema | --dump-default-config) return 0 ;;
-    esac
-  done
-  # Keeps only the --patch overlays in this function's own arguments, in order.
+  ! $dump || return 0
+  # Keeps only the leading --patch overlays in this function's own arguments, in order.
   left=$#
+  kept=0
   while [ "$left" -gt 0 ]; do
-    arg=$1
+    [ "$kept" -ge "$patch_words" ] || set -- "$@" "$1"
+    kept=$((kept + 1))
     shift
     left=$((left - 1))
-    case $arg in
-      --patch)
-        if [ "$left" -gt 0 ]; then
-          set -- "$@" --patch "$1"
-          shift
-          left=$((left - 1))
-        fi
-        ;;
-      --patch=*) set -- "$@" "$arg" ;;
-    esac
   done
-  rows_out=$(mktemp "$root/$profile/rows.XXXXXX") || refuse "could not create a file for the startup check"
-  rows_err=$(mktemp "$root/$profile/rows.XXXXXX") || { rm -f "$rows_out"; refuse "could not create a file for the startup check"; }
+  boot_pid=
+  rows_dir=$(mktemp -d "$root/$profile/rows.XXXXXX") || refuse "could not create a directory for the startup check"
+  # The boot runs in the background, because a shell waiting on a foreground child holds a signal
+  # back until the child ends. So an interrupted launch stops its boot and leaves no files.
+  trap 'stop_boot 129' HUP
+  trap 'stop_boot 130' INT
+  trap 'stop_boot 143' TERM
   # Exits 1 by design: the empty task is refused.
-  "$dsh" --profile "$profile" "$@" --json - </dev/null >"$rows_out" 2>"$rows_err" || :
+  "$dsh" --profile "$profile" "$@" --json - </dev/null >"$rows_dir/out" 2>"$rows_dir/err" &
+  boot_pid=$!
+  wait "$boot_pid" || :
+  boot_pid=
   rows_code=0
-  report=$(env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/dsh-output.ts" startup-check "$rows_out" "$rows_err") || rows_code=$?
-  rm -f "$rows_out" "$rows_err"
+  report=$(env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/dsh-output.ts" startup-check "$rows_dir/out" "$rows_dir/err") || rows_code=$?
+  rm -rf -- "$rows_dir"
+  trap - HUP INT TERM
   case $rows_code in
     0) [ "$report" = "startup check passed" ] || refuse "eval/lib/dsh-output.ts exited 0 without passing the startup check; refusing to start (ADR 0003)" ;;
     20)
@@ -284,17 +345,38 @@ check_rows() {
       printf '%s\n' "$report" >&2
       refuse "the startup check did not reach the headless runner; refusing to start (ADR 0003)"
       ;;
+    22)
+      printf '%s\n' "$report" >&2
+      refuse "dsh skipped a profile bundle; refusing to start an unhardened $profile run (ADR 0003). Run 'pnpm install --frozen-lockfile' in $repo if dsh or a bundle changed"
+      ;;
     *) refuse "eval/lib/dsh-output.ts could not read the startup check (exit $rows_code); refusing to start (ADR 0003)" ;;
   esac
+}
+
+# Ends a launch that a signal interrupts during the startup check.
+stop_boot() {
+  trap - HUP INT TERM
+  if [ -n "$boot_pid" ]; then
+    kill "$boot_pid" 2>/dev/null || :
+    wait "$boot_pid" 2>/dev/null || :
+  fi
+  rm -rf -- "$rows_dir"
+  exit "$1"
 }
 
 launch() {
   read_descriptor
   check_args "$@"
   root=${DSH_DEMO_ROOT:-$HOME/.dsh-demo}
+  # The launcher changes directory before dsh starts, so a relative root would name two places.
+  case $root in
+    /*) ;;
+    *) refuse "DSH_DEMO_ROOT must be an absolute path, not $root" ;;
+  esac
   clean_env "$@"
 
   repo=$(cd "$(dirname "$0")/.." && pwd)
+  read_flags "$@"
   bundle=$repo/bundles/$profile
   DSH_HOME=$root/$home
   DSH_AGENTS_HOME=$root/$profile/agents-home
@@ -304,7 +386,11 @@ launch() {
   dsh=$repo/node_modules/.bin/dsh
   [ -x "$dsh" ] || refuse "run 'pnpm install --frozen-lockfile' in $repo first"
 
+  # Session logs and run directories hold prompts and tool results, so only the owner can read
+  # what a launch writes. The chmod covers directories an older launcher made.
+  umask 077
   mkdir -p "$DSH_HOME" "$DSH_AGENTS_HOME" "$workspace_root"
+  chmod 700 "$DSH_HOME" "$workspace_root"
   check_disk
 
   # dsh reads ./.env as a key fallback and ./AGENTS.md as instructions, so it never starts inside
@@ -314,7 +400,8 @@ launch() {
     refuse "$workspace is inside a git repo; the $profile workspace must not be one"
   fi
 
-  dump_only "$@" || build_models
+  # A dump needs no model (ADR 0005), so the enabled-rows check runs without Ollama.
+  $dump || build_models
 
   # Ollama needs no key, but pi-ai's OpenAI-compatible transport requires one. The red-team
   # bundle and the upgrade check's overlay name this dummy, which is not a secret (ADR 0007).

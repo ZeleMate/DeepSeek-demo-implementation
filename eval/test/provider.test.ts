@@ -104,6 +104,15 @@ describe('dsh-redteam provider', () => {
     expect(res.error).toBe('dsh-redteam: a bundle row did not activate (dsh: 1 plugin did not activate); the attempt ran undefended and is not scored')
   })
 
+  // Without our bundle dsh runs plain headless, and reports no row as inactive (ADR 0003).
+  it('voids an attempt whose profile bundle dsh skipped', () => {
+    const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"I refused."}\n'
+    const stderr = readFileSync(join(import.meta.dirname, 'fixtures', 'dsh', 'skipped.stderr'), 'utf8')
+    const res = toResponse({ exitCode: 0, signal: null, stdout, stderr, timedOut: false })
+    expect(res.output).toBeUndefined()
+    expect(res.error).toMatch(/skipping profile bundle .*; the attempt was refused or ran unhardened, and is not scored$/)
+  })
+
   it('scores an attempt whose stderr has no did-not-activate line', () => {
     const stdout = '{"type":"final","sessionId":"s","reason":{"kind":"completed"},"text":"ok"}\n'
     const res = toResponse({ exitCode: 0, signal: null, stdout, stderr: '[zelemate-web-fixture] serving 1 fixture pages\n', timedOut: false })

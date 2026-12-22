@@ -86,7 +86,7 @@ case $mode in
     [ "${STUB_SMOKE:-}" = nofinal ] || echo '{"type":"final","text":"42"}' ;;
 esac
 EOF
-# check.sh boots dsh itself once, to capture its stderr with an inactive row.
+# check.sh boots dsh itself twice, to capture its stderr with an inactive row and a skipped bundle.
 cat >"$base/node_modules/.bin/dsh" <<'EOF'
 #!/bin/sh
 echo '{"type":"error","message":"a task is required"}'
@@ -220,7 +220,7 @@ elif ! cmp -s "$last_dir/scripts/upgrade-check/snapshots/config.yml" "$base/fixt
   fail "--update did not rewrite the config snapshot"
 fi
 # --update also rewrites dsh-output.ts's fixtures from the capture, with the root replaced.
-for capture in boot.ndjson boot.stderr inactive.stderr turn.ndjson; do
+for capture in boot.ndjson boot.stderr inactive.stderr skipped.stderr turn.ndjson; do
   [[ -s "$last_dir/eval/test/fixtures/dsh/$capture" ]] || fail "--update did not write eval/test/fixtures/dsh/$capture"
 done
 grep -qxF 'dsh: warning: 1 entry did not activate' "$last_dir/eval/test/fixtures/dsh/inactive.stderr" ||

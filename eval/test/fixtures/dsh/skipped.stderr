@@ -1,0 +1,2 @@
+dsh: skipping profile bundle "@zelemate/dsh-bundle-upgrade-check-missing": Error: dsh: cannot resolve profile bundle "@zelemate/dsh-bundle-upgrade-check-missing" from the dsh installation or <root>/home/profiles/skipped; run 'dsh plugin --profile skipped install' if its dependency is not installed
+dsh: a task is required, for example: dsh --profile headless "run the tests"

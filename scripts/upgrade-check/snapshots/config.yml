@@ -134,8 +134,11 @@
     openAt: never
 - id: working-directory
   name: '@deepseek-ai/dsh-working-directory'
+# == @deepseek-ai/dsh-base, patched by @zelemate/dsh-bundle-job
 - id: tool-working-directory
   name: '@deepseek-ai/dsh-tool-working-directory'
+  disabled: true
+# == @deepseek-ai/dsh-base
 - id: session-projection
   name: '@deepseek-ai/dsh-session-projection'
 - id: storage

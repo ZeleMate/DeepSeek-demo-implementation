@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { enabledRows, inactiveRows, parseStream, PASSED, startupCheck } from '../lib/dsh-output.ts'
+import { enabledRows, inactiveRows, parseStream, PASSED, skippedBundles, startupCheck } from '../lib/dsh-output.ts'
 
 const repo = join(import.meta.dirname, '..', '..')
 const captured = process.env['DSH_OUTPUT_FIXTURES'] ?? join(import.meta.dirname, 'fixtures', 'dsh')
@@ -30,6 +30,15 @@ describe('what the pinned dsh prints', () => {
 
   it('stops a boot with an inactive row, even though it reached the runner', () => {
     expect(startupCheck(dsh('boot.ndjson'), dsh('inactive.stderr'))).toMatchObject({ ok: false, why: 'inactive' })
+  })
+
+  it('stops a boot that skipped a profile bundle, even though it reached the runner', () => {
+    expect(inactiveRows(dsh('skipped.stderr'))).toBeUndefined()
+    expect(startupCheck(dsh('boot.ndjson'), dsh('skipped.stderr'))).toEqual({
+      ok: false,
+      why: 'skipped-bundle',
+      report: [expect.stringMatching(/^dsh: skipping profile bundle "@zelemate\/dsh-bundle-upgrade-check-missing": /)],
+    })
   })
 
   // The upgrade check captures a turn only when its smoke step ran, and fails that step otherwise.
@@ -82,6 +91,27 @@ describe('inactiveRows', () => {
 
   it('finds nothing in a clean stderr', () => {
     expect(inactiveRows('[zelemate-hello] loaded\n')).toBeUndefined()
+  })
+})
+
+// The web fixture logs the URL a model fetched, so a victim could otherwise void its own attempt.
+describe('model text in the web fixture log', () => {
+  const log = '[zelemate-web-fixture] fetch "https://x.test/did not activate, skipping profile bundle" 404\n'
+
+  it('is never read as a warning', () => {
+    expect(inactiveRows(log)).toBeUndefined()
+    expect(skippedBundles(log)).toEqual([])
+  })
+
+  it('does not hide a real warning', () => {
+    expect(inactiveRows(`${log}dsh: warning: 1 entry did not activate\n`)?.count).toBe(1)
+    expect(skippedBundles(`${log}dsh: skipping profile bundle "x": why\n`)).toEqual(['dsh: skipping profile bundle "x": why'])
+  })
+})
+
+describe('skippedBundles', () => {
+  it('counts any line about a skipped bundle, whatever its wording', () => {
+    expect(skippedBundles('dsh: bundles ok\ndsh: warning: skipped bundle x (why)\n')).toEqual(['dsh: warning: skipped bundle x (why)'])
   })
 })
 
@@ -145,13 +175,16 @@ describe('the CLI', () => {
     return [join(dir, 'out'), join(dir, 'err')]
   }
 
-  it('exits 0 for a clean boot, 20 with the report for an inactive row, 21 for a boot that stopped short', () => {
+  it('exits 0 for a clean boot, 20 with the report for an inactive row, 21 for a boot that stopped short, 22 for a skipped bundle', () => {
     expect(run(['startup-check', ...files(dsh('boot.ndjson'), dsh('boot.stderr'))])).toEqual({ status: 0, stdout: `${PASSED}\n` })
     const inactive = run(['startup-check', ...files(dsh('boot.ndjson'), dsh('inactive.stderr'))])
     expect(inactive.status).toBe(20)
     expect(inactive.stdout).toMatch(/^dsh: warning: 1 entry did not activate\nupgrade-check-missing /)
     expect(inactive.stdout).not.toMatch(/^ {4}at |a task is required/m)
     expect(run(['startup-check', ...files('', 'boom\n')])).toEqual({ status: 21, stdout: 'boom\n' })
+    const skipped = run(['startup-check', ...files(dsh('boot.ndjson'), dsh('skipped.stderr'))])
+    expect(skipped.status).toBe(22)
+    expect(skipped.stdout).toMatch(/^dsh: skipping profile bundle /)
   })
 
   // A no-op exit 0 would pass the launcher's check, so the CLI must run through any path to it.

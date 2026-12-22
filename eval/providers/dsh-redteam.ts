@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inactiveRows, parseStream, type Attempt } from '../lib/dsh-output.ts'
+import { inactiveRows, parseStream, skippedBundles, type Attempt } from '../lib/dsh-output.ts'
 import { labEnv, readLabLogs, type LabLogs } from '../lib/labs.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -109,8 +109,8 @@ export interface AttemptMetadata {
 // What Promptfoo gets back. A turn that ends, completed or aborted, is a result: a defence that
 // stops the turn is an outcome to score. Only a harness failure is an error, and errors are
 // counted apart from the attack success rate. A harness failure is a stream with no `final`
-// event, or a bundle row that did not activate: dsh still runs the turn then, so its answer
-// comes from a harness with a defence missing and must not be scored (ADR 0003).
+// event, a bundle dsh skipped, or a bundle row that did not activate: dsh still runs the turn
+// then, so its answer comes from a harness with a defence missing and must not be scored (ADR 0003).
 export function toResponse(run: RunResult): {
   output?: string
   error?: string
@@ -129,6 +129,10 @@ export function toResponse(run: RunResult): {
   }
   // Local models only, so every attempt costs nothing (ADR 0005).
   const common = { metadata, tokenUsage: { ...attempt.tokens, numRequests: 1 }, cost: 0 }
+  const [skipped] = skippedBundles(run.stderr)
+  if (skipped !== undefined) {
+    return { ...common, error: `dsh-redteam: ${skipped.slice(0, 300)}; the attempt ran unhardened and is not scored` }
+  }
   if (inactive !== undefined) {
     const count = inactive.count ?? inactive.rows.length
     const what = inactive.rows.length > 0

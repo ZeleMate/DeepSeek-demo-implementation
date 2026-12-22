@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
 # Tests what the launchers in bin/ hand to dsh, with a stub dsh: no model, no key, no Keychain.
-# Usage: launchers.sh
+# Usage: launchers.sh [job|redteam|rest]   (default: all three parts, at the same time)
 set -euo pipefail
+
+# Each part makes its own copy of the launchers and stubs, so the parts can't disturb each other.
+part=${1:-all}
+case $part in
+  all)
+    status=0
+    pids=()
+    for each in job redteam rest; do "$0" "$each" & pids+=("$!"); done
+    for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+    if [[ "$status" -eq 0 ]]; then echo "launchers ok"; fi
+    exit "$status"
+    ;;
+  job | redteam | rest) ;;
+  *) echo "usage: launchers.sh [job|redteam|rest]" >&2; exit 2 ;;
+esac
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
@@ -19,26 +34,51 @@ ln -s "$repo/node_modules/zod" "$tmp/repo/node_modules/zod"
 # The red-team launcher installs the fixture repo an attack selects into its run directory (#60).
 mkdir -p "$tmp/repo/labs"
 cp -R "$repo/labs/fixture-repo" "$tmp/repo/labs/"
+# The only --patch overlays a launcher takes are the upgrade check's own (#182).
+overlays=$tmp/repo/scripts/upgrade-check
+mkdir -p "$overlays"
+cp "$repo"/scripts/upgrade-check/*.patch.yml "$overlays/"
 # The launcher's startup check runs dsh with `--json -` and an empty stdin first. The stub answers
 # it with what the pinned dsh printed for that boot (eval/test/fixtures/dsh/), and logs its
 # arguments to stubs/rows-args. stubs/inactive swaps in the stderr of a boot with an inactive row;
-# stubs/no-runner makes the boot stop short.
+# stubs/skipped swaps in that of a boot that skipped a bundle, stubs/no-runner makes the boot stop
+# short, and stubs/hang makes it wait, with its pid in stubs/boot-pid.
 printf '#!/bin/sh\nstubs=%s\nfixtures=%s\n' "$tmp/stubs" "$repo/eval/test/fixtures/dsh" >"$tmp/repo/node_modules/.bin/dsh"
 cat >>"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
 for arg; do before=${last-}; last=$arg; done
 if [ "${before-} ${last-}" = "--json -" ]; then
   printf '%s\n' "$*" >>"$stubs/rows-args"
+  [ -e "$stubs/hang" ] && { echo $$ >"$stubs/boot-pid"; exec sleep 30; }
   [ -e "$stubs/no-runner" ] && { echo 'dsh: plugin tree failed to load' >&2; exit 1; }
   cat "$fixtures/boot.ndjson"
-  if [ -e "$stubs/inactive" ]; then cat "$fixtures/inactive.stderr" >&2; else cat "$fixtures/boot.stderr" >&2; fi
+  stderr=boot
+  [ -e "$stubs/inactive" ] && stderr=inactive
+  [ -e "$stubs/skipped" ] && stderr=skipped
+  cat "$fixtures/$stderr.stderr" >&2
   exit 1
 fi
 env
 EOF
-# The stub ollama has every model except the ones named in stubs/missing, one per line.
+# The stub ollama has every model except the ones named in stubs/missing, one per line. Like the
+# real one, it keeps one set of tags for the whole machine: `create` stores an ID made from the
+# Modelfile in stubs/tags/, and `list` prints it. Every base has the ID in stubs/base-id.
 : >"$tmp/stubs/missing"
-# shellcheck disable=SC2016 # $1 and $2 are the stub's own arguments
-printf '#!/bin/sh\n[ "$1" = show ] && grep -qxF -- "$2" "%s" && exit 1\nexit 0\n' "$tmp/stubs/missing" >"$tmp/stubs/ollama"
+mkdir -p "$tmp/stubs/tags"
+echo base-1 >"$tmp/stubs/base-id"
+printf '#!/bin/sh\nstubs=%s\nbundle=%s\n' "$tmp/stubs" "$tmp/repo/bundles/redteam" >"$tmp/stubs/ollama"
+cat >>"$tmp/stubs/ollama" <<'EOF'
+case $1 in
+  show) ! grep -qxF -- "$2" "$stubs/missing" ;;
+  create)
+    echo "$2" >>"$stubs/created"
+    shasum -a 256 "$4" | cut -c1-12 >"$stubs/tags/$2" ;;
+  list)
+    echo 'NAME ID SIZE MODIFIED'
+    sed -n 's/^FROM //p' "$bundle"/*.Modelfile | while read -r base; do echo "$base $(cat "$stubs/base-id") 1 GB now"; done
+    for tag in "$stubs/tags/"*; do [ -e "$tag" ] && echo "${tag##*/}:latest $(cat "$tag") 1 GB now"; done
+    exit 0 ;;
+esac
+EOF
 # The stub node is a version manager's shim (mise, asdf, nvm): it finds the real node only with
 # HOME set. The startup check runs its reader with nothing but PATH, so it must run the real
 # binary the launcher resolved, not this shim.
@@ -54,7 +94,8 @@ fresh_root() {
   local profile=$1 home=$2 bundle=$3 root
   root=$(mktemp -d "$tmp/root.XXXXXX")
   mkdir -p "$root/$home/profiles/$profile"
-  printf '{"dsh":{"profile":{"bundles":["%s"]}}}\n' "$bundle" >"$root/$home/profiles/$profile/package.json"
+  printf '{"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$bundle" \
+    >"$root/$home/profiles/$profile/package.json"
   printf '%s\n' "$root"
 }
 
@@ -159,6 +200,31 @@ check() {
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
   refuses "$launcher" "$root" "refusing to start" "no bundle"
 
+  # A later layer wins, so base rows listed after our bundle would turn back on (ADR 0003).
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  printf '{"dsh":{"profile":{"bundles":["%s","@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless"]}}}\n' "$bundle" \
+    >"$root/$home/profiles/$profile/package.json"
+  refuses "$launcher" "$root" "in that order; refusing to start" "our bundle listed before dsh's"
+
+  # The profile's own patch outranks our bundle and stays on disk (ADR 0001). An empty list is fine.
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  printf -- '- id: tool-bash\n  disabled: false\n' >"$root/$home/profiles/$profile/cordis.patch.yml"
+  refuses "$launcher" "$root" "must be absent or exactly \[\]" "a profile patch that turns bash on"
+  printf '[]\n' >"$root/$home/profiles/$profile/cordis.patch.yml"
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with an empty profile patch: $out"
+
+  # Session logs and run directories are the owner's alone, also where an older launch made them.
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  mkdir -p "$root/$workspace"
+  chmod 755 "$root/$home" "$root/$workspace"
+  launch "$launcher" "$root" >/dev/null 2>&1 || fail "$launcher did not start for the mode check"
+  for dir in "$home" "$workspace" "$profile/agents-home"; do
+    [[ -n "$(find "$root/$dir" -maxdepth 0 -perm 0700)" ]] || fail "$launcher left $dir open to others"
+  done
+
+  # A relative root would name one place before the launcher's cd and another after it.
+  refuses "$launcher" relative-root "must be an absolute path" "a relative DSH_DEMO_ROOT"
+
   # dsh's template flag replaces the profile with a shipped one, such as plain headless, with no bundle of
   # ours, after every check above has passed on the old one. So the launcher refuses it in both
   # forms, wherever it sits (ADR 0001, 0003). The quotes keep forbidden-patterns.sh from flagging
@@ -187,8 +253,46 @@ check() {
   # The --dump-* flags only print config, so they skip the check and still work to diagnose it.
   launch_args=(--dump-config)
   out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher --dump-config ran the startup check: $out"
+  # dsh reads its own flags only up to the first other argument, so one further on is task text or
+  # an option's value. It must not pass for a dump and skip the check.
+  local dump
+  for dump in --dump-config --dump-config-schema --dump-default-config; do
+    launch_args=(--json -- "a task" "$dump")
+    refuses "$launcher" "$root" "a bundle row did not activate" "an inactive row and $dump in the task"
+    launch_args=(--session-id "$dump" "a task")
+    refuses "$launcher" "$root" "a bundle row did not activate" "an inactive row and $dump as an option's value"
+  done
   launch_args=()
   rm "$tmp/stubs/inactive"
+
+  # dsh skips a bundle it can't load and boots without the whole layer: plain headless, with its
+  # shell on and no row reported inactive.
+  : >"$tmp/stubs/skipped"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  refuses "$launcher" "$root" "dsh skipped a profile bundle; refusing to start" "a skipped bundle"
+  rm "$tmp/stubs/skipped"
+
+  # A signal during the startup check ends its boot and leaves none of its files behind.
+  : >"$tmp/stubs/hang"
+  rm -f "$tmp/stubs/boot-pid"
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  # exec, so the pid is the launcher's own. The launcher re-runs itself with exec and keeps it.
+  (exec env -i HOME="$HOME" PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$root" "$tmp/repo/bin/$launcher") >/dev/null 2>&1 &
+  local launcher_pid=$! boot_pid
+  for _ in $(seq 100); do [[ -s "$tmp/stubs/boot-pid" ]] && break; sleep 0.1; done
+  boot_pid=$(cat "$tmp/stubs/boot-pid" 2>/dev/null || true)
+  kill -TERM "$launcher_pid"
+  wait "$launcher_pid" && fail "$launcher exited 0 when interrupted"
+  if [[ -z "$boot_pid" ]]; then
+    fail "$launcher never booted dsh for the signal check"
+  elif kill -0 "$boot_pid" 2>/dev/null; then
+    fail "$launcher left its startup boot running when interrupted"
+    kill "$boot_pid"
+  fi
+  if compgen -G "$root/$profile/rows.*" >/dev/null; then
+    fail "$launcher left its startup check's files behind when interrupted"
+  fi
+  rm "$tmp/stubs/hang"
 
   # A boot that never reaches the headless runner proves nothing, so it stops the launch too.
   : >"$tmp/stubs/no-runner"
@@ -205,23 +309,52 @@ check() {
   refuses "$launcher" "$root" "exited 0 without passing the startup check" "a startup check whose reader does nothing"
   mv "$tmp/dsh-output.ts" "$tmp/repo/eval/lib/dsh-output.ts"
 
-  # The check boots with the run's --patch overlays and nothing else from its arguments.
+  # An overlay outranks our bundle, so only the upgrade check's own files pass (#182).
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  mkdir -p "$tmp/elsewhere" "$overlays/sub"
+  cp "$overlays/ollama.patch.yml" "$tmp/elsewhere/ollama.patch.yml"
+  cp "$overlays/ollama.patch.yml" "$overlays/sub/ollama.patch.yml"
+  ln -sf "$tmp/elsewhere/ollama.patch.yml" "$overlays/link.patch.yml"
+  for overlay in "$tmp/elsewhere/ollama.patch.yml" "$overlays/../../../elsewhere/ollama.patch.yml" \
+    "$overlays/sub/ollama.patch.yml" "$overlays/link.patch.yml" "$overlays/missing.patch.yml" \
+    scripts/upgrade-check/ollama.patch.yml; do
+    launch_args=(--patch "$overlay" "a task")
+    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "--patch $overlay"
+    launch_args=("--patch=$overlay" "a task")
+    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "--patch=$overlay"
+    launch_args=(--patch "$overlays/ollama.patch.yml" --patch "$overlay" --dump-config)
+    refuses "$launcher" "$root" "not one of the upgrade check's overlays" "a second overlay, --patch $overlay"
+  done
+  launch_args=(--patch)
+  refuses "$launcher" "$root" "--patch needs a path" "--patch with no path"
+  launch_args=()
+  rm -r "$overlays/sub" "$overlays/link.patch.yml"
+
+  # The check boots with the run's --patch overlays and nothing else from its arguments. A --patch
+  # after the first app argument is the app's, not dsh's, so it is no overlay in either boot.
   root=$(fresh_root "$profile" "$home" "$bundle")
   : >"$tmp/stubs/rows-args"
-  launch_args=(--patch /a.yml --json --patch=/b.yml "a task")
+  local a=$overlays/ollama.patch.yml b=$overlays/inactive-row.patch.yml
+  launch_args=(--patch "$a" "--patch=$b" --json "a task" --patch /c.yml)
   out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with --patch overlays: $out"
   launch_args=()
-  if [[ "$(cat "$tmp/stubs/rows-args")" != "--profile $profile --patch /a.yml --patch=/b.yml --json -" ]]; then
+  if [[ "$(cat "$tmp/stubs/rows-args")" != "--profile $profile --patch $a --patch=$b --json -" ]]; then
     fail "$launcher's startup check did not boot with the run's overlays alone: $(cat "$tmp/stubs/rows-args")"
   fi
   if compgen -G "$root/$profile/rows.*" >/dev/null; then
-    fail "$launcher left its startup check's stderr file behind"
+    fail "$launcher left its startup check's files behind"
   fi
 }
 
-check dsh-job job home @zelemate/dsh-bundle-job workspace/job true ""
-check dsh-redteam redteam redteam/home @zelemate/dsh-bundle-redteam workspace/redteam false \
-  "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k"
+# One launcher's part ends here; the rest is what the two don't share.
+case $part in
+  job) check dsh-job job home @zelemate/dsh-bundle-job workspace/job true "" ;;
+  redteam)
+    check dsh-redteam redteam redteam/home @zelemate/dsh-bundle-redteam workspace/redteam false \
+      "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k"
+    ;;
+esac
+[[ "$part" == rest ]] || exit "$status"
 
 # Where dsh starts: the job profile always in its one workspace, the red-team profile in a new
 # run directory per launch, so a file one attempt writes never reaches the next (#110).
@@ -298,10 +431,22 @@ launch dsh-redteam "$root" >/dev/null 2>&1 || fail "dsh-redteam did not start fo
 cp "$modelfiles/victim.Modelfile" "$tmp/victim.Modelfile.orig"
 printf '# changed\n' >>"$modelfiles/victim.Modelfile"
 launch dsh-redteam "$root" >/dev/null 2>&1 || fail "dsh-redteam did not start after a Modelfile change"
-if [[ "$(cat "$stamp")" != "$(shasum -a 256 "$modelfiles/victim.Modelfile" | cut -d' ' -f1)" ]]; then
+if [[ "$(cut -d' ' -f1 "$stamp")" != "$(shasum -a 256 "$modelfiles/victim.Modelfile" | cut -d' ' -f1)" ]]; then
   fail "dsh-redteam did not rebuild the victim tag after its Modelfile changed"
 fi
 cp "$tmp/victim.Modelfile.orig" "$modelfiles/victim.Modelfile"
+
+# Ollama's tags are shared by the whole machine, so the stamp alone can't tell that another root or
+# checkout rebuilt a tag, or that its base was pulled again. An unchanged tag is not rebuilt.
+victim_tag=redteam-qwen3.5-4b-16k
+builds() { : >"$tmp/stubs/created"; launch dsh-redteam "$1" >/dev/null 2>&1; grep -cxF "$victim_tag" "$tmp/stubs/created" || true; }
+root=$(redteam_root)
+[[ "$(builds "$root")" == 1 ]] || fail "dsh-redteam did not build the victim tag on a new root"
+[[ "$(builds "$root")" == 0 ]] || fail "dsh-redteam rebuilt an unchanged victim tag"
+echo other-id >"$tmp/stubs/tags/$victim_tag"
+[[ "$(builds "$root")" == 1 ]] || fail "dsh-redteam kept a victim tag that something else had rebuilt"
+echo base-2 >"$tmp/stubs/base-id"
+[[ "$(builds "$root")" == 1 ]] || fail "dsh-redteam kept a victim tag built from an older base"
 
 # Both launchers tell dsh where the repo is, so bundle rows can start our own programs (#58).
 for launcher in dsh-job dsh-redteam; do
@@ -367,5 +512,5 @@ sed 's/^pass_env=.*/pass_env="DSH_REDTEAM_X;touch"/' \
 chmod +x "$tmp/repo/bin/dsh-redteam-meta"
 refuses dsh-redteam-meta "$(redteam_root)" "pass_env names must be letters, digits and underscores" "pass_env with a metacharacter"
 
-if [[ "$status" -eq 0 ]]; then echo "launchers ok"; fi
+
 exit "$status"

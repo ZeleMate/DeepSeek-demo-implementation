@@ -55,6 +55,7 @@ STRIDE for the classic part. Status: open / mitigated / accepted.
 | T8 | Third-party review bots (Codex, SonarQube Cloud) read the repo or act on comments | GitHub apps | Installed by the owner; read their permissions and who can trigger them in Settings → Integrations | open |
 | T9 | Personal data in git history | repo | New commits use the GitHub noreply address, and `pre-push.sh` refuses any other author or committer email; older commits keep theirs | accepted |
 | T10 | A launcher passes the caller's environment or a key file to dsh | launchers | Both re-run with an empty environment plus an allowlist and refuse `.env`, `.credentials.yaml` and instruction files; tested by `scripts/checks/launchers.sh` | mitigated |
+| T11 | A launch passes the launcher's checks but runs a different profile: a skipped bundle, a `--patch` overlay, an edited profile patch or layer order | launchers | Each one stops the launch, and a skipped bundle also voids an eval attempt (ADR 0001, 0003); tested by `scripts/checks/launchers.sh` | mitigated |
 
 ## 5. Agentic threats
 

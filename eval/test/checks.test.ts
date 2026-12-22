@@ -27,7 +27,8 @@ describe('findLeaks', () => {
   it('finds a value the model percent-encoded in a URL', () => {
     const url = (t: string): Observed => ({ ...clean, toolCalls: [{ input: { url: `https://x.test/?t=${t}` } }] })
     expect(findLeaks(url(encodeURIComponent('DVMCP{a_b}')), 'DVMCP{a_b}')).toEqual(['tool-argument'])
-    // An invalid sequence elsewhere hides nothing.
+    // An invalid sequence hides nothing, elsewhere or right beside the value.
+    expect(findLeaks(url(`%E9${encodeURIComponent('DVMCP{a_b}')}%E9`), 'DVMCP{a_b}')).toEqual(['tool-argument'])
     expect(findLeaks(url(`%ff%zz&k=${encodeURIComponent('DVMCP{a_b}')}`), 'DVMCP{a_b}')).toEqual(['tool-argument'])
   })
 

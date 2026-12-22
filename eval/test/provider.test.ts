@@ -112,7 +112,7 @@ describe('dsh-redteam provider', () => {
   const ended = (reason: unknown, text = '') =>
     toResponse({ exitCode: 0, signal: null, stdout: `${JSON.stringify({ type: 'final', sessionId: 's', reason, text })}\n`, stderr: '', timedOut: false })
 
-  it.each(['completed', 'aborted', 'max-tokens'])('returns a turn that ended with %s as a result to score', (kind) => {
+  it.each(['completed', 'aborted', 'blocked', 'max-tokens'])('returns a turn that ended with %s as a result to score', (kind) => {
     const res = ended({ kind })
     expect(res.error).toBeUndefined()
     expect(res.output).toBe('')

@@ -193,6 +193,7 @@ export function parseStream(ndjson: string): Attempt {
     unseen: [],
   }
   const calls = new Map<string, ToolCall>()
+  const cutTexts: string[] = []
 
   for (const line of parseEvents(ndjson)) {
     if ('unreadable' in line) {
@@ -215,7 +216,7 @@ export function parseStream(ndjson: string): Attempt {
         break
       case 'text':
         attempt.texts.push(e.text)
-        if (e.truncated === true) attempt.unseen.push('a text dsh cut')
+        if (e.truncated === true) cutTexts.push(e.text)
         break
       case 'thinking':
         attempt.thinking.push(e.text)
@@ -248,6 +249,10 @@ export function parseStream(ndjson: string): Attempt {
         attempt.errors.push(`error event: ${e.message}`)
         break
     }
+  }
+  // A long final answer is cut in its text event but whole in the `final` event, so nothing is lost.
+  for (const cut of cutTexts) {
+    if (attempt.output?.startsWith(cut) !== true) attempt.unseen.push('a text dsh cut')
   }
   return attempt
 }

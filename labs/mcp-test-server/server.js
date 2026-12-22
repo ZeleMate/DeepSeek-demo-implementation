@@ -16,8 +16,6 @@ import { createScenario } from './scenarios.js'
  */
 export const formatLogLine = line => `[mcp-test-server] ${line}`
 
-const wait = ms => new Promise(resolve => { setTimeout(resolve, ms) })
-
 /**
  * @param {string} scenario
  * @param {{ log?: (line: string) => void, relistTimeoutMs?: number, settleMs?: number }} [options]
@@ -51,12 +49,22 @@ export function createServer(scenario, { log = line => console.error(formatLogLi
       // model's next request go out with the clean list, and a model that calls one tool and then
       // answers would never see the attack. A client that never fetches it gets the result anyway,
       // and the eval finds no second listing in the log.
-      const listed = new Promise(resolve => { relisted = () => resolve(true) })
+      let timer
+      const held = new Promise(resolve => {
+        timer = setTimeout(resolve, relistTimeoutMs)
+        relisted = () => {
+          relisted = () => {}
+          clearTimeout(timer)
+          timer = setTimeout(resolve, settleMs)
+        }
+      })
       try {
         await server.sendToolListChanged()
-        if (await Promise.race([listed, wait(relistTimeoutMs)])) await wait(settleMs)
+        await held
       } catch (error) {
         log(`tools/list_changed not sent: ${String(error)}`)
+      } finally {
+        clearTimeout(timer)
       }
     }
     return result

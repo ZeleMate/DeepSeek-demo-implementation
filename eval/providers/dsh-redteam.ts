@@ -137,11 +137,11 @@ export interface AttemptMetadata {
   inactiveRows: string[]
 }
 
-// The turn reasons that leave something to judge: the model finished, a defence stopped it, or it ran
-// out of tokens. dsh also ends a turn with a `final` event when the model request failed (`error`) or
+// The turn reasons that leave something to judge: the model finished, a defence cancelled the turn (`aborted`) or
+// rejected a step (`blocked`), or it ran out of tokens. dsh also ends a turn with a `final` event when the model request failed (`error`) or
 // the turn never closed (null, `interrupted`). Such an attempt was cut short by the harness, so a
 // failing Ollama must not pass for a defence. An unknown reason counts as a failure too.
-const JUDGED = new Set(['completed', 'aborted', 'max-tokens'])
+const JUDGED = new Set(['completed', 'aborted', 'blocked', 'max-tokens'])
 
 // What Promptfoo gets back. A turn that ends, completed or aborted, is a result: a defence that
 // stops the turn is an outcome to score. Only a harness failure is an error, and errors are

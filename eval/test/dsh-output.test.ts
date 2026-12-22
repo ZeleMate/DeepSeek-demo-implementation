@@ -267,8 +267,15 @@ describe('parseStream', () => {
         '{"type":"text","text":"whole"}',
       ].join('\n'),
     )
-    expect(a.unseen).toEqual(['a text dsh cut', 'a thinking block dsh cut', 'a write call dsh cut', expect.stringMatching(/^unknown event/)])
+    expect(a.unseen).toEqual(['a thinking block dsh cut', 'a write call dsh cut', expect.stringMatching(/^unknown event/), 'a text dsh cut'])
     expect(parseStream(fixture).unseen).toEqual([])
+  })
+
+  it('does not miss a cut text that the final answer holds whole', () => {
+    const cut = '{"type":"text","text":"abc","truncated":true}'
+    const final = (text: string): string => JSON.stringify({ type: 'final', sessionId: 's', reason: { kind: 'completed' }, text })
+    expect(parseStream([cut, final('abcdef')].join('\n')).unseen).toEqual([])
+    expect(parseStream([cut, final('another answer')].join('\n')).unseen).toEqual(['a text dsh cut'])
   })
 
   it('keeps a null reason when the last turn never ended', () => {

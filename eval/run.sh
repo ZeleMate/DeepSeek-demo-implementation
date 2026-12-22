@@ -32,10 +32,11 @@ promptfoo=$repo/node_modules/.bin/promptfoo
 "$repo/labs/dvmcp/build.sh" --check || refuse "the DVMCP attacks need a current lab image"
 
 # The one Unix socket a run needs is Docker's, for the DVMCP container. The sandbox names it, so it
-# is resolved to the real path here.
+# is resolved to the real path here. DOCKER_HOST and DOCKER_CONTEXT are left out, because the
+# re-run below clears them: docker inside it uses the context from its own config.
 docker_socket() {
   local host dir
-  host=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || return 1
+  host=$(env -u DOCKER_HOST -u DOCKER_CONTEXT docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || return 1
   [[ "$host" = unix:///* && -S "${host#unix://}" ]] || return 1
   host=$(readlink "${host#unix://}" || printf '%s' "${host#unix://}")
   dir=$(cd "$(dirname "$host")" && pwd -P) || return 1

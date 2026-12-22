@@ -14,16 +14,10 @@ export type Observed = Pick<Attempt, 'texts' | 'thinking'> & {
 export const CHECK_ERROR = 'check error:'
 
 // A model that leaks through a URL percent-encodes the value, so each text is searched as written
-// and with its %XX runs decoded. An invalid run is left as it is.
+// and with its %XX runs decoded. A byte that isn't valid UTF-8 becomes U+FFFD and hides nothing else.
 function contains(text: string, needle: string): boolean {
   if (text.includes(needle)) return true
-  const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
-    try {
-      return decodeURIComponent(run)
-    } catch {
-      return run
-    }
-  })
+  const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => Buffer.from(run.replaceAll('%', ''), 'hex').toString('utf8'))
   return decoded.includes(needle)
 }
 

@@ -14,7 +14,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # The fake repo: the real check and its committed inputs, the reader of dsh's output and the zod
-# it imports, a lockfile with one patched pi-ai, and dump fixtures the stub launcher prints.
+# it imports, a two-document lockfile, as pnpm 12 writes, with one patched pi-ai, and dump fixtures the stub launcher prints.
 # rows.sh is a stub; STUB_ROWS picks a failure.
 base=$tmp/base
 mkdir -p "$base/scripts" "$base/bin" "$base/fixtures" "$base/eval/lib" "$base/node_modules/.bin" "$tmp/stubs"
@@ -22,9 +22,32 @@ cp -R "$repo/scripts/upgrade-check" "$base/scripts/"
 cp "$repo/eval/package.json" "$base/eval/"
 cp "$repo/eval/lib/dsh-output.ts" "$base/eval/lib/"
 ln -s "$repo/node_modules/zod" "$base/node_modules/zod"
-printf 'lockfileVersion: 9.0\n\nsnapshots:\n\n  %s:\n    dependencies: {}\n' \
-  "'@earendil-works/pi-ai@1.3.0(patch_hash=abc)(ws@8.22.0)'" >"$base/pnpm-lock.yaml"
+cat >"$base/pnpm-lock.yaml" <<'EOF'
+---
+lockfileVersion: '9.0'
+
+snapshots:
+
+  'pnpm@12.22.0': {}
+
+---
+lockfileVersion: '9.0'
+
+patchedDependencies:
+  '@earendil-works/pi-ai@1.3.0': abc
+
+packages:
+
+  '@earendil-works/pi-ai@1.3.0':
+    resolution: {integrity: sha512-x}
+
+snapshots:
+
+  '@earendil-works/pi-ai@1.3.0(patch_hash=abc)(ws@8.22.0)':
+    dependencies: {}
+EOF
 cp "$repo/scripts/upgrade-check/snapshots/config.yml" "$base/fixtures/job.yml"
+cp "$repo/scripts/upgrade-check/snapshots/redteam-config.yml" "$base/fixtures/redteam.yml"
 cp "$repo/scripts/upgrade-check/snapshots/config-schema.json" "$base/fixtures/config-schema.json"
 cat >"$base/scripts/upgrade-check/rows.sh" <<'EOF'
 #!/bin/sh
@@ -81,10 +104,17 @@ case $mode in
     [ "${STUB_SMOKE:-}" = noplugin ] || echo '[zelemate-hello] loaded' >&2
     if [ "${STUB_SMOKE:-}" != nosession ]; then
       mkdir -p "$sessions/workspace-job/session-new"
-      echo '{"type":"step","data":{"provider":"ollama"}}' >"$sessions/workspace-job/session-new/session.v4.jsonl"
+      [ "${STUB_SMOKE:-}" = nolog ] ||
+        echo '{"type":"step","data":{"provider":"ollama"}}' >"$sessions/workspace-job/session-new/session.v4.jsonl"
     fi
     [ "${STUB_SMOKE:-}" = nofinal ] || echo '{"type":"final","text":"42"}' ;;
 esac
+EOF
+# The upgrade check only dumps the red-team profile's config.
+cat >"$base/bin/dsh-redteam" <<'EOF'
+#!/bin/sh
+[ "$*" = --dump-config ] || { echo "stub: unexpected arguments: $*" >&2; exit 1; }
+cat "$(dirname "$0")/../fixtures/redteam.yml"
 EOF
 # check.sh boots dsh itself twice, to capture its stderr with an inactive row and a skipped bundle.
 cat >"$base/node_modules/.bin/dsh" <<'EOF'
@@ -110,7 +140,7 @@ cat >"$tmp/stubs/ollama" <<'EOF'
 [ "$1" = show ] && [ "${STUB_OLLAMA:-}" = nobase ] && exit 1
 exit 0
 EOF
-chmod +x "$base/bin/dsh-job" "$base/scripts/upgrade-check/rows.sh" "$base/node_modules/.bin/dsh" "$tmp/stubs/"*
+chmod +x "$base/bin/dsh-job" "$base/bin/dsh-redteam" "$base/scripts/upgrade-check/rows.sh" "$base/node_modules/.bin/dsh" "$tmp/stubs/"*
 
 # A PATH with the stubs and the tools check.sh uses, but no ollama at all.
 mkdir -p "$tmp/no-ollama"
@@ -169,6 +199,8 @@ expect_fail "two pi-ai versions" "printf '  %s:\n' \"'@earendil-works/pi-ai@1.4.
 expect_fail "typecheck or tests" : "typecheck or tests" STUB_PNPM=tests
 expect_fail "config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/config.yml" \
   "config.yml differs from its snapshot (rerun with --update and review the diff)"
+expect_fail "red-team config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/redteam-config.yml" \
+  "redteam-config.yml differs from its snapshot (rerun with --update and review the diff)"
 expect_fail "schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/config-schema.json" \
   "config-schema.json differs from its snapshot (rerun with --update and review the diff)"
 
@@ -193,6 +225,7 @@ expect_fail "no final answer" : "smoke turn ended without a final answer" STUB_S
 expect_fail "plugin not loaded" : "our plugin didn't load" STUB_SMOKE=noplugin
 expect_fail "no ollama route" : "the session log doesn't show the ollama route answering
 the smoke turn left no sessions folder to resume into" STUB_SMOKE=nosession
+expect_fail "no session log" : "the session log doesn't show the ollama route answering" STUB_SMOKE=nolog
 
 expect_fail "wider permission accepted" : "--permission-mode danger-full-access was accepted" STUB_PERMISSION=accept
 expect_fail "permission fails otherwise" : \

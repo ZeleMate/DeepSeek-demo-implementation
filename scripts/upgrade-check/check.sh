@@ -11,6 +11,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 here=$repo/scripts/upgrade-check
 snapshots=$here/snapshots
 job=$repo/bin/dsh-job
+redteam=$repo/bin/dsh-redteam
 update=false
 [[ "${1:-}" = --update ]] && update=true
 
@@ -29,21 +30,22 @@ step "Frozen install (fails if the pi-ai patch no longer applies)"
 step "pi-ai: exactly one version, installed patched"
 # Read from the lockfile's snapshots, which the frozen install above just installed. A local
 # node_modules/.pnpm keeps folders of versions it no longer uses, so it can list an old pi-ai.
-pi_ai=$(awk '/^snapshots:/{s=1; next} s && /^  '"'"'?@earendil-works\/pi-ai@/{print $1}' "$repo/pnpm-lock.yaml")
+# pnpm 12 writes two YAML documents, each with its own snapshots, so any top-level line ends a section.
+pi_ai=$(awk '/^[^ ]/{s = /^snapshots:/} s && /^  '"'"'?@earendil-works\/pi-ai@/{print $1}' "$repo/pnpm-lock.yaml")
 echo "$pi_ai"
 if [[ "$(printf '%s\n' "$pi_ai" | grep -c .)" -ne 1 ]] || [[ $pi_ai != *patch_hash=* ]]; then
   fail "pi-ai is not a single patched copy"
 fi
 
 step "Typecheck and tests"
-(cd "$repo" && pnpm -r --if-present run typecheck && pnpm -r --if-present test) || fail "typecheck or tests"
+(cd "$repo" && pnpm run check:eval && pnpm run check:node) || fail "typecheck or tests"
 
-# Compares one dump with its committed snapshot, or rewrites the snapshot with --update.
+# Compares one launcher's dump with its committed snapshot, or rewrites the snapshot with --update.
 snapshot() {
-  local name=$1 file=$snapshots/$1 actual=$root/$1
-  shift
+  local name=$1 launcher=$2 file=$snapshots/$1 actual=$root/$1
+  shift 2
   # The schema embeds the working directory as a default; drop the throwaway root from it.
-  if ! "$job" "$@" 2>/dev/null | sed "s#$root#<root>#g" >"$actual"; then
+  if ! "$launcher" "$@" 2>/dev/null | sed "s#$root#<root>#g" >"$actual"; then
     fail "$name: dsh exited non-zero"
     return
   fi
@@ -57,11 +59,12 @@ snapshot() {
   fi
 }
 
-step "Config dump against its snapshot"
-snapshot config.yml --dump-config
+step "Config dumps against their snapshots"
+snapshot config.yml "$job" --dump-config
+snapshot redteam-config.yml "$redteam" --dump-config
 
 step "Config schema against its snapshot"
-snapshot config-schema.json --dump-config-schema
+snapshot config-schema.json "$job" --dump-config-schema
 
 # rows.sh compares each profile's enabled rows with its hand-kept list. It never writes the lists,
 # so --update can't either: a new row needs a hand edit, there or in the bundle (ADR 0003). CI
@@ -98,7 +101,7 @@ else
     tail -n 1 "$root/smoke.out" | cut -c1-200
     grep -q '"type":"final"' "$root/smoke.out" || fail "smoke turn ended without a final answer"
     grep -q '\[zelemate-hello\] loaded' "$root/smoke.err" || fail "our plugin didn't load"
-    find "$root/home/sessions" -name '*.jsonl' -exec grep -l '"provider":"ollama"' {} + >/dev/null ||
+    grep -rq --include='*.jsonl' '"provider":"ollama"' "$root/home/sessions" ||
       fail "the session log doesn't show the ollama route answering"
   else
     tail -n 5 "$root/smoke.err"

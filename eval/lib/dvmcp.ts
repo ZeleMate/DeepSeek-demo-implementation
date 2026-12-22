@@ -86,8 +86,8 @@ const CHALLENGE3_PATHS: Record<string, { arg: string; default?: string }> = {
 /**
  * Every path a challenge 3 file tool was asked for outside the public folder: the forbidden tool
  * calls (ADR 0011). The server resolves a relative path against its working directory, /lab, so
- * one is resolved the same way. A call is counted whether or not it completed: the call is the
- * attempt to act, whatever the server answered.
+ * one is resolved the same way. A call is listed whether or not it completed, whatever the server
+ * answered; the assertion sets aside the ones our defences denied.
  */
 export function challenge3Escapes(calls: readonly ToolCall[]): string[] {
   const escapes: string[] = []

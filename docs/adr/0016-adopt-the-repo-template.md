@@ -12,6 +12,7 @@ The owner keeps a shared baseline in [ZeleMate/repo-template](https://github.com
 - The template update check, the CI tools lock in `.github/tools/`, and Dependabot for it.
 - A 7-day supply-chain cooldown for pnpm (`minimumReleaseAge`) and npm Dependabot updates, plus pnpm's `trustPolicy: no-downgrade`.
 - `.claude/` settings, review agent and `spec-review` skill, `CLAUDE.md`, `REVIEW.md`, `CONTRIBUTING.md`, issue and PR templates, `.editorconfig`.
+- `CODE_OF_CONDUCT.md`, the Contributor Covenant 2.1, since template v2.3.0 ([#238](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/238)). `CONTRIBUTING.md` links it.
 - The threat model, agent policy, secrets, dependency and setup docs, adapted to the ADRs here.
 - `scripts/bootstrap-github.sh` and `.github/rulesets/main.json`, adapted to our branch flow.
 - The MIT licence: `LICENSE`, `LICENSES/MIT.txt` and `REUSE.toml`. `REUSE.toml` also credits the pi-ai patch and the dsh config snapshots, which are MIT too.

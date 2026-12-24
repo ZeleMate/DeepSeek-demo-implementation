@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# Tests the git hooks and the agent deny rules offline: each must refuse what it is there for, and
-# let ordinary input through. A stub stands in for gitleaks. The commands the deny rules cover are
-# only passed to the guard as text; none of them runs.
+# Tests the git hooks offline: each must refuse what it is there for, and let ordinary input
+# through. A stub stands in for gitleaks.
 # Usage: hooks.sh
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 checks=$repo/scripts/checks
-command -v jq >/dev/null 2>&1 || { echo "hooks.sh needs jq; run 'brew bundle'" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -129,23 +127,6 @@ g switch -qc private "$base"
 mail=someone@example.com
 commit d three
 push fail "a commit by a private address" "refs/heads/private $(g rev-parse HEAD) refs/heads/private $base"
-
-# --- The Bash deny rules in .claude/settings.json. guard.sh skips a command Claude Code has already
-# judged as written, so each is wrapped in bash -c, which makes the guard judge what is inside.
-agent() { # pass|fail, command
-  local input
-  input=$(jq -nc --arg c "bash -c '$2'" '{tool_input: {command: $c}}')
-  expect "$1" "deny rules, $2" env CLAUDE_PROJECT_DIR="$repo" "$repo/.claude/hooks/guard.sh" <<<"$input"
-}
-for command in 'git push --force' 'git push -f origin x' 'git push origin +x' 'git push -uf origin x' \
-  'git push -fu origin x' 'git push origin -uf x' 'git push -fq origin x' 'git push -qvf' 'git push -qd origin x' 'git push --delete origin x' 'git push -d origin x' \
-  'git push origin --delete x' 'git push origin :x' 'git push --mirror' 'git push origin --prune' \
-  'git push --no-verify' 'git commit -n -m x' 'gh pr merge 1 --admin' 'gh secret list'; do
-  agent fail "$command"
-done
-for command in 'git push' 'git push -qu origin fix/x' 'git push -ofd origin x' 'git push -u origin fix/x' 'git commit -m x' 'gh pr merge 1 --merge' 'git status'; do
-  agent pass "$command"
-done
 
 [[ "$status" -eq 0 ]] && echo "hooks ok ($cases cases)"
 exit "$status"

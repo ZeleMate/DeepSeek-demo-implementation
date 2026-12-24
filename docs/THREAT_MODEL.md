@@ -92,7 +92,7 @@ NIST SP 800-218A tasks covered: PW.1.1 (this section), PW.4.4 (pinned dsh and pl
 | Risk | Why accepted | Revisit |
 |---|---|---|
 | No non-author review | Solo maintainer (ADR 0016) | When a second maintainer joins |
-| Claude Code's deny rules don't stop every way a shell can read a file or a Keychain item | A `Bash(...)` deny list can't cover every command; Claude Code's sandbox is the real boundary | When the sandbox is enabled for this repo |
+| Claude Code's `Read` deny rules don't stop a shell from reading a file or a Keychain item | A `Bash(...)` deny list can't cover every command, so there is none; Claude Code's sandbox is the real boundary | When the sandbox is enabled for this repo |
 | The red-team profile's file tools can read anything on disk, including the job profile's session logs | Its model is local, it has no shell, and its web tools serve only fixture pages from disk | M4, when the read allowlist lands |
 | OpenRouter routes requests to any provider, and dsh refuses `data_collection` and `zdr` routing fields (research/openrouter-models.md) | Set in the owner's OpenRouter account privacy settings instead | When dsh allows routing fields |
 | Older commits carry the owner's personal email and machine hostname | A rewrite can't reach `refs/pull/*`, and both are already public | — |

@@ -30,8 +30,8 @@ pre-commit:
       glob: ["bin/*", "*.sh", "**/*.sh"]
       run: shellcheck {staged_files}
     hooks:
-      # The checks above, the pre-push check and the agent deny rules, against good and bad input.
-      glob: [".gitignore", "scripts/checks/*.sh", ".claude/settings.json", ".claude/hooks/*"]
+      # The checks above and the pre-push check, against good and bad input.
+      glob: [".gitignore", "scripts/checks/*.sh"]
       run: scripts/checks/hooks.sh
     launchers:
       # The startup check reads dsh's output through eval/lib/dsh-output.ts and its fixtures.

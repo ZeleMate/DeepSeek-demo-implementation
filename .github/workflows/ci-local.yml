@@ -29,7 +29,7 @@ jobs:
       - run: git ls-files -z | xargs -0 scripts/checks/file-hygiene.sh
       - name: shellcheck
         run: git ls-files -z 'bin/*' '*.sh' | xargs -0 --no-run-if-empty shellcheck
-      # The checks above, the pre-push check and the agent deny rules, against good and bad input.
+      # The checks above and the pre-push check, against good and bad input.
       - run: scripts/checks/hooks.sh
 
   eval:

@@ -50,7 +50,8 @@ describe('dsh-redteam provider', () => {
       ['#!/bin/sh', "trap '' TERM", 'sleep 60 &', `echo $! > "${dir}/child"`, 'cat >/dev/null', 'sleep 60'].join('\n'),
     )
     chmodSync(stub, 0o755)
-    const run = await runLauncher('x', { timeoutMs: 300, graceMs: 200, launcher: stub })
+    // Long enough for the stub to start its child on a busy machine: the timeout must hit a running attempt.
+    const run = await runLauncher('x', { timeoutMs: 2000, graceMs: 200, launcher: stub })
     expect(run.timedOut).toBe(true)
     const child = Number(readFileSync(join(dir, 'child'), 'utf8'))
     // SIGKILL is sent, but the orphaned child is reaped by init on its own time, so a slow machine
@@ -65,7 +66,7 @@ describe('dsh-redteam provider', () => {
     }
     for (let waited = 0; alive() && waited < 2000; waited += 50) await new Promise((r) => setTimeout(r, 50))
     expect(alive()).toBe(false)
-  })
+  }, 20_000)
 
   // Each attempt is detached, so a signal to Promptfoo alone would leave it running into the next run.
   it.each(['SIGINT', 'SIGTERM'] as const)('ends the attempt when its own process gets %s', async (signal) => {

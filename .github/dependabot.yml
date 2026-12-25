@@ -30,7 +30,7 @@ updates:
       claude-review:
         patterns: ["anthropics/claude-code-action*"]
       # Apart for the same reason: its answers decide what merges on its own.
-      automerge:
+      fetch-metadata:
         patterns: ["dependabot/fetch-metadata*"]
       actions:
         patterns: ["*"]

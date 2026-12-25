@@ -467,6 +467,24 @@ printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 launch dsh-redteam "$root" >/dev/null 2>&1 || fail "dsh-redteam refused a built victim tag because its base was removed"
 : >"$tmp/stubs/missing"
 
+# A dump prints the whole config, so the launcher never reads the Keychain for one (ADR 0007). A stub
+# stands in for macOS's security tool, which the launcher calls by path.
+mv "$tmp/repo/bin/lib/launcher.sh" "$tmp/launcher.sh"
+sed "s#/usr/bin/security#$tmp/stubs/security#" "$tmp/launcher.sh" >"$tmp/repo/bin/lib/launcher.sh"
+printf '#!/bin/sh\necho stub-value\n' >"$tmp/stubs/security"
+chmod +x "$tmp/stubs/security"
+keyed_job() {
+  env -i HOME="$HOME" USER=u PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$(fresh_root job home @zelemate/dsh-bundle-job)" \
+    "$tmp/repo/bin/dsh-job" "$@" 2>&1
+}
+out=$(keyed_job "a task") || fail "dsh-job did not start with a key: $out"
+grep -qxF OPENROUTER_API_KEY=stub-value <<<"$out" || fail "dsh-job did not export its Keychain key"
+for dump in --dump-config --dump-config-schema --dump-default-config; do
+  out=$(keyed_job "$dump") || fail "dsh-job $dump did not start: $out"
+  if grep -q stub-value <<<"$out"; then fail "dsh-job loaded its key for $dump"; fi
+done
+mv "$tmp/launcher.sh" "$tmp/repo/bin/lib/launcher.sh"
+
 # Both launchers tell dsh where the repo is, so bundle rows can start our own programs (#58).
 for launcher in dsh-job dsh-redteam; do
   case $launcher in

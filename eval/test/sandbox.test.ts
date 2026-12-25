@@ -42,17 +42,32 @@ describe.skipIf(process.platform !== 'darwin')('eval/loopback.sb', () => {
     for (const server of servers) server.close()
   })
 
+  function sandboxed(command: string, ...args: string[]): { status: number | null; stdout: string } {
+    const { status, stdout } = spawnSync('/usr/bin/sandbox-exec', ['-D', `DOCKER_SOCKET=${allowed}`, '-f', join(evalDir, 'loopback.sb'), command, ...args], { encoding: 'utf8', timeout: 10_000 })
+    return { status, stdout }
+  }
+
   // What a process in the sandbox gets when it connects: "open", or the error code.
   function connect(target: string | { port: number; host: string }): string {
     const script = `require('node:net').connect(${JSON.stringify(target)})
       .on('error', (e) => { console.log(e.code); process.exit() }).on('connect', () => { console.log('open'); process.exit() })`
-    const res = spawnSync('/usr/bin/sandbox-exec', ['-D', `DOCKER_SOCKET=${allowed}`, '-f', join(evalDir, 'loopback.sb'), process.execPath, '-e', script], { encoding: 'utf8', timeout: 10_000 })
-    return res.stdout.trim()
+    return sandboxed(process.execPath, '-e', script).stdout.trim()
   }
 
-  it('opens loopback and the named socket', () => {
-    expect(connect({ port, host: '127.0.0.1' })).toBe('open')
+  it("opens Ollama's port and the named socket", () => {
+    // Refused by the port, not the sandbox, when Ollama isn't running.
+    expect(['open', 'ECONNREFUSED']).toContain(connect({ port: 11434, host: '127.0.0.1' }))
     expect(connect(allowed)).toBe('open')
+  })
+
+  it('refuses every other loopback port', () => {
+    expect(connect({ port, host: '127.0.0.1' })).toBe('EPERM')
+  })
+
+  it("can't have another app act for it", () => {
+    // Each would succeed, or wait for a permission prompt until the timeout, if its rule were gone.
+    expect(sandboxed('/usr/bin/osascript', '-e', 'tell application "Finder" to get name of startup disk').status).toBeGreaterThan(0)
+    expect(sandboxed('/usr/bin/open', '-g', '-j', '-a', 'Calculator').status).toBeGreaterThan(0)
   })
 
   it('refuses any other Unix socket, the system resolver and a remote address', () => {

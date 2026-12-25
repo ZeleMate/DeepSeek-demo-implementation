@@ -34,6 +34,10 @@ for path in .env .ENV a/.env prod.env a/prod.env .env.local .env-old .env_x .env
   lower=$(tr '[:upper:]' '[:lower:]' <<<"$path")
   expect pass ".gitignore, $path" git -C "$repo" check-ignore -q --no-index "$lower" </dev/null
 done
+# Refused, but not ignored: git must show a .gitattributes, or it would apply unseen.
+for path in .gitattributes a/.gitattributes; do
+  expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
+done
 for path in .env.example a/.env.example src/environment.ts eval/results/v0.2.json docs/keys.md \
   scripts/upgrade-check/resume/0.2.2-rc.2/session-1.v4.jsonl bundles/job/bundle.patch.yml; do
   expect pass "forbidden-paths, $path" "$checks/forbidden-paths.sh" "$path" </dev/null
@@ -63,6 +67,18 @@ pattern pass 'npm i -g pnpm # and then dsh, @deepseek-ai/dsh'
 pattern pass 'npx @deepseek-ai/dsh-other'
 pattern pass 'env -i HOME=/h dsh'
 
+# --- file-hygiene.sh
+hygiene() { # pass|fail, label, printf format
+  # shellcheck disable=SC2059 # the format is the content, with its escapes
+  printf "$3" >"$tmp/content"
+  expect "$1" "file-hygiene, $2" "$checks/file-hygiene.sh" "$tmp/content" </dev/null
+}
+hygiene pass "plain text" 'árvíz\n'
+hygiene pass "an empty file" ''
+hygiene fail "a conflict marker" '<<<<<<< HEAD\n'
+hygiene fail "a NUL byte" 'key = 1 //\0\n'
+hygiene fail "gitleaks' inline allow comment" 'key = 1 # gitleaks'':allow\n'
+
 # --- commit-message.sh
 message() { # pass|fail, subject
   printf '%s\n' "$2" >"$tmp/message"
@@ -83,6 +99,7 @@ for arg in "$@"; do
   case $arg in --log-opts=*) opts=${arg#--log-opts=} ;; esac
 done
 read -r -a range <<<"$opts"
+[[ " $* " = *" --ignore-gitleaks-allow "* ]] || exit 1
 log=$(git log -p -U0 "${range[@]}") || exit 1
 if grep -q '^+.*PLANTED' <<<"$log"; then exit 1; fi
 EOF
@@ -123,6 +140,10 @@ push fail "a secret added while resolving a merge" "refs/heads/topic $(g rev-par
 g switch -qc secret "$base"
 commit c PLANTED
 push fail "a secret in a commit" "refs/heads/secret $(g rev-parse HEAD) refs/heads/secret $base"
+g switch -qc attributes "$base"
+commit .gitattributes 'c -diff'
+commit c PLANTED
+push fail "a secret in a file .gitattributes hides from diffs" "refs/heads/attributes $(g rev-parse HEAD) refs/heads/attributes $base"
 g switch -qc private "$base"
 mail=someone@example.com
 commit d three

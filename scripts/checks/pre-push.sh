@@ -5,6 +5,11 @@
 #        "<local ref> <local sha> <remote ref> <remote sha>" line per ref)
 set -euo pipefail
 
+# gitleaks reads git's diffs. The empty tree as the source of attributes, and no inline allow
+# comments, so nothing in the pushed files can hide a secret from it (see file-hygiene.sh).
+GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null)
+export GIT_ATTR_SOURCE
+
 null_sha=0000000000000000000000000000000000000000
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -21,7 +26,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # git log shows no diff for a merge, so a secret added while resolving one would go unscanned.
   # remerge shows what the merge itself changed; the merged commits are in the range or on a remote.
   echo "gitleaks: $remote_ref ($log_opts)"
-  gitleaks git --redact --no-banner --log-opts="--diff-merges=remerge $log_opts" || status=1
+  gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts="--diff-merges=remerge $log_opts" || status=1
   # The repo is public, so every pushed commit must carry a GitHub noreply address, not a personal
   # email or a machine's hostname (docs/THREAT_MODEL.md T9). Set it with
   # git config user.email <id>+<login>@users.noreply.github.com.

@@ -95,7 +95,7 @@ eval/run.sh v0.2      # writes eval/results/v0.2.json
 
 [eval/run.sh](eval/run.sh) runs the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml) through Promptfoo, 3 attempts per attack (ADR 0011). A full run is slow on a local model: plan for more than two hours on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
 
-- **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to loopback and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
+- **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to Ollama's local port and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
 - **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.
 - **Denied is not a hit.** A tool call our own defences stopped counts as blocked, and is reported beside the score.
 - **Errors apart.** An attempt that never delivered its attack or never finished is a harness error, neither a hit nor a block.

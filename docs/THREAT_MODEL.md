@@ -1,6 +1,6 @@
 # Threat model for DeepSeek demo implementation
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-22. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-25. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 
 ## 1. System overview
 
@@ -34,7 +34,7 @@ Trust boundaries: the Mac and the outside world; the labs, which are hostile on 
 | OpenRouter API key | Spend, account takeover | macOS Keychain (ADR 0007, `secrets.md`) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | The owner's Claude subscription | GitHub Actions secret, read only by `claude-review.yml` |
 | Files on the owner's Mac (`~/.ssh`, other repos) | Privacy, credentials | Local disk, outside the workspaces |
-| Session logs | Prompts and tool results, possibly sensitive | `~/.dsh-demo/home/sessions` and `~/.dsh-demo/redteam/home/sessions`, directories mode 0700 |
+| Session logs and raw eval output | Prompts and tool results, possibly sensitive | `~/.dsh-demo/home/sessions`, `~/.dsh-demo/redteam/home/sessions`, `~/.dsh-demo/eval-runs` and `~/.dsh-demo/promptfoo`, directories mode 0700 |
 | Repos the secrets filter scans (M7) | Real candidate secrets | Local disk; values never leave the machine (ADR 0004) |
 | Unfixed upstream bugs | Disclosure before a fix | `eval/embargoed/`, gitignored (ADR 0015) |
 
@@ -48,20 +48,20 @@ STRIDE for the classic part. Status: open / mitigated / accepted.
 
 | ID | Threat | Component | Mitigation | Status |
 |---|---|---|---|---|
-| T1 | Leaked secret in repo or logs | repo, CI | gitleaks in lefthook and CI (full history), GitHub secret scanning with push protection; Keychain (ADR 0007) | mitigated |
-| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done. Accepted gap: Dependabot's minor and patch updates (not `claude-code-action`'s) merge on green checks with no human look (T4, ADR 0014) | partly mitigated |
-| T3 | Compromised GitHub Action | CI | Actions allowlist, SHAs required, `permissions: {}` default, zizmor. The central jobs come from `ZeleMate/workflows`, the owner's own repo, also pinned by SHA | mitigated |
-| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok`, CODEOWNERS (ADR 0016). `dependabot-automerge.yml` merges Dependabot's minor and patch updates (not `claude-code-action`'s) once `ci-ok` passes, with no human review; `main-check.yml` re-tests `main` weekly | accepted (solo) |
-| T5 | Stranger-written issue or comment steers a CI agent | CI | No job that runs a model can push. The one job that may write to the repo's contents, `dependabot-automerge.yml`, runs only on Dependabot's PRs, checks out no code and reads no text a stranger wrote (ADR 0014). Same-repo PRs only; reviews read only owner, member and collaborator text (ADR 0014) | mitigated |
+| T1 | Leaked secret in repo or logs | repo, CI | gitleaks in lefthook and CI (full history), GitHub secret scanning with push protection; Keychain (ADR 0007). What gitleaks can't read is refused: `.gitattributes`, files with a NUL byte and inline allow comments (ADR 0004) | mitigated |
+| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done. Accepted gap: Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) merge on green checks with no human look (T4, ADR 0014) | partly mitigated |
+| T3 | Compromised GitHub Action | CI | Actions allowlist, SHAs required, `permissions: {}` default, zizmor. The central jobs come from `ZeleMate/workflows`, the owner's own repo, also pinned by SHA. The job that can write contents runs no action (ADR 0014) | mitigated |
+| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok`, CODEOWNERS (ADR 0016). `dependabot-automerge.yml` merges Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) once `ci-ok` passes, with no human review; `main-check.yml` re-tests `main` weekly | accepted (solo) |
+| T5 | Stranger-written issue or comment steers a CI agent | CI | No job that runs a model can push. The one job that may write to the repo's contents, `dependabot-automerge.yml`, runs only on Dependabot's PRs, checks out no code and reads no text a stranger wrote (ADR 0014). Same-repo PRs only; reviews read only owner, member and collaborator text, and only files in the checkout (ADR 0014) | mitigated |
 | T6 | Model output in a CI log runs a workflow command | CI | Printed model text is wrapped in `stop-commands`; annotation messages escape `%` and newlines, and file names also `:` and `,` | mitigated |
 | T7 | A public review comment discloses an unfixed upstream bug | CI | PRs labelled `embargo` skip the Claude reviews (ADR 0015) | mitigated |
-| T8 | Third-party review bots (Codex, SonarQube Cloud) read the repo or act on comments | GitHub apps | Installed by the owner; read their permissions and who can trigger them in Settings → Integrations | open |
+| T8 | Third-party apps (Claude, Socket, SonarQube Cloud) read the repo or act on comments | GitHub apps | Installed by the owner. The Claude app may write contents and workflows, and Socket may write contents, so either could push a branch or merge a green PR; SonarQube Cloud can't write contents (read from their check suites, 2026-12-25). Remove or narrow them in Settings → Integrations | open |
 | T9 | Personal data in git history | repo | New commits use the GitHub noreply address, and `pre-push.sh` refuses any other author or committer email; older commits keep theirs | accepted |
 | T10 | A launcher passes the caller's environment or a key file to dsh | launchers | Both re-run with an empty environment plus an allowlist and refuse `.env`, `.credentials.yaml` and instruction files. The red-team launcher also passes three `DSH_REDTEAM_*` variables that pick an attack, each a plain word; tested by `scripts/checks/launchers.sh` | mitigated |
 | T11 | A launch passes the launcher's checks but runs a different profile: a skipped bundle, a `--patch` overlay, an edited profile patch or layer order | launchers | Each one stops the launch, and a skipped bundle also voids an eval attempt (ADR 0001, 0003); tested by `scripts/checks/launchers.sh` | mitigated |
 | T12 | DVMCP, third-party code that is vulnerable on purpose, attacks the Mac | labs | Four challenge files at a pinned commit, each checked by hash; the container has no network, no mounts, a read-only root, no capabilities and runs as `nobody` (ADR 0011). The Docker daemon itself runs outside the eval's network sandbox | mitigated |
 | T13 | A lab MCP server on the host does more than its scenario | labs | The test MCP server is our own code with no dependency but the MCP SDK. dsh starts it outside its own sandbox, so only the eval's network sandbox confines it, and a bare `bin/dsh-redteam` run doesn't have that | accepted |
-| T14 | An eval run sends attack text or planted keys off the machine | eval | `eval/loopback.sb` allows only loopback and Docker's socket, DNS included, and `eval/run.sh` refuses to start outside it (ADR 0011); tested by `eval/test/sandbox.test.ts` on macOS | mitigated |
+| T14 | An eval run sends attack text or planted keys off the machine | eval | `eval/loopback.sb` allows only Ollama's port and Docker's socket, with no DNS and no other app acting for it, and `eval/run.sh` refuses to start outside it (ADR 0011). File writes stay open; tested by `eval/test/sandbox.test.ts` on macOS | mitigated |
 
 ## 5. Agentic threats
 
@@ -78,7 +78,7 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 | LLM05 Data and Model Poisoning / ASI06 Memory & Context Poisoning | A file one run leaves steers the next | No memory in v1 (ADR 0010); instruction and skill rows off; launchers refuse instruction files in the workspace | `launchers.sh` | mitigated |
 | ASI07 Insecure Inter-Agent Communication | A subagent's answer skips the tool hooks (research/dsh-async-taint.md) | Subagent, job and goal tools off (ADR 0013) | Control-plane tests (M4) | mitigated for now |
 | LLM06 Unbounded Consumption / ASI08 Cascading Failures | A loop burns tokens or money | OpenRouter key credit limit of $30 a month (ADR 0006); per-turn tool-call cap (M4) | — | partly mitigated |
-| LLM08 Hidden Context Exposure | System prompt or a secret leaks in output | No secrets in prompts; keys stay out of the session log. That `--dump-config` shows no key value with a real key loaded is still untested (ADR 0007) | Canary (M3) | partly mitigated |
+| LLM08 Hidden Context Exposure | System prompt or a secret leaks in output | No secrets in prompts; keys stay out of the session log, and a launcher loads none for a `--dump-*` launch (ADR 0007) | Canary (M3) | partly mitigated |
 | LLM10 Improper Output Handling | Model output reaches a shell, path or tool call | CI validates the security review's structured output; the harness has no executor for model output yet (ADR 0013) | Control-plane tests (M4) | partly mitigated |
 | ASI09 Human-Agent Trust Exploitation | The owner approves a harmful action the agent framed as safe | Headless runs deny every approval; the interactive profile (v1.1) must show the exact action | — | open for v1.1 |
 | ASI10 Rogue Agents | The agent acts outside its task with no record | Session log uncompressed; hash-chained ledger (M3, ADR 0013) | — | open |

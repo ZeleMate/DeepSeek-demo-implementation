@@ -13,23 +13,40 @@ on:
 permissions: {}
 
 jobs:
-  automerge:
+  # Reads what the PR updates. The third-party action runs here, with a token that can only read: a bad
+  # release of it runs on its own bump PR, before anyone has looked, so it never gets the write token.
+  metadata:
     # The PR author, not github.actor: anyone who pushes to the branch becomes the actor.
     if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      update-type: ${{ steps.metadata.outputs.update-type }}
+      dependency-names: ${{ steps.metadata.outputs.dependency-names }}
+    steps:
+      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+        id: metadata
+
+  # The one job with write permissions. It runs only the script below, never an action. No update to the
+  # action above merges on its own, because its answers decide what does.
+  # A grouped PR reports its highest update type. An update whose type can't be told (it is empty when
+  # Dependabot gives no versions) may be a major, so it waits for a person too.
+  automerge:
+    needs: metadata
+    if: >-
+      contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), needs.metadata.outputs.update-type)
+      && !contains(needs.metadata.outputs.dependency-names, 'anthropics/claude-code-action')
+      && !contains(needs.metadata.outputs.dependency-names, 'dependabot/fetch-metadata')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
-        id: metadata
-      # A grouped PR reports its highest update type. An update whose type can't be told (it is empty when
-      # Dependabot gives no versions) may be a major, so it waits for a person too.
       - name: Enable auto-merge for minor and patch updates
-        if: >-
-          contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.metadata.outputs.update-type)
-          && !contains(steps.metadata.outputs.dependency-names, 'anthropics/claude-code-action')
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}

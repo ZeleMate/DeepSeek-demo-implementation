@@ -1,5 +1,5 @@
 ---
-status: accepted; dismissals listed in the report, not written, in a headless run 2026-11-25 (#131)
+status: accepted; dismissals listed in the report, not written, in a headless run 2026-11-25 (#131); nothing in a file can hide it from our own gitleaks runs 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/PRNUM)
 ---
 
 # Secret values never leave the machine; models judge masked findings
@@ -22,3 +22,5 @@ Each finding is sent as a **masked finding**: the value is replaced by a shape t
 _Amended 2026-11-25 ([#131](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131)):_ a secrets job reads its scanned repo, which sets taint, and taint raises `.gitleaksignore` writes to T3 (ADR 0013). So "auto-dismissed" means listed under "would dismiss" in the report. A headless run never writes `.gitleaksignore`, and in an interactive run you approve each write.
 
 Decided in [Secrets filter: pipeline, questions and thresholds](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/24).
+
+_Amended 2026-12-25 ([#PRNUM](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/PRNUM)):_ this repo's own gitleaks runs had three blind spots: a file marked `-diff` in `.gitattributes`, a file with a NUL byte, and a line with gitleaks' inline allow comment. gitleaks reported no leak for any of them. `forbidden-paths.sh` and `file-hygiene.sh` now refuse all three, in the hooks and in CI, and the hooks run gitleaks so that it ignores the first and the last. A dismissed finding still goes only in `.gitleaksignore`, by fingerprint. The secrets filter (M7) has to close the same gaps, because a scanned repo sets its own `.gitattributes` and comments.

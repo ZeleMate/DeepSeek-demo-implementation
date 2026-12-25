@@ -31,7 +31,7 @@ flowchart LR
   kc[(macOS Keychain)] -->|key| job
   job --> jobp[dsh, job profile]
   jobp -->|HTTPS| or[(OpenRouter)]
-  subgraph sandbox [Network sandbox: loopback and Docker's socket only]
+  subgraph sandbox [Network sandbox: Ollama's port and Docker's socket only]
     eval --> pf[Promptfoo] --> rt[bin/dsh-redteam] --> rtp[dsh, red-team profile]
     rtp --> labs[Labs: test MCP server, fixture repo, fixture pages]
   end

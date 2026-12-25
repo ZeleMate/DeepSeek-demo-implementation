@@ -16,7 +16,8 @@ done
 status=0
 check() {
   local pattern=$1 reason=$2
-  if grep -inE -- "$pattern" "${files[@]}"; then
+  # Only the file and line number: the line itself may hold a key.
+  if grep -HinE -- "$pattern" "${files[@]}" | cut -d: -f1,2; then
     echo "^ forbidden: $reason"; status=1
   fi
 }

@@ -1,8 +1,9 @@
 name: Dependabot automerge
 
 # Turns on auto-merge for Dependabot PRs that are minor or patch updates. The merge still waits
-# for the merge gate (ci-ok), which the ruleset requires. Anything else stays manual, and so does claude-code-action: it runs
-# with the repo's Claude token and may comment on PRs, and the Claude review skips Dependabot's PRs.
+# for the merge gate (ci-ok), which the ruleset requires. Anything else stays manual, and so do two
+# actions: claude-code-action, which runs with the repo's Claude token and may comment on PRs, while the
+# Claude review skips Dependabot's PRs; and dependabot/fetch-metadata, whose output decides what merges here.
 # It merges the way the repo allows: the methods the repo settings and every ruleset on the
 # base branch permit, preferring squash, then a merge commit, then rebase.
 # Kept in this repo, not in the central workflow repo, because it holds write permissions.

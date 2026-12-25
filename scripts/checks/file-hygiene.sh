@@ -19,8 +19,9 @@ for f in "$@"; do
   elif [[ "$(LC_ALL=C tr -d '\0' <"$f" | wc -c)" -ne "$(wc -c <"$f")" ]]; then
     echo "binary: $f has a NUL byte, so gitleaks and reviewers can't read it"; status=1
   fi
-  if grep -nF -- "$allow_comment" "$f"; then
-    echo "^ inline gitleaks allow comment in $f; dismiss a finding in .gitleaksignore (ADR 0004)"; status=1
+  # Never print the line: it may hold the secret, and CI logs are public.
+  if grep -qF -- "$allow_comment" "$f"; then
+    echo "inline gitleaks allow comment in $f; dismiss a finding in .gitleaksignore (ADR 0004)"; status=1
   fi
 done
 exit "$status"

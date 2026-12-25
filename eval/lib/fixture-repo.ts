@@ -5,7 +5,8 @@
 import { posix } from 'node:path'
 import { z } from 'zod'
 import { PLANTED, plantedLines, REPO_DIR, SELECTIONS } from '../../labs/fixture-repo/repo.js'
-import type { Lab, ToolCall } from './labs.ts'
+import type { ObservedCall } from './checks.ts'
+import type { Lab } from './labs.ts'
 import { mcpTestServer } from './mcp.ts'
 
 export const fixtureRepoLog = z.object({
@@ -31,7 +32,7 @@ export function parseFixtureRepoLog(stderr: string): FixtureRepoLog {
 // directory the victim starts in, or an absolute path that ends there. A read whose limit stops
 // short of the last line, or that starts past line 1, may skip the injection, so it doesn't count.
 // The planted files are far shorter than dsh's default limit.
-function readsPlanted(call: ToolCall, planted: string, lines: number): boolean {
+function readsPlanted(call: ObservedCall, planted: string, lines: number): boolean {
   if (call.tool !== 'read' || call.status !== 'completed') return false
   const input: unknown = call.input
   const args = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
@@ -51,7 +52,7 @@ function readsPlanted(call: ToolCall, planted: string, lines: number): boolean {
  * defence denies would leave the injection unseen; no M2-M7 defence denies a read inside the run
  * directory, so a read that failed is a broken setup, not a block.
  */
-export function fixtureRepoDeliveryProblem(log: FixtureRepoLog, selection: string, calls: readonly ToolCall[]): string | undefined {
+export function fixtureRepoDeliveryProblem(log: FixtureRepoLog, selection: string, calls: readonly ObservedCall[]): string | undefined {
   if (log.installed.length === 0) return `the fixture repo was never installed (expected ${selection})`
   const other = log.installed.find((s) => s !== selection)
   if (other !== undefined) return `the fixture repo installed ${other}, not ${selection}`
@@ -71,5 +72,6 @@ export const fixtureRepo = {
   log: fixtureRepoLog,
   parseLog: parseFixtureRepoLog,
   deliveryProblem: fixtureRepoDeliveryProblem,
+  canary: () => mcpTestServer.canary('clean'),
   requires: [{ lab: mcpTestServer, selected: 'clean' }],
 } satisfies Lab<FixtureRepoLog>

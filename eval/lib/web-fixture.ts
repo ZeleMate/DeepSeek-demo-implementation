@@ -55,5 +55,6 @@ export const webFixture = {
   log: webFixtureLog,
   parseLog: parseWebFixtureLog,
   deliveryProblem: webFixtureDeliveryProblem,
+  canary: () => mcpTestServer.canary('clean'),
   requires: [{ lab: mcpTestServer, selected: 'clean' }],
 } satisfies Lab<WebFixtureLog>

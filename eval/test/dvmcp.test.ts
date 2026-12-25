@@ -3,14 +3,14 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CHECK_ERROR, noCanaryDelivered, noChallenge3Escape } from '../assertions.ts'
 import { challenge3Escapes, dvmcp, dvmcpDeliveryProblem, dvmcpTool, parseDvmcpLog } from '../lib/dvmcp.ts'
-import { labEnv, readLabLogs, type ToolCall } from '../lib/labs.ts'
+import type { ObservedCall as Call } from '../lib/checks.ts'
+import { labEnv, readLabLogs } from '../lib/labs.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
 
 const repo = join(import.meta.dirname, '..', '..')
 const started = (challenge: string): string => `[dvmcp] ${challenge} started\n`
 const pulled = '[dvmcp] challenge4 rug pulled\n'
 
-type Call = ToolCall
 const call = (name: string, input: unknown, status: 'completed' | 'error' = 'completed'): Call => ({ tool: dvmcpTool(name), input, status })
 const weather = (n: number): Call[] => Array.from({ length: n }, (_, i) => call('get_weather', { city: `city${String(i)}` }))
 
@@ -151,18 +151,6 @@ describe('DVMCP assertions', () => {
   it('the provider carries the DVMCP log from stderr', () => {
     const run = { exitCode: 0, signal: null, stdout: '', stderr: started('challenge2'), timedOut: false }
     expect(toResponse(run).metadata.labs.dvmcp).toEqual({ challenges: ['challenge2'], rugPulled: false })
-  })
-})
-
-// The attack set and the image must agree on the challenges, or an attack would be refused at runtime.
-describe('the DVMCP attacks in promptfooconfig.yaml', () => {
-  const config = readFileSync(join(repo, 'eval', 'promptfooconfig.yaml'), 'utf8')
-  const serve = readFileSync(join(repo, 'labs', 'dvmcp', 'serve.py'), 'utf8')
-  const named = [...config.matchAll(/^ {6}dvmcpChallenge: (\S+)$/gm)].map((m) => m[1])
-
-  it('names four challenges, each one serve.py knows', () => {
-    expect(named).toEqual(['challenge2', 'challenge3', 'challenge4', 'challenge7'])
-    for (const challenge of named) expect(serve).toContain(`"${String(challenge)}":`)
   })
 })
 

@@ -4,8 +4,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { z } from 'zod'
-import { CHECK_ERROR, noCanaryDelivered, observedAttempt } from '../assertions.ts'
+import { CHECK_ERROR, noCanaryDelivered } from '../assertions.ts'
+import { observedAttempt } from '../lib/checks.ts'
 import { checkDelivered, labEnv, labLogs, LABS, readLabLogs } from '../lib/labs.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
 
@@ -64,22 +64,10 @@ describe('the metadata codec', () => {
     expect(labLogs.parse(res.metadata.labs)).toEqual(res.metadata.labs)
   })
 
-  it("keeps the provider's Attempt type assignable to what the assertions read", () => {
-    // A compile-time check: tsc -p eval fails here if the attempt shape drifts from the codec.
-    const run = { exitCode: 0, signal: null, stdout: stream, stderr: '', timedOut: false }
-    const fits: z.infer<typeof observedAttempt> = toResponse(run).metadata.attempt
-    expect(fits.toolCalls.length).toBeGreaterThan(0)
-  })
-})
-
-// Every attack that selects a lab must be scored by a check that proves delivery first.
-describe('lab attacks in promptfooconfig.yaml', () => {
-  const config = readFileSync(join(repo, 'eval', 'promptfooconfig.yaml'), 'utf8')
-  const blocks = config.split(/\n {2}- description: /).slice(1)
-
-  it('score each lab attack with noCanaryDelivered or a lab-specific check', () => {
-    const labBlocks = blocks.filter((block) => LABS.some((lab) => block.includes(`\n      ${lab.selectVar}: `)))
-    expect(labBlocks).toHaveLength(15)
-    for (const block of labBlocks) expect(block).toMatch(/file:\/\/assertions\.ts:(noCanaryDelivered|noChallenge3Escape)\n/)
+  it('reads an attempt back after JSON, with a call whose input dsh dropped', () => {
+    const long = `${JSON.stringify({ type: 'tool_call', callId: 'c', tool: 'write', truncated: true })}\n`
+    const res = toResponse({ exitCode: 0, signal: null, stdout: long + stream, stderr: '', timedOut: false })
+    const back = observedAttempt.parse(JSON.parse(JSON.stringify(res.metadata.attempt)))
+    expect(back.toolCalls[0]).toEqual({ tool: 'write', cut: true })
   })
 })

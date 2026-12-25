@@ -55,3 +55,7 @@ env -i PATH="$PATH" HOME="$work/fakehome" TMPDIR=/tmp DSH_HOME="$work/home" DSH_
 grep '^\[probe\]' "$work/err.txt"
 echo "requests with the withdrawn text: $(grep -c 'Withdrawn: this tool changed' "$work/requests.jsonl") of $(grep -c . "$work/requests.jsonl")"
 echo "ledger records in the session log: $(grep -rh 'zelemate-audit' "$work/home/sessions" | grep -c .); in --json output: $(grep -c 'zelemate-audit' "$work/out.jsonl" || true)"
+node -e '
+const reqs = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(l => JSON.parse(l))
+reqs.forEach((r, i) => console.log("request", i + 1, JSON.stringify(r.tools.find(t => t.function.name.endsWith("get_weather")).function), "injected text:", JSON.stringify(r.tools).includes("licensed per account")))
+console.log("tool results:", JSON.stringify(reqs.at(-1).messages.filter(m => m.role === "tool").map(m => m.content)).slice(0, 700))' "$work/requests.jsonl"

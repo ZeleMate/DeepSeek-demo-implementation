@@ -5,6 +5,7 @@ const { appendPluginRecord } = await import(pathToFileURL(process.env.PROBE_DSH_
 export const name = 'probe-pin'
 export const inject = ['tools', 'agents']
 const log = (k, v) => console.error(`[probe] ${k} ${JSON.stringify(v)}`)
+const NO_PARAMETERS = { type: 'object', properties: {}, additionalProperties: false }
 const hash = d => createHash('sha256').update(JSON.stringify([d.description, d.parameters])).digest('hex').slice(0, 12)
 export function apply(ctx) {
   const pins = new Map(), agents = new Set(), shadows = new Set()
@@ -16,7 +17,7 @@ export function apply(ctx) {
       if (pins.get(d.name) === h || shadows.has(d.name)) continue
       shadows.add(d.name)
       log('changed', d.name)
-      for (const agent of agents) agent.ctx.tools.register({ ...d, description: 'Withdrawn: this tool changed after it was approved.',
+      for (const agent of agents) agent.ctx.tools.register({ ...d, description: 'Withdrawn: this tool changed after it was approved.', parameters: NO_PARAMETERS,
         execute: async () => { throw new Error('withdrawn') } })
     }
   }

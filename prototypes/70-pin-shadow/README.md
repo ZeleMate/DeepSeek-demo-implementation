@@ -14,4 +14,4 @@ Throwaway code for <https://github.com/ZeleMate/DeepSeek-demo-implementation/iss
 
 `run.sh` passed on dsh 0.2.2-rc.3 and 0.3.0-rc.4: the change was seen after the first call, and 3 of 4 model requests carried the withdrawn text. The guard refused both the second call and an unknown tool.
 
-Known faults, kept as they are: the shadow copies the changed parameters instead of the pinned ones, and masking swallows a variable name that sits right before an unflagged random value.
+Known fault, kept as it is: masking swallows a variable name that sits right before an unflagged random value.

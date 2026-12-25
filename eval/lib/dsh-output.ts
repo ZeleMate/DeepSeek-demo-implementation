@@ -319,6 +319,21 @@ export function enabledRows(dump: string): string[] {
   return out
 }
 
+// Every row in the dump by id, enabled or not, as its own YAML text: its name, config and `disabled`.
+// dsh's `# ==` comments, which name the layers a run of rows came from, are dropped. Throws on a row
+// it can't key, so no row is left out of a comparison (eval/test/profiles.test.ts).
+export function configRows(dump: string): Map<string, string> {
+  const out = new Map<string, string>()
+  const lines = dump.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('#'))
+  for (const row of lines.join('\n').split(/^(?=- )/m)) {
+    const id = row.split('\n').map((line) => KEY.exec(line)).find((key) => key?.[1] === 'id')?.[2]
+    if (id === undefined) throw new Error(`a row in the config dump has no id: ${row.slice(0, 200)}`)
+    if (out.has(id)) throw new Error(`the config dump has two rows with id ${id}`)
+    out.set(id, row.trimEnd())
+  }
+  return out
+}
+
 // --- CLI ----------------------------------------------------------------------------------------
 
 // The one line a passed startup check prints.

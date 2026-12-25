@@ -1,6 +1,6 @@
 # Threat model for DeepSeek demo implementation
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-22. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-25. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 
 ## 1. System overview
 
@@ -71,7 +71,7 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 |---|---|---|---|---|
 | LLM01 Prompt Injection / ASI01 Agent Goal Hijack | A scanned file or tool result steers the agent | Now: no shell or instruction-loading tools in either profile; no web or file tools in the job profile. The red-team profile's `web_search` and `web_fetch` serve only fixture pages from disk. Later: injection filter and taint (ADR 0003, M5) | Red-team attack set (M2) | partly mitigated |
 | LLM02 Sensitive Information Disclosure | The job model reads a local file and sends it to OpenRouter | Now: job profile has no file tools. Later: read allowlist (M4); masked findings (ADR 0004) | Canary (M3) | partly mitigated |
-| LLM03 Excessive Agency / ASI02 Tool Misuse | The agent has tools beyond the task | Bundles turn off every tool not listed in `agent-policy.md`; read-only sandbox; `approval: ask`, denied headless | `pnpm check:rows` on every PR and both config snapshots in the upgrade check | mitigated for now |
+| LLM03 Excessive Agency / ASI02 Tool Misuse | The agent has tools beyond the task | Bundles turn off every tool not listed in `agent-policy.md`; read-only sandbox; `approval: ask`, denied headless | `pnpm check:rows` and `pnpm check:config` on every PR; `eval/test/profiles.test.ts` keeps the two profiles alike | mitigated for now |
 | ASI03 Identity & Privilege Abuse | A shell reads the Keychain item through `security` without a prompt | No shell or PTC in either profile (ADR 0003, ADR 0007) | `pnpm check:rows` | mitigated for now |
 | LLM04 Supply Chain / ASI04 Agentic Supply Chain | Malicious dsh release, MCP server or model | dsh pinned exactly with the upgrade check (ADR 0001); only our own plugins (ADR 0012); the job profile has no MCP servers, and the red-team profile has only the two under test (T12, T13). Gap: OpenRouter model ids and Ollama tags can change behind the same name | `pnpm check:upgrade` | partly mitigated |
 | ASI05 Unexpected Code Execution | Model-written code runs on the host | Bash, pwsh, PTC and workflows are off in both profiles | `pnpm check:rows` | mitigated |

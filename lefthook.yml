@@ -9,7 +9,8 @@ pre-commit:
   parallel: true
   commands:
     secrets:
-      run: gitleaks git --staged --redact --no-banner
+      # Nothing in the staged files can hide a secret: no .gitattributes, no inline allow comment.
+      run: GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null) gitleaks git --staged --redact --no-banner --ignore-gitleaks-allow
     forbidden-paths:
       run: scripts/checks/forbidden-paths.sh {staged_files}
     forbidden-patterns:

@@ -97,7 +97,7 @@ def agent(name, messages, parent=None, tool="Agent"):
 DONE = [{"type": "result", "subtype": "success", "is_error": False}]
 
 
-class Workflow(unittest.TestCase):
+class Workflow(ReviewTest):
     def test_both_jobs_carry_the_same_scripts(self):
         for step in ("Split the diff into readable parts", "Check that the whole diff was read"):
             copies = scripts(step)
@@ -130,9 +130,38 @@ class Workflow(unittest.TestCase):
             self.assertNotIn("Bash", re.search(r'--allowedTools "([^"]*)"', args)[1], name)
             self.assertIn("Bash", re.search(r'--disallowedTools "([^"]*)"', args)[1].split(","), name)
             self.assertIn("Read(./.git/**)", args, name)
+            # A bare file tool may read any path on the runner, and the review is posted in public.
+            allowed = re.search(r'--allowedTools "([^"]*)"', args)[1].split(",")
+            self.assertIn("Read(./**)", allowed, name)
+            self.assertFalse({"Read", "Glob", "Grep", "Edit", "Write"} & set(allowed), name)
             prompt = re.search(r"^          prompt: \|\n((?:            .*\n|\n)+)", job, re.M)[1]
             self.assertNotRegex(prompt, r"\bgh\b", name)
         self.assertIn("Agent", re.search(r'--tools "([^"]*)"', code)[1].split(","))
+
+    def test_a_pr_cannot_hide_a_change_from_the_reviews_with_gitattributes(self):
+        copies = scripts("Hand Claude the diff")
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(copies[0], copies[1])
+        repo = self.dir / "repo"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                                   "-c", f"core.hooksPath={self.dir / 'no-hooks'}", *args],
+                                  cwd=repo, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+        # Hooks that set GIT_DIR must not point these commands at the real repo.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        base = git("rev-parse", "HEAD")
+        (repo / ".gitattributes").write_text("*.js -diff\n")
+        (repo / "x.js").write_text("hidden()\n")
+        git("add", "-A")
+        git("commit", "-qm", "change")
+        subprocess.run(["bash", "-e", "-c", copies[0]], cwd=repo, check=True,
+                       env={**env, "BASE": base, "RUNNER_TEMP": str(self.dir)})
+        self.assertIn("+hidden()", (self.dir / "pr.diff").read_text(encoding="utf-8"))
 
     def test_neither_review_loads_the_prs_claude_settings(self):
         # Both jobs check out the PR's head, whose .claude/ hooks and .mcp.json servers would run in

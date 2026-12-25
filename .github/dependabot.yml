@@ -29,9 +29,12 @@ updates:
       # Apart, because it never merges on its own (dependabot-automerge.yml).
       claude-review:
         patterns: ["anthropics/claude-code-action*"]
+      # Apart for the same reason: its answers decide what merges on its own.
+      fetch-metadata:
+        patterns: ["dependabot/fetch-metadata*"]
       actions:
         patterns: ["*"]
-        exclude-patterns: ["ZeleMate/workflows*", "anthropics/claude-code-action*"]
+        exclude-patterns: ["ZeleMate/workflows*", "anthropics/claude-code-action*", "dependabot/fetch-metadata*"]
     ignore:
       # A major central release needs caller edits, so it arrives with a template update.
       - dependency-name: "ZeleMate/workflows*"

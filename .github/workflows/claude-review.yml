@@ -7,7 +7,8 @@
 # that a push runs CI without spending a review. The token is the owner's Claude subscription, so
 # the reviews share its usage limits with local Claude Code use. Neither review gets git or a
 # shell: plain steps fetch the PR and post each review. Neither can read .git, which holds the job
-# token, or /proc, where its own environment (and so the token) shows.
+# token, or anything outside the checkout, such as /proc, where its own environment (and so the
+# token) shows.
 name: Claude review
 
 on:
@@ -85,14 +86,16 @@ jobs:
           ref: 5beb35b040e3de97e54fa9e386d7e42d15c295c2 # main, 2026-10-19 (plugin v1.3.1)
           path: .claude-plugins/mattpocock-skills
           persist-credentials: false
-      # The whole diff stays outside the workspace; Claude gets it in parts (next step).
+      # The whole diff stays outside the workspace; Claude gets it in parts (next step). Attributes are
+      # read from the empty tree, not the PR's checkout: a `-diff` line in the PR's own .gitattributes
+      # would otherwise turn a file's changes into "Binary files differ", which no review can read.
       - name: Hand Claude the diff
         env:
           BASE: ${{ needs.context.outputs.base }}
         run: |
           rm -rf .review
           mkdir -p .review/diff
-          git diff "$BASE"...HEAD > "$RUNNER_TEMP/pr.diff"
+          git --attr-source="$(git hash-object -t tree /dev/null)" diff "$BASE"...HEAD > "$RUNNER_TEMP/pr.diff"
           git log --format='%h %s%n%n%b' "$BASE"..HEAD > .review/pr-log.txt
       # Claude's tools cut long output to a short preview, so a large diff is only readable in parts.
       # Each part fits one default `Read` (2,000 lines, 2,000 characters a line, 25,000 tokens) and sits
@@ -213,7 +216,9 @@ jobs:
           # `--tools` is the full list of built-in tools, and `dontAsk` replaces the action's default
           # `auto` mode, in which a classifier can approve calls that are not on the allowlist.
           # .git is denied because of that token, /proc and /sys because the job's own environment
-          # (and so the token) shows there. `Read` rules also cover Grep and Glob.
+          # (and so the token) shows there. `Read` rules also cover Grep and Glob, so `Read(./**)` is
+          # the only allow rule the three need: a bare `Read`, `Glob` or `Grep` would open every file on
+          # the runner that the deny list doesn't name, and the review is posted in public.
           # `--setting-sources user` loads only the settings the action writes to ~/.claude. The
           # checkout is the PR's head. On `pull_request` the action puts back .claude/, .mcp.json and
           # CLAUDE.md from the base branch before Claude starts, but a manual run has no PR in its
@@ -225,7 +230,7 @@ jobs:
             --plugin-dir .claude-plugins/mattpocock-skills
             --permission-mode dontAsk
             --tools "Skill,Agent,Read,Glob,Grep,Edit,Write"
-            --allowedTools "Skill,Agent,Task,Read,Glob,Grep,Edit(./.review/comment.md)"
+            --allowedTools "Skill,Agent,Task,Read(./**),Edit(./.review/comment.md)"
             --disallowedTools "Bash,Read(//proc/**),Read(//sys/**),Read(~/.claude/**),Read(~/.config/**),Read(./.git/**),Edit(./.git/**)"
       # Claude has no shell, so this step posts what it wrote.
       - name: Post the review
@@ -356,14 +361,16 @@ jobs:
           ref: ${{ needs.context.outputs.head }}
           fetch-depth: 0 # reviews the whole PR (merge-base diff), not one commit
           persist-credentials: false
-      # The whole diff stays outside the workspace; Claude gets it in parts (next step).
+      # The whole diff stays outside the workspace; Claude gets it in parts (next step). Attributes are
+      # read from the empty tree, not the PR's checkout: a `-diff` line in the PR's own .gitattributes
+      # would otherwise turn a file's changes into "Binary files differ", which no review can read.
       - name: Hand Claude the diff
         env:
           BASE: ${{ needs.context.outputs.base }}
         run: |
           rm -rf .review
           mkdir -p .review/diff
-          git diff "$BASE"...HEAD > "$RUNNER_TEMP/pr.diff"
+          git --attr-source="$(git hash-object -t tree /dev/null)" diff "$BASE"...HEAD > "$RUNNER_TEMP/pr.diff"
           git log --format='%h %s%n%n%b' "$BASE"..HEAD > .review/pr-log.txt
       # Claude's tools cut long output to a short preview, so a large diff is only readable in parts.
       # Each part fits one default `Read` (2,000 lines, 2,000 characters a line, 25,000 tokens) and sits
@@ -447,7 +454,7 @@ jobs:
             --setting-sources user
             --permission-mode dontAsk
             --tools "Read,Glob,Grep,Edit,Write"
-            --allowedTools "Read,Glob,Grep,Edit(./.review/comment.md)"
+            --allowedTools "Read(./**),Edit(./.review/comment.md)"
             --disallowedTools "Bash,Read(//proc/**),Read(//sys/**),Read(~/.claude/**),Read(~/.config/**),Read(./.git/**),Edit(./.git/**)"
             --json-schema '{"type":"object","required":["findings"],"properties":{"findings":{"type":"array","items":{"type":"object","required":["file","severity","description"],"properties":{"file":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["high","medium","low"]},"category":{"type":"string"},"description":{"type":"string"},"fix":{"type":"string"}}}}}}'
       # Claude has no shell, so this step posts what it wrote.

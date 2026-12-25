@@ -414,7 +414,8 @@ launch() {
   # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
   # here, before any key is exported, and the check runs that.
   node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
-  export_keys
+  # A dump prints the whole config and calls no model, so it never holds a key it could print (ADR 0007).
+  $dump || export_keys
   check_rows "$@"
 
   # The run directory is made last, after every check that can refuse, so each one left behind

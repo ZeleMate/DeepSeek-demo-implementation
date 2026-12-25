@@ -4,7 +4,7 @@ What the `ctx.decisions` seam needs to know (ADR 0003, 0004; [#68](https://githu
 
 ## What changed since October
 
-- It is **generally available**. The ADRs' and issues' "public beta" is out of date.
+- It is **generally available**. Where an older issue still says "public beta", that is out of date.
 - A request takes **1 to 400 questions**, up from 200.
 
 ## The call
@@ -19,7 +19,7 @@ What the `ctx.decisions` seam needs to know (ADR 0003, 0004; [#68](https://githu
 | `choice` | `choices: [{ value, description }]`, 2 to 255 | `choice`, `probabilities`, `confidence` |
 | `score` | `levels: [{ label, description }]` | `score`, `probabilities`, `confidence` |
 
-Answers come back in question order. **Any answer can be `type: "refusal"` instead**, while the other questions are still answered. A refusal is a detector error: it counts as a hit in the injection filter, and as "goes to you" in the secrets filter.
+Answers come back in question order. **Any answer can be `type: "refusal"` instead**, while the other questions are still answered. A refusal is a detector error: it blocks like a hit in the injection filter, under its own `detector-error` code. In the secrets filter it means "goes to you".
 
 ## Limits and data
 

@@ -10,7 +10,7 @@ The design was settled in 11 closed issues, and the research notes behind it wer
 - **Pin a dated model id.** On 2026-12-25 OpenRouter lists `deepseek/deepseek-v4.1-flash-1017` and `-1214` next to the undated name, which could move to a new snapshot in the middle of an experiment.
 - fp8 hosts for the undated name that day: InferenceNet, DeepInfra, CoreWeave, Cohere, Crusoe, SiliconFlow and Parasail. The cheapest, Wafer, is mxfp4. Check the dated id's own hosts.
 - **Host pinning needs a way in.** [#105](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/105) pins hosts with fallbacks off, and ADR 0005 says dsh can't route per request. An OpenRouter preset can do it. After each session, check the host each `responseId` ran on.
-- **The [#104](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/104) prototype is worth reusing.** It has a working `validateCandidate`, the confined read tools and the injected trace that [#208](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/208) wants as a fixture. Its branch was deleted from GitHub, and a copy is kept on the local branch `prototype/104-harnessing-profile` in the owner's clone.
+- **The [#104](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/104) prototype is worth reusing.** It has a working `validateCandidate`, the confined read tools and the injected trace that [#208](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/208) wants as a fixture. Its branch was deleted from GitHub, and a copy is kept only on the local branch `prototype/104-harnessing-profile` in the owner's clone. Another clone won't have it.
 
 ## H1: Probe
 
@@ -63,6 +63,7 @@ The design was settled in 11 closed issues, and the research notes behind it wer
 
 **Trajectory and notes ([#208](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/208)).**
 
+- Render each step as `[ACTION]`, `[OBSERVATION]` or `[ERROR]`.
 - Clip each observation at 4,000 characters: the first 3,000 and the last 1,000, with a marker. Cap the trajectory at 40,000 by dropping middle steps. The first and last steps always stay.
 - Leave out the system prompt, usage records and anything a checker produced. No model summarises a trace.
 - The header is at most 600 characters and outside the clipping:
@@ -121,6 +122,7 @@ Each session has at most 12 steps and 8,000 output tokens. Plan at $0.30 per 1M 
 - The driver writes `EXPERIENCE.md` and `INDEX.md`. The index stays under 4,000 characters, newest first.
 - A marker hit in an entry means nothing is adopted and the step is abstained.
 - No reflection when base wins.
+- H3 ends with one full step on one domain, adopted or abstained, with its ledger line.
 
 ## H4: Experiment
 

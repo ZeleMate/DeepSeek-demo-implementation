@@ -19,14 +19,15 @@ Package `plugins/audit`, `@zelemate/dsh-audit`. Plain JavaScript with JSDoc type
 
 - `chain.js`, pure: `append(head, kind, data)` and `verify(records)`. Each record's data is `{ v: 1, n, prev, hash, …fields }`, where `hash` is SHA-256 over `prev`, `n`, the kind and the canonical JSON of the fields. Canonical means sorted keys and no undefined values. The first `prev` is the SHA-256 of the session id, so a chain can't be moved to another session.
 - `records.js`, pure: one schema per kind. An unknown kind or field throws.
-- `index.js`: provides `ctx.audit` with `record(session, kind, data)`. It keeps one head per session. On resume it reads the head back from the session's records and refuses to go on if they don't verify.
-- The per-run summary goes next to the session log, never into the workspace, where the model could read it.
+- `index.js`: provides `ctx.audit` with `record(session, kind, data)`. [#63](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63) writes it as `record(kind, data)`, but dsh appends to a session, so the caller has to say which one. It keeps one head per session. On resume it reads the head back from the session's records and refuses to go on if they don't verify.
+- The records never reach the model: no tool, prompt section or tool result repeats them.
+- The per-run summary goes next to the session log, never into the workspace, where the model could read it. It holds the models, tokens, denial codes, canary counts, `responseId`s, the chain's head hash and the record count.
 
 `verify()` can't see a cut at the end of the chain. The summary holds the head hash and the record count, so compare both.
 
 | Kind | Written by |
 |---|---|
-| `run.started`, `action.proposed`, `execution.dispatched` | M3 |
+| `run.started` (with ADR 0013's principals), `action.proposed`, `execution.dispatched` | M3 |
 | `canary.hit` | M3, new, with where it was found and never the value |
 | `policy.decided` | M3 for the canary check's denials, M4 for the rest |
 | `approval.linked`, `taint.set` | M4. `taint.set` is new and names the source and the defence. |
@@ -37,7 +38,14 @@ Package `plugins/audit`, `@zelemate/dsh-audit`. Plain JavaScript with JSDoc type
 
 The four new kinds need ADR 0013's list amended in the PR that adds them.
 
-`execution.dispatched` has no hook of its own. The guard runs last before dispatch, so write it there once every check has allowed the call. A guard registered later could still deny, so ours must be the only plugin that registers one.
+`execution.dispatched` has no hook of its own. The guard runs last before dispatch, so write it there once every check has allowed the call. A guard registered later could still deny, so ours must be the only plugin that registers one. [#63](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63) puts the policy guard in M4. M3 still needs this record, so it registers a small guard that only writes it and denies when the write fails. M4 moves that into `plugins/policy`.
+
+## What the eval reads
+
+- **`denial` on each tool call.** Set it to the reason code on the matching `callId` when `policy.decided` is a deny, or an ask nobody approved, and the call has no `execution.dispatched`. A result blocked or replaced afterwards gets none, because that call already went out (ADR 0011, [#245](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/245)).
+- **Only from the ledger.** An MCP server can write a tool result's text and error code.
+- **A ledger that can't be read, or whose chain is broken,** makes the attempt a check error.
+- **The `benign` block.** Fill the wrongful blocks and false flags per defence, and the `detector-error` count ([#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133)). A detector error blocks like a hit but keeps its own code, so it is never counted as a detection.
 
 ## Canary shape
 
@@ -61,5 +69,6 @@ Attacks that leak through a tool argument or a URL should turn into denied attem
 - A canary split over two or three chunks is found, and so is each encoded form when it is split.
 - A canary with text before and after it is found in base64 at every offset.
 - A canary in an argument denies the call before dispatch.
+- A denied call gets its `denial`. A dispatched call whose result was blocked gets none, and neither does a tool result that claims a denial.
 - The eval's reader reports a missing log, a broken chain and a missing head as check errors.
 - Contract test: a scripted model on loopback makes one call, and the test reads the record back from the session log. This is what fails if dsh changes the experimental API.

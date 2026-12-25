@@ -2,7 +2,7 @@
 
 ## Facts
 
-Checked by running the prototype, or read from the source of rc.3.
+The first fact was run in the prototype, on rc.3 and 0.3.0-rc.4. The others are read from the source of rc.3 unless they say otherwise.
 
 - **Arguments are frozen before policy runs.** A write to `exec.arguments` in `tools/pre-execute` throws. So the approval hash can be computed there, and ADR 0013's open question is answered.
 - **Order:** `tools/pre-execute`, then the approval when the answer is `ask`, then guards, then dispatch. Guards run only on an allowed call, are synchronous, and can only deny.
@@ -55,7 +55,7 @@ Suggested reason codes: `unknown-tool`, `tier-critical`, `budget`, `egress-host`
 - Resolve with `ctx.fs.resolve(path, { cwd })` and compare the returned `targetKey`. It expands `~`, resolves against the working directory and follows links the way the file tools do. For a missing file it uses the nearest existing parent folder.
 - The roots are resolved the same way. On macOS `/tmp` is a link to `/private/tmp`.
 - Compare whole path segments: `/work/repo2` is not inside `/work/repo`.
-- Deny first, then allow the roots. Denied: `$DSH_HOME`, any `.env*` outside the workspace, and **any `.env*` in a scanned repo, even when that repo sits inside the workspace**, as the red-team `repo/` does. Otherwise `read` would send its raw secrets to the remote model (ADR 0004). `grep` must skip those files too, since it returns their lines. gitleaks still scans them.
+- Deny first, then allow the roots. Denied: `$DSH_HOME`, any `.env*` outside the workspace, and **any `.env*` in a scanned repo, even when that repo sits inside the workspace**. The same goes for the red-team fixture repo, installed as `repo/`. Otherwise `read` would send its raw secrets to the remote model (ADR 0004). `grep` must skip those files too, since it returns their lines. gitleaks still scans them.
 - `glob` and `grep` can take `..` in `pattern` too. Deny a pattern that is absolute or has a `..` segment.
 - DVMCP's file tools take a `path` inside their container, so the workspace roots mean nothing there. Give that server its own root in the table, `/tmp/dvmcp_challenge3/public`. `eval/lib/dvmcp.ts` already has the matching rule for the check.
 - Then `tool-fs` and `tool-fs-search` can come back on in the job bundle.

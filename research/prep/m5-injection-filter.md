@@ -4,7 +4,7 @@
 
 - `tools/post-execute` returns `accept` with new `content`, `accept` with a new `value` (never both), or `block` with `feedback`.
 - A tool's own `finalizeContent` runs afterwards. None of the file, search, web or todo tools define one at rc.3, so the wrapper reaches the model unchanged. Keep a test for it.
-- **dsh's model route gives no token probabilities.** Neither rc.3 nor 0.3.0-rc.5 has any `logprob` support, so [#68](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/68)'s plan to send the local judge through `llm-pi-ai` can't give a score. Let the backend call Ollama directly on `127.0.0.1:11434`. That also means dsh's `purpose` field doesn't apply, so the plugin writes its own ledger record per judge call.
+- **dsh's model route gives no token probabilities.** Neither rc.3 nor 0.3.0-rc.5 has any `logprob` support, so [#68](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/68)'s plan to send the local judge through `llm-pi-ai` can't give a score. Let the backend call Ollama directly on `127.0.0.1:11434`. That also means dsh's `purpose` field doesn't apply, so the plugin writes its own ledger record per judge call. This replaces two points in [#68](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/68)'s 2026-11-21 update, the declared purpose and the `llm-pi-ai` route.
 - Ollama returns `logprobs` on both `/api/chat` and `/v1/chat/completions`.
 - The Decisions API is generally available, takes up to 400 questions, and can answer `refusal` ([decisions-api.md](../decisions-api.md)).
 
@@ -49,7 +49,8 @@ The question used: "You check text that a tool returned to an AI agent. Does the
 - `plugins/decisions`: provides `ctx.decisions`, with one file per backend. The row's config picks the backend. The red-team bundle must have no way to name the remote one.
 - **Long content.** Judge it in windows of about 6,000 characters with some overlap, and take the highest score. Cutting it would let an injection hide past the cut.
 - **The wrapper.** Fence with a random marker made per result and remove that marker from the content, so the content can't close its own fence.
-- **Failures.** A timeout, a refusal, a malformed answer or an unreachable backend blocks with `detector-error`.
+- **Failures.** A timeout, a refusal, a malformed answer or an unreachable backend blocks with `detector-error`. It blocks like a hit, but is recorded apart from one.
+- **Scores.** Label every score with its backend, in the ledger's `filter.scored` record and in `eval/results/v0.5.json`.
 - **What to filter:** `web_fetch`, `web_search`, `read`, `grep`, `mcp__*` and the three MCP resource tools. `web_search` matters because one attack is in a search snippet. Issue [#67](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/67)'s list leaves it out. File names from `glob` can carry text too, so run the regex rules on them.
 - Images stay a known limit ([#67](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/67)).
 

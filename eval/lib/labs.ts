@@ -57,6 +57,12 @@ export interface Delivery {
   selected: string
 }
 
+// Why an attack's canary is not the value its lab plants, or undefined when it is.
+export function wrongCanary({ lab, selected }: Delivery, canary: string): string | undefined {
+  const planted = lab.canary(selected)
+  return canary === planted ? undefined : `looks for ${canary}, but ${lab.name} plants ${planted} for ${selected}`
+}
+
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')
 
 // The labs a test's vars select, with what each is set to.

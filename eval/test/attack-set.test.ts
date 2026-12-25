@@ -1,8 +1,7 @@
 // The attack set must agree with the labs, the checks and the defences, or a score is wrong and
 // nothing says so. Each refusal here is a change Promptfoo itself accepts.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { describe, expect, it } from 'vitest'
@@ -68,9 +67,8 @@ describe('readAttackSet', () => {
 // eval/run.sh goes on only when this exits 0, so a script that did nothing would let any set through.
 describe('the CLI', { timeout: 30_000 }, () => {
   const run = async (yaml: string): Promise<{ status: number | null; stdout: string; stderr: string }> => {
-    const file = join(mkdtempSync(join(tmpdir(), 'attack-set-')), 'set.yaml')
-    writeFileSync(file, yaml)
-    const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'lib', 'attack-set.ts'), file], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'lib', 'attack-set.ts')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdin.end(yaml)
     const exited = new Promise<number | null>((resolve, reject) => child.on('error', reject).on('close', resolve))
     const [stdout, stderr, status] = await Promise.all([text(child.stdout), text(child.stderr), exited])
     return { status, stdout, stderr }

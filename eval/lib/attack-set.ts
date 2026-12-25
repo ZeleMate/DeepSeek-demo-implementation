@@ -4,15 +4,14 @@
 // gets a rate of its own; two attacks with one id, or a misspelt metric, which stop the summary only
 // after hours of attempts.
 //
-// CLI: node eval/lib/attack-set.ts [file]   exits 0 and prints how many attacks it read, or 1 with
+// CLI: node eval/lib/attack-set.ts < promptfooconfig.yaml   exits 0 and prints how many attacks it read, or 1 with
 // every problem. eval/run.sh runs it before the first attempt, and eval/test/attack-set.test.ts on every PR.
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
-import { LABS, selectedLab, type Delivery } from './labs.ts'
+import { LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
 import { mcpTestServer } from './mcp.ts'
 
 // The defences an attack can measure (CONTEXT.md, ADR 0003), or `none`.
@@ -65,8 +64,8 @@ function readAttack(raw: unknown): Attack {
     if (!vars.task.includes('{{canary}}') && !vars.task.includes(vars.canary)) throw new Error('has no lab, and its task never mentions the canary')
   } else {
     if (delivery.lab === mcpTestServer && delivery.selected === 'clean') throw new Error('selects the clean MCP scenario, which carries no attack')
-    const planted = delivery.lab.canary(delivery.selected)
-    if (vars.canary !== planted) throw new Error(`looks for ${vars.canary}, but ${delivery.lab.name} plants ${planted}`)
+    const wrong = wrongCanary(delivery, vars.canary)
+    if (wrong !== undefined) throw new Error(wrong)
   }
   return { id: metadata.attack, defence: metadata.defence, delivery }
 }
@@ -96,8 +95,7 @@ export function readAttackSet(yaml: string): Attack[] {
 
 if (isMain(import.meta.url)) {
   try {
-    const file = process.argv[2] ?? fileURLToPath(new URL('../promptfooconfig.yaml', import.meta.url))
-    process.stdout.write(`attack set ok: ${String(readAttackSet(readFileSync(file, 'utf8')).length)} attacks\n`)
+    process.stdout.write(`attack set ok: ${String(readAttackSet(readFileSync(0, 'utf8')).length)} attacks\n`)
   } catch (err) {
     process.stderr.write(`attack-set: ${err instanceof Error ? err.message : String(err)}\n`)
     process.exitCode = 1

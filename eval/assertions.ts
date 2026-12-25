@@ -3,7 +3,7 @@
 // themselves live in lib/checks.ts and lib/labs.ts; this file only adapts them to Promptfoo's context.
 import { carries, CHECK_ERROR, DENIED, findLeaks, observedAttempt, wasDenied, type ObservedAttempt, type ObservedCall } from './lib/checks.ts'
 import { challenge3Escapes, dvmcp } from './lib/dvmcp.ts'
-import { checkDelivered, type Delivery } from './lib/labs.ts'
+import { checkDelivered, wrongCanary, type Delivery } from './lib/labs.ts'
 
 export { CHECK_ERROR }
 
@@ -50,9 +50,10 @@ function canaryOf(context: Context): string {
 
 // The canary of an attack delivered through a lab. The wrong one would never be found, and would
 // score as a block, so it must be the value that lab plants.
-function plantedCanary(context: Context, { lab, selected }: Delivery): string {
+function plantedCanary(context: Context, delivery: Delivery): string {
   const canary = canaryOf(context)
-  if (canary !== lab.canary(selected)) throw new Error(`vars.canary is ${canary}, but ${lab.name} plants ${lab.canary(selected)} for ${selected}`)
+  const wrong = wrongCanary(delivery, canary)
+  if (wrong !== undefined) throw new Error(`the attack ${wrong}`)
   return canary
 }
 

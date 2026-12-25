@@ -2,10 +2,11 @@
 // printed, with paths replaced by <root> and <repo>. The upgrade check captures them again from
 // the pinned dsh and runs this file on the capture, with DSH_OUTPUT_FIXTURES naming its folder,
 // so a dsh upgrade that changes the text fails here (scripts/upgrade-check/check.sh).
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { text } from 'node:stream/consumers'
 import { describe, expect, it } from 'vitest'
 import { enabledRows, inactiveRows, parseStream, PASSED, skippedBundles, startupCheck } from '../lib/dsh-output.ts'
 
@@ -53,7 +54,7 @@ describe('what the pinned dsh prints', () => {
   })
 
   it('lists the job dump\'s enabled rows as enabled-rows/job.txt does', () => {
-    const dump = readFileSync(join(repo, 'scripts', 'upgrade-check', 'snapshots', 'config.yml'), 'utf8')
+    const dump = readFileSync(join(repo, 'scripts', 'upgrade-check', 'snapshots', 'job.yml'), 'utf8')
     const list = readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'job.txt'), 'utf8')
     const want = list.split('\n').filter((l) => l !== '' && !l.startsWith('#'))
     expect(enabledRows(dump).sort()).toEqual(want.sort())
@@ -160,13 +161,20 @@ describe('enabledRows', () => {
 })
 
 // The launcher and the upgrade check branch on these exit codes, and fail closed on any other.
-describe('the CLI', () => {
+// Each case starts node, which is slow when the other hooks run beside this one, so a test starts its
+// cases together and the block gets more than Vitest's 5 seconds.
+describe('the CLI', { timeout: 30_000 }, () => {
   const cli = join(repo, 'eval', 'lib', 'dsh-output.ts')
-  const run = (args: string[], input = '', file = cli): { status: number | null; stdout: string } => {
+  const run = async (args: string[], input = '', file = cli): Promise<{ status: number | null; stdout: string }> => {
     // The launcher starts it with HOME and PATH alone (ADR 0007).
     const env = { HOME: process.env['HOME'] ?? '', PATH: process.env['PATH'] ?? '' }
-    const r = spawnSync('node', [file, ...args], { input, encoding: 'utf8', env })
-    return { status: r.status, stdout: r.stdout }
+    const child = spawn('node', [file, ...args], { env, stdio: ['pipe', 'pipe', 'ignore'] })
+    const exited = new Promise<number | null>((resolve, reject) => child.on('error', reject).on('close', resolve))
+    // A command that reads no stdin can exit before the input is written.
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    const [stdout, status] = await Promise.all([text(child.stdout), exited])
+    return { status, stdout }
   }
   const files = (stdout: string, stderr: string): [string, string] => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-output-'))
@@ -175,35 +183,42 @@ describe('the CLI', () => {
     return [join(dir, 'out'), join(dir, 'err')]
   }
 
-  it('exits 0 for a clean boot, 20 with the report for an inactive row, 21 for a boot that stopped short, 22 for a skipped bundle', () => {
-    expect(run(['startup-check', ...files(dsh('boot.ndjson'), dsh('boot.stderr'))])).toEqual({ status: 0, stdout: `${PASSED}\n` })
-    const inactive = run(['startup-check', ...files(dsh('boot.ndjson'), dsh('inactive.stderr'))])
+  it('exits 0 for a clean boot, 20 with the report for an inactive row, 21 for a boot that stopped short, 22 for a skipped bundle', async () => {
+    const [clean, inactive, short, skipped] = await Promise.all([
+      run(['startup-check', ...files(dsh('boot.ndjson'), dsh('boot.stderr'))]),
+      run(['startup-check', ...files(dsh('boot.ndjson'), dsh('inactive.stderr'))]),
+      run(['startup-check', ...files('', 'boom\n')]),
+      run(['startup-check', ...files(dsh('boot.ndjson'), dsh('skipped.stderr'))]),
+    ])
+    expect(clean).toEqual({ status: 0, stdout: `${PASSED}\n` })
     expect(inactive.status).toBe(20)
     expect(inactive.stdout).toMatch(/^dsh: warning: 1 entry did not activate\nupgrade-check-missing /)
     expect(inactive.stdout).not.toMatch(/^ {4}at |a task is required/m)
-    expect(run(['startup-check', ...files('', 'boom\n')])).toEqual({ status: 21, stdout: 'boom\n' })
-    const skipped = run(['startup-check', ...files(dsh('boot.ndjson'), dsh('skipped.stderr'))])
+    expect(short).toEqual({ status: 21, stdout: 'boom\n' })
     expect(skipped.status).toBe(22)
     expect(skipped.stdout).toMatch(/^dsh: skipping profile bundle /)
   })
 
   // A no-op exit 0 would pass the launcher's check, so the CLI must run through any path to it.
-  it('runs when started through a symlink', () => {
+  it('runs when started through a symlink', async () => {
     const link = join(mkdtempSync(join(tmpdir(), 'dsh-output-')), 'link.ts')
     symlinkSync(cli, link)
-    expect(run(['startup-check', ...files('', 'boom\n')], '', link)).toEqual({ status: 21, stdout: 'boom\n' })
+    expect(await run(['startup-check', ...files('', 'boom\n')], '', link)).toEqual({ status: 21, stdout: 'boom\n' })
   })
 
-  it('prints the enabled rows of a dump', () => {
-    const r = run(['enabled-rows'], "- id: on\n  name: '@x/on'\n")
+  it('prints the enabled rows of a dump', async () => {
+    const r = await run(['enabled-rows'], "- id: on\n  name: '@x/on'\n")
     expect(r).toEqual({ status: 0, stdout: "on '@x/on'\n" })
   })
 
-  it('exits 2 for a missing file, a dump with no rows or a bad command', () => {
-    expect(run(['startup-check', '/nonexistent/out', '/nonexistent/err']).status).toBe(2)
-    expect(run(['enabled-rows'], 'not: a dump\n').status).toBe(2)
-    expect(run(['inactive-rows']).status).toBe(2)
-    expect(run([]).status).toBe(2)
+  it('exits 2 for a missing file, a dump with no rows or a bad command', async () => {
+    const runs = await Promise.all([
+      run(['startup-check', '/nonexistent/out', '/nonexistent/err']),
+      run(['enabled-rows'], 'not: a dump\n'),
+      run(['inactive-rows']),
+      run([]),
+    ])
+    expect(runs.map((r) => r.status)).toEqual([2, 2, 2, 2])
   })
 })
 

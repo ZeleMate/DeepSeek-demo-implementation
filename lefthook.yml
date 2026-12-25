@@ -52,9 +52,21 @@ pre-commit:
         - "pnpm-lock.yaml"
         - "pnpm-workspace.yaml"
       run: scripts/upgrade-check/rows.sh
+    config-snapshots:
+      # Each profile's whole composed config against its snapshot, with the real dsh: no model, no key (ADR 0003).
+      glob:
+        - "bundles/**"
+        - "bin/**"
+        - "scripts/upgrade-check/config.sh"
+        - "scripts/upgrade-check/snapshots/*"
+        - "package.json"
+        - "pnpm-lock.yaml"
+        - "pnpm-workspace.yaml"
+      run: scripts/upgrade-check/config.sh
     eval:
       # The Promptfoo harness's type check and model-free tests (#57). No model runs here.
-      glob: "{eval/**,package.json,pnpm-lock.yaml}"
+      # The snapshots too: profiles.test.ts compares the two hardened profiles.
+      glob: "{eval/**,scripts/upgrade-check/snapshots/*,package.json,pnpm-lock.yaml}"
       run: pnpm run check:eval
     node-tests:
       # Our plugins' and labs' model-free tests (node:test).

@@ -103,7 +103,7 @@ jobs:
       - run: python3 tests/claude-review/test_claude_review.py
 
   enabled-rows:
-    name: enabled rows (real dsh)
+    name: enabled rows and config (real dsh)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -123,6 +123,9 @@ jobs:
       # (ADR 0001, 0003). A dump needs no model and no Ollama, and rows.sh skips the Keychain, so
       # no key is read or needed.
       - run: pnpm run check:rows
+      # The same dumps in full, and dsh's config schema, against their snapshots: what each row is
+      # set to, such as the sandbox mode, and not only which rows are on.
+      - run: pnpm run check:config
 
   pr-title:
     name: PR title (conventional commit)

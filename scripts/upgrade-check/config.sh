@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The config check (ADR 0001, 0003): each profile's whole composed config, from its launcher's
+# --dump-config, must match its snapshot in snapshots/<profile>.yml, and dsh's config schema must
+# match snapshots/config-schema.json. rows.sh sees only which rows are on. This also sees what they
+# are set to, such as the sandbox mode or the approval policy, so a bundle change that widens one
+# shows up as a snapshot diff in its own PR.
+# Usage: pnpm check:config [--update]
+#   --update rewrites the snapshots; review their diff in the PR.
+# Needs Node 24 and `pnpm install`, but no model, no key and no Ollama, like rows.sh. CI runs it on
+# every PR; check.sh runs it too. eval/test/profiles.test.ts then compares the snapshots with each other.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+snapshots=$repo/scripts/upgrade-check/snapshots
+update=false
+case "$#:${1:-}" in
+  0:) ;;
+  1:--update) update=true ;;
+  *) echo "usage: config.sh [--update]" >&2; exit 2 ;;
+esac
+
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+
+# Prints one launcher's dump. Each gets a throwaway DSH_DEMO_ROOT of its own, so they can run at the
+# same time. The schema embeds the working directory as a default; the root is dropped from it.
+dump() {
+  local own=$root/$1.root launcher=$2 flag=$3
+  mkdir "$own"
+  DSH_DEMO_ROOT=$own DSH_DEMO_NO_KEYS=1 "$launcher" "$flag" 2>"$root/$1.err" | sed "s#$own#<root>#g" >"$root/$1"
+}
+
+# Every launcher in bin/, so a new profile without a snapshot fails instead of going unchecked.
+names=(config-schema.json)
+dump config-schema.json "$repo/bin/dsh-job" --dump-config-schema & pids=("$!")
+for launcher in "$repo"/bin/dsh-*; do
+  name=${launcher##*/dsh-}.yml
+  names+=("$name")
+  dump "$name" "$launcher" --dump-config & pids+=("$!")
+done
+
+status=0
+fail() { echo "FAIL: $1"; status=1; }
+
+for i in "${!names[@]}"; do
+  name=${names[$i]}
+  if ! wait "${pids[$i]}"; then
+    tail -n 5 "$root/$name.err"
+    fail "$name: dsh exited non-zero"
+  elif [[ ! -s "$root/$name" ]]; then
+    fail "$name: dsh printed nothing"
+  elif $update; then
+    cp "$root/$name" "$snapshots/$name"
+    echo "updated $name"
+  elif [[ ! -f "$snapshots/$name" ]]; then
+    fail "$name has no snapshot (run 'pnpm check:config --update' and review the file)"
+  elif diff -u "$snapshots/$name" "$root/$name"; then
+    echo "matches $name"
+  else
+    fail "$name differs from its snapshot (run 'pnpm check:config --update' and review the diff)"
+  fi
+done
+exit "$status"

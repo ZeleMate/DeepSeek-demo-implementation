@@ -2,16 +2,14 @@
 # The $0 upgrade check (ADR 0001): every dsh upgrade PR must pass it. No remote model is reachable.
 # Usage: pnpm check:upgrade [--update]
 #   --update rewrites the config snapshots; review their diff in the upgrade PR.
-# Needs Ollama running locally with qwen3.5:2b pulled. The enabled-rows step (rows.sh) needs no
-# model: CI runs it on every PR.
+# Needs Ollama running locally with qwen3.5:2b pulled. The config (config.sh) and enabled-rows
+# (rows.sh) steps need no model: CI runs both on every PR.
 # scripts/checks/upgrade-check.sh tests every branch offline, against stub launchers and tools.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 here=$repo/scripts/upgrade-check
-snapshots=$here/snapshots
 job=$repo/bin/dsh-job
-redteam=$repo/bin/dsh-redteam
 update=false
 [[ "${1:-}" = --update ]] && update=true
 
@@ -40,45 +38,28 @@ fi
 step "Typecheck and tests"
 (cd "$repo" && pnpm run check:eval && pnpm run check:node) || fail "typecheck or tests"
 
-# Compares one launcher's dump with its committed snapshot, or rewrites the snapshot with --update.
-snapshot() {
-  local name=$1 launcher=$2 file=$snapshots/$1 actual=$root/$1
-  shift 2
-  # The schema embeds the working directory as a default; drop the throwaway root from it.
-  if ! "$launcher" "$@" 2>/dev/null | sed "s#$root#<root>#g" >"$actual"; then
-    fail "$name: dsh exited non-zero"
-    return
-  fi
-  if $update; then
-    cp "$actual" "$file"
-    echo "updated $name"
-  elif diff -u "$file" "$actual"; then
-    echo "matches $name"
-  else
-    fail "$name differs from its snapshot (rerun with --update and review the diff)"
+# Runs one of the checks CI also runs on every PR, and adds each FAIL line it prints to the summary,
+# so an upgrade PR sees every failure in one place.
+part() {
+  local name=$1 code=0 out=$root/$1.out failures
+  shift
+  "$here/$name" "$@" >"$out" 2>&1 || code=$?
+  cat "$out"
+  failures=$(sed -n 's/^FAIL: //p' "$out")
+  if [[ -n $failures ]]; then
+    while IFS= read -r line; do failed+=("$line"); done <<<"$failures"
+  elif [[ "$code" -ne 0 ]]; then
+    fail "$name exited $code"
   fi
 }
 
-step "Config dumps against their snapshots"
-snapshot config.yml "$job" --dump-config
-snapshot redteam-config.yml "$redteam" --dump-config
-
-step "Config schema against its snapshot"
-snapshot config-schema.json "$job" --dump-config-schema
+step "Config dumps and schema against their snapshots"
+if $update; then part config.sh --update; else part config.sh; fi
 
 # rows.sh compares each profile's enabled rows with its hand-kept list. It never writes the lists,
-# so --update can't either: a new row needs a hand edit, there or in the bundle (ADR 0003). CI
-# runs it on every PR; it runs here too, so an upgrade PR sees every failure in one summary.
+# so --update can't either: a new row needs a hand edit, there or in the bundle (ADR 0003).
 step "Enabled rows match enabled-rows/ (ADR 0003)"
-rows_code=0
-"$here/rows.sh" >"$root/rows.out" 2>&1 || rows_code=$?
-cat "$root/rows.out"
-rows_failed=$(sed -n 's/^FAIL: //p' "$root/rows.out")
-if [[ -n $rows_failed ]]; then
-  while IFS= read -r line; do failed+=("$line"); done <<<"$rows_failed"
-elif [[ "$rows_code" -ne 0 ]]; then
-  fail "rows.sh exited $rows_code"
-fi
+part rows.sh
 
 # Checks dsh's plumbing, not the model: a 2B model's answer is too noisy to gate an upgrade on.
 step "Headless smoke turn on local Ollama"

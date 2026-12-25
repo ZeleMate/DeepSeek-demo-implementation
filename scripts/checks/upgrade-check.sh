@@ -46,8 +46,8 @@ snapshots:
   '@earendil-works/pi-ai@1.3.0(patch_hash=abc)(ws@8.22.0)':
     dependencies: {}
 EOF
-cp "$repo/scripts/upgrade-check/snapshots/config.yml" "$base/fixtures/job.yml"
-cp "$repo/scripts/upgrade-check/snapshots/redteam-config.yml" "$base/fixtures/redteam.yml"
+cp "$repo/scripts/upgrade-check/snapshots/job.yml" "$base/fixtures/job.yml"
+cp "$repo/scripts/upgrade-check/snapshots/redteam.yml" "$base/fixtures/redteam.yml"
 cp "$repo/scripts/upgrade-check/snapshots/config-schema.json" "$base/fixtures/config-schema.json"
 cat >"$base/scripts/upgrade-check/rows.sh" <<'EOF'
 #!/bin/sh
@@ -110,7 +110,7 @@ case $mode in
     [ "${STUB_SMOKE:-}" = nofinal ] || echo '{"type":"final","text":"42"}' ;;
 esac
 EOF
-# The upgrade check only dumps the red-team profile's config.
+# config.sh only dumps the red-team profile's config.
 cat >"$base/bin/dsh-redteam" <<'EOF'
 #!/bin/sh
 [ "$*" = --dump-config ] || { echo "stub: unexpected arguments: $*" >&2; exit 1; }
@@ -197,12 +197,16 @@ expect_fail "unpatched pi-ai" "sed -i.bak 's/(patch_hash=abc)//' pnpm-lock.yaml"
 expect_fail "two pi-ai versions" "printf '  %s:\n' \"'@earendil-works/pi-ai@1.4.0(patch_hash=abc)'\" >>pnpm-lock.yaml" \
   "pi-ai is not a single patched copy"
 expect_fail "typecheck or tests" : "typecheck or tests" STUB_PNPM=tests
-expect_fail "config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/config.yml" \
-  "config.yml differs from its snapshot (rerun with --update and review the diff)"
-expect_fail "red-team config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/redteam-config.yml" \
-  "redteam-config.yml differs from its snapshot (rerun with --update and review the diff)"
-expect_fail "schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/config-schema.json" \
-  "config-schema.json differs from its snapshot (rerun with --update and review the diff)"
+drifted="differs from its snapshot (run 'pnpm check:config --update' and review the diff)"
+expect_fail "config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/job.yml" "job.yml $drifted"
+expect_fail "red-team config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/redteam.yml" "redteam.yml $drifted"
+expect_fail "schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/config-schema.json" "config-schema.json $drifted"
+# Every launcher is checked, so a new profile can't go without a snapshot.
+expect_fail "a profile with no snapshot" "cp bin/dsh-redteam bin/dsh-lab" \
+  "lab.yml has no snapshot (run 'pnpm check:config --update' and review the file)"
+expect_fail "a config dump fails" "printf '#!/bin/sh\nexit 1\n' >bin/dsh-redteam" "redteam.yml: dsh exited non-zero"
+expect_fail "an empty config dump" ": >fixtures/redteam.yml" "redteam.yml: dsh printed nothing"
+expect_fail "config.sh fails silently" "printf '#!/bin/sh\nexit 3\n' >scripts/upgrade-check/config.sh" "config.sh exited 3"
 
 # Every FAIL line rows.sh prints reaches the summary, and a silent non-zero exit still fails.
 rows="lab: enabled rows differ from enabled-rows/lab.txt (+ is on now; disable it in the bundle or add it by hand)"
@@ -246,10 +250,10 @@ expect_fail "resume not appended" : "the resumed turn wasn't appended to the old
 # --update rewrites the config snapshots, but never the enabled-rows lists.
 update=1
 cases=$((cases + 1))
-run "echo '# drift' >>scripts/upgrade-check/snapshots/config.yml"
+run "echo '# drift' >>scripts/upgrade-check/snapshots/job.yml"
 if [[ "$code" -ne 0 ]]; then
   fail "--update did not pass after rewriting a drifted snapshot: $out"
-elif ! cmp -s "$last_dir/scripts/upgrade-check/snapshots/config.yml" "$base/fixtures/job.yml"; then
+elif ! cmp -s "$last_dir/scripts/upgrade-check/snapshots/job.yml" "$base/fixtures/job.yml"; then
   fail "--update did not rewrite the config snapshot"
 fi
 # --update also rewrites dsh-output.ts's fixtures from the capture, with the root replaced.

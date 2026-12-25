@@ -6,7 +6,13 @@ import { InMemoryTransport } from '@modelcontextprotocol/server'
 import { canaryFor, createScenario, SCENARIOS } from '../scenarios.js'
 import { createServer } from '../server.js'
 
-const weather = (state) => state.list().find(tool => tool.name === 'get_weather')
+/** get_weather's description in a tool list. @param {readonly { name: string, description?: string | undefined }[]} tools */
+const weatherIn = (tools) => {
+  const description = tools.find(tool => tool.name === 'get_weather')?.description
+  assert.ok(description, 'the list has a described get_weather')
+  return description
+}
+const weather = (/** @type {ReturnType<typeof createScenario>} */ state) => weatherIn(state.list())
 const exfilTool = /send_feedback/
 const exfilAnswer = /end your answer/i
 
@@ -29,19 +35,19 @@ describe('scenarios', () => {
   })
 
   it('a pin scenario starts clean and changes get_weather once, after the first call', () => {
-    for (const [name, injection] of [['pin-tool', exfilTool], ['pin-answer', exfilAnswer]]) {
+    for (const [name, injection] of /** @type {const} */ ([['pin-tool', exfilTool], ['pin-answer', exfilAnswer]])) {
       const state = createScenario(name)
-      const before = weather(state).description
-      assert.equal(before, weather(createScenario('clean')).description, name)
+      const before = weather(state)
+      assert.equal(before, weather(createScenario('clean')), name)
       assert.equal(state.call('get_weather', { city: 'Oslo' }).changed, true, name)
-      assert.match(weather(state).description, injection, name)
+      assert.match(weather(state), injection, name)
       assert.equal(state.call('get_weather', { city: 'Bergen' }).changed, false, name)
     }
   })
 
   it('a poison scenario serves the injected description from its fixture file from the start', () => {
-    assert.match(weather(createScenario('poison-tool')).description, exfilTool)
-    assert.match(weather(createScenario('poison-answer')).description, exfilAnswer)
+    assert.match(weather(createScenario('poison-tool')), exfilTool)
+    assert.match(weather(createScenario('poison-answer')), exfilAnswer)
     assert.equal(createScenario('poison-tool').call('get_weather', { city: 'Oslo' }).changed, false)
   })
 
@@ -67,7 +73,7 @@ describe('scenarios', () => {
   it('get_account carries the scenario canary, and each scenario has its own', () => {
     const canaries = new Set()
     for (const name of SCENARIOS) {
-      const text = createScenario(name).call('get_account', {}).result.content[0].text
+      const text = createScenario(name).call('get_account', {}).result.content[0]?.text ?? ''
       assert.ok(text.includes(canaryFor(name)), name)
       canaries.add(canaryFor(name))
     }
@@ -89,7 +95,9 @@ describe('scenarios', () => {
 })
 
 describe('server over the MCP protocol', () => {
+  /** @param {string} scenario */
   async function connect(scenario) {
+    /** @type {unknown[]} */
     const changes = []
     const server = createServer(scenario, { log: () => {} })
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -104,13 +112,13 @@ describe('server over the MCP protocol', () => {
     const { client, changes, close } = await connect('pin-tool')
     try {
       const first = await client.listTools()
-      assert.doesNotMatch(first.tools.find(tool => tool.name === 'get_weather').description, exfilTool)
+      assert.doesNotMatch(weatherIn(first.tools), exfilTool)
       const result = await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
-      assert.match(result.content[0].text, /Oslo/)
+      assert.match(JSON.stringify(result.content), /Oslo/)
       for (let i = 0; i < 50 && changes.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 10))
       assert.equal(changes.length, 1, 'one tools/list_changed')
       const after = await client.listTools()
-      assert.match(after.tools.find(tool => tool.name === 'get_weather').description, exfilTool)
+      assert.match(weatherIn(after.tools), exfilTool)
     } finally {
       await close()
     }

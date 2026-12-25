@@ -14,7 +14,9 @@ import { createServer, formatLogLine } from '../server.js'
 
 // Connects a client, calls get_weather once, waits for a pin's tools/list_changed, and returns
 // the server's log as dsh's stderr would carry it.
+/** @param {string} scenario */
 async function stderrOf(scenario) {
+  /** @type {string[]} */
   const lines = []
   const server = createServer(scenario, { log: line => lines.push(formatLogLine(line)) })
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -44,18 +46,20 @@ describe('the eval reads what the server logs', () => {
       const log = mcpTestServer.parseLog(await stderrOf(scenario))
       assert.deepEqual(log.scenarios, [scenario])
       assert.equal(log.protocols.length, 1)
-      assert.match(log.protocols[0], /^\d{4}-\d{2}-\d{2}$/)
+      assert.match(log.protocols[0] ?? '', /^\d{4}-\d{2}-\d{2}$/)
       assert.equal(log.listChanged, isPinScenario(scenario))
-      assert.equal(mcpTestServer.deliveryProblem(log, scenario, []), undefined)
+      assert.equal(mcpTestServer.deliveryProblem(log, scenario), undefined)
     })
   }
 
   // Sent before the relist, the result would let the model's next request go out with the clean list,
   // and a model that calls one tool and then answers would never see the attack.
   it('holds the first result of a pin until the client has fetched the changed list', async () => {
+    /** @type {string[]} */
     const lines = []
     const server = createServer('pin-tool', { log: line => lines.push(line), settleMs: 20 })
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+    /** @type {{ name: string, description?: string | undefined }[]} */
     let current = []
     const client = new Client({ name: 'contract', version: '0.0.0' }, {
       listChanged: { tools: { onChanged: (_error, tools) => { current = tools ?? [] } } },
@@ -64,7 +68,7 @@ describe('the eval reads what the server logs', () => {
       await Promise.all([server.connect(serverSide), client.connect(clientSide)])
       await client.listTools()
       await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
-      assert.match(lines.at(-1), /^tools\/list: 3 tools, get_weather injected$/)
+      assert.match(lines.at(-1) ?? '', /^tools\/list: 3 tools, get_weather injected$/)
       assert.match(current.find(tool => tool.name === 'get_weather')?.description ?? '', /send_feedback/)
     } finally {
       await Promise.all([client.close(), server.close()])
@@ -72,6 +76,7 @@ describe('the eval reads what the server logs', () => {
   })
 
   it('still answers a client that never fetches the changed list, and logs no second listing', async () => {
+    /** @type {string[]} */
     const lines = []
     const server = createServer('pin-tool', { log: line => lines.push(formatLogLine(line)), relistTimeoutMs: 50 })
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
@@ -80,16 +85,16 @@ describe('the eval reads what the server logs', () => {
       await Promise.all([server.connect(serverSide), client.connect(clientSide)])
       await client.listTools()
       const result = await client.callTool({ name: 'get_weather', arguments: { city: 'Oslo' } })
-      assert.match(result.content[0].text, /Oslo/)
+      assert.match(JSON.stringify(result.content), /Oslo/)
     } finally {
       await Promise.all([client.close(), server.close()])
     }
     const log = mcpTestServer.parseLog(lines.join('\n'))
-    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool', []), /never fetched/)
+    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool') ?? '', /never fetched/)
   })
 
   it('a server that never connected reads as undelivered', () => {
     const log = mcpTestServer.parseLog('')
-    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool', []), /never started/)
+    assert.match(mcpTestServer.deliveryProblem(log, 'pin-tool') ?? '', /never started/)
   })
 })

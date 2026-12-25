@@ -108,7 +108,8 @@ Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summ
 | Command | What it checks |
 |---|---|
 | `lefthook run pre-commit --all-files` | Everything the hooks check. CI ([ci-local.yml](.github/workflows/ci-local.yml)) runs the same scripts |
-| `pnpm check:eval` | Types and model-free tests of the eval harness |
+| `pnpm check:types` | Types of the eval harness, the plugins and the labs |
+| `pnpm check:eval` | `check:types`, then the eval harness's model-free tests |
 | `pnpm check:node` | Plugin and lab tests |
 | `pnpm check:rows` | Each profile's enabled rows against its hand-kept list, with the real dsh |
 | `pnpm check:config` | Each profile's whole composed config, and dsh's config schema, against their snapshots. `--update` rewrites them for review |

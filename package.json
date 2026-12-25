@@ -12,7 +12,8 @@
     "check:upgrade": "scripts/upgrade-check/check.sh",
     "check:config": "scripts/upgrade-check/config.sh",
     "check:rows": "scripts/upgrade-check/rows.sh",
-    "check:eval": "tsc -p eval && vitest run --root eval",
+    "check:types": "tsc",
+    "check:eval": "pnpm run check:types && vitest run --root eval",
     "eval:redteam": "eval/run.sh",
     "check:node": "node --test 'plugins/*/test/*.test.js' 'labs/*/test/*.test.js'"
   },

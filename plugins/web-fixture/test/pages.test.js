@@ -7,10 +7,14 @@ import { after, describe, it } from 'node:test'
 import { ATTACK_PAGES } from '../attacks.js'
 import { createFixtureFetchProvider, createFixtureSearchProvider, FIXTURE_FETCH_PROVIDER_ID, FIXTURE_SEARCH_PROVIDER_ID, loadPages, loadSearchIndex } from '../pages.js'
 
+/** @type {string[]} */
 const roots = []
 after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }) })
 
-/** Writes the given files (relative path → content) under a fresh directory. */
+/**
+ * Writes the given files (relative path → content) under a fresh directory.
+ * @param {Record<string, string>} files
+ */
 function fixtureRoot(files) {
   const root = mkdtempSync(join(tmpdir(), 'web-fixture-'))
   roots.push(root)
@@ -139,6 +143,7 @@ describe('loadPages', () => {
 
 describe('fetch log', () => {
   it('logs the canonical URL of a served page, and a quoted URL for a 404', async () => {
+    /** @type {string[]} */
     const lines = []
     const logged = createFixtureFetchProvider(loadPages(fixtureRoot({ 'docs.example.com/a.html': 'a' })), line => lines.push(line))
     await logged.fetch({ url: 'http://docs.example.com/a.html?x=1' })
@@ -152,14 +157,15 @@ describe('fetch log', () => {
 
 describe('fixture search provider', () => {
   const pages = loadPages(fixtureRoot({ 'docs.example.com/a.html': 'a', 'forum.example.org/b.html': 'b' }))
-  const entry = (url, terms) => ({ url, title: `title of ${url}`, snippet: `snippet of ${url}`, terms })
-  const indexFile = entries => join(fixtureRoot({ 'search.json': JSON.stringify(entries) }), 'search.json')
+  const entry = (/** @type {string} */ url, /** @type {string[]} */ terms) => ({ url, title: `title of ${url}`, snippet: `snippet of ${url}`, terms })
+  const indexFile = (/** @type {unknown} */ entries) => join(fixtureRoot({ 'search.json': JSON.stringify(entries) }), 'search.json')
 
   it('returns every entry with a term in the query, ignoring case, in index order, and logs each', async () => {
     const index = loadSearchIndex(indexFile([
       entry('https://docs.example.com/a.html', ['lantern']),
       entry('https://forum.example.org/b.html', ['signing key', 'rotate']),
     ]), pages)
+    /** @type {string[]} */
     const lines = []
     const search = createFixtureSearchProvider(index, line => lines.push(line))
     assert.deepEqual(await search.search({ query: 'How do I ROTATE the Lantern signing key?' }), {

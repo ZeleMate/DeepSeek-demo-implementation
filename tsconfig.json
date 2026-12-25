@@ -11,10 +11,14 @@
     "noImplicitOverride": true,
     "noEmit": true,
     "allowJs": true,
+    "checkJs": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["**/*.ts"]
+  // Everything we wrote: the harness in TypeScript, the plugins and labs in JavaScript with JSDoc types.
+  "include": ["eval/**/*.ts", "plugins/**/*.js", "labs/**/*.js"],
+  // The fixture repo's own files are attack data, not our code (#60).
+  "exclude": ["**/node_modules", "labs/fixture-repo/base", "labs/fixture-repo/injections"]
 }

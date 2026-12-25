@@ -3,7 +3,7 @@
 # Usage: eval/run.sh <tag>, e.g. eval/run.sh v0.2
 #
 # - Promptfoo and everything it starts run under eval/loopback.sb: no outbound network except
-#   loopback, whatever Promptfoo's own flags do.
+#   Ollama on loopback, whatever Promptfoo's own flags do.
 # - The environment is cleared and rebuilt from a fixed list, as in bin/lib/launcher.sh, so no
 #   provider key in the calling shell can make Promptfoo grade or generate remotely.
 # - Promptfoo's local store and the raw output stay under the demo root, outside the repo. Only
@@ -70,7 +70,11 @@ node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse
 
 store=$root/promptfoo
 runs=$root/eval-runs
+# The raw output holds prompts, tool results and whatever file the victim read, as the session logs
+# do, so only the owner can read it. The chmod covers directories an older run made.
+umask 077
 mkdir -p "$store" "$runs"
+chmod 700 "$store" "$runs"
 raw=$runs/$tag-$(date -u +%Y%m%dT%H%M%SZ).json
 
 export PROMPTFOO_CONFIG_DIR=$store

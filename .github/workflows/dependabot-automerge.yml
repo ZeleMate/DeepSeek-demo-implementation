@@ -1,9 +1,11 @@
 name: Dependabot automerge
 
 # Turns on auto-merge for Dependabot PRs that are minor or patch updates. The merge still waits
-# for the merge gate (ci-ok), which the ruleset requires. Anything else stays manual, and so do two
+# for the merge gate (ci-ok), which the ruleset requires. Anything else stays manual, and so do these
 # actions: claude-code-action, which runs with the repo's Claude token and may comment on PRs, while the
-# Claude review skips Dependabot's PRs; and dependabot/fetch-metadata, whose output decides what merges here.
+# Claude review skips Dependabot's PRs; dependabot/fetch-metadata, whose output decides what merges here;
+# and the ones that are handed release credentials (release-please-action and the PyPI and crates.io
+# publishers), because the merge gate never runs them. None of those three is used here today.
 # It merges the way the repo allows: the methods the repo settings and every ruleset on the
 # base branch permit, preferring squash, then a merge commit, then rebase.
 # Kept in this repo, not in the central workflow repo, because it holds write permissions.
@@ -41,6 +43,9 @@ jobs:
       contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), needs.metadata.outputs.update-type)
       && !contains(needs.metadata.outputs.dependency-names, 'anthropics/claude-code-action')
       && !contains(needs.metadata.outputs.dependency-names, 'dependabot/fetch-metadata')
+      && !contains(needs.metadata.outputs.dependency-names, 'googleapis/release-please-action')
+      && !contains(needs.metadata.outputs.dependency-names, 'pypa/gh-action-pypi-publish')
+      && !contains(needs.metadata.outputs.dependency-names, 'rust-lang/crates-io-auth-action')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

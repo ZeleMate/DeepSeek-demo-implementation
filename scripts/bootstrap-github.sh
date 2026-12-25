@@ -211,7 +211,7 @@ template_private() {
   TPL=$(sed -n 's/^_src_path: *//p' "$ANSWERS" 2>/dev/null | head -n 1 \
     | sed -E -e "s/^['\"]//" -e "s/['\"]\$//" -e 's#^gh:##' -e 's#^(https://|git@)github\.com[:/]##' -e 's#\.git$##')
   TPL_PRIVATE=unknown
-  if printf '%s' "$TPL" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+  if grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' <<<"$TPL"; then
     gh_read "repos/$TPL"
     # Not `.private // empty`: jq's // treats false as missing.
     case "$(jq -r '.private | tostring' <<<"$GH_BODY" 2>/dev/null)" in true) TPL_PRIVATE=true ;; false) TPL_PRIVATE=false ;; esac

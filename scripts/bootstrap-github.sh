@@ -14,7 +14,9 @@ set -euo pipefail
 OWNER="ZeleMate"
 REPO="DeepSeek-demo-implementation"
 VISIBILITY="public"
-DESCRIPTION="A personal, learning-first agent harness in TypeScript"
+# Single-quoted, so a backtick or $ in the description stays text.
+# shellcheck disable=SC2016
+DESCRIPTION='A personal, learning-first agent harness in TypeScript'
 ANSWERS=".copier-answers.yml"
 SETTINGS=.github/settings-requirements.json
 SECRETS=.github/secret-requirements.json

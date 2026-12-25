@@ -1,4 +1,4 @@
-# uv at one pinned version, from its verified release archive, for the CI tools in .github/tools.
+# uv at one pinned version, from its verified release archive, for the CI tools in .copier.
 # astral-sh/setup-uv isn't on this repo's Actions allowlist. Bump the version and SHA-256 together;
 # Dependabot doesn't track them. Callers run "$RUNNER_TEMP/uv": it stays off PATH, so no step
 # writes to $GITHUB_PATH.

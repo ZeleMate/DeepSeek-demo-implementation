@@ -38,7 +38,7 @@ These are the rules the checks cannot fully catch.
 - **Dependencies.** Check that a package is real and maintained before adding it. Use `pnpm add`, never edit the lockfile by hand, and don't bypass the 7-day cooldown.
 - **Don't weaken CI.** No removed checks, no `continue-on-error`, no unpinned actions, no `pull_request_target`.
 - **Guards.** `.claude/settings.json` stops Claude Code from reading `.env*` and key files and from editing `uv.lock` by hand, and asks before an edit to `.copier-answers.yml`. When a rule stops you, don't look for another way to do the same thing; say what you wanted to do and ask. It has no rules for shell commands: your coding agent's own permission mode decides those. The boundary is GitHub's settings and what the credentials on the machine allow.
-- **Template updates.** `.copier-answers.yml` records the template version. Take updates with `uv run --no-build --project .github/tools copier update --trust` (the Copier version locked there) and merge them file by file, keeping the choices ADR 0016 lists.
+- **Template updates.** `.copier-answers.yml` records the template version. Take updates with `uv run --no-build --project .copier copier update --trust` (the Copier version locked there) and merge them file by file, keeping the choices ADR 0016 lists.
 
 ## Writing
 

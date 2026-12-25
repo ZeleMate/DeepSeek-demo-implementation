@@ -1,5 +1,5 @@
 ---
-status: accepted; Semgrep removed for CodeQL default setup 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/129); one branch since 2026-11-20; template version and TypeScript checks updated 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
+status: accepted; Semgrep removed for CodeQL default setup 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/129); one branch since 2026-11-20; template version and TypeScript checks updated 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247); CI tools lock in `.copier/` 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/252)
 ---
 
 # Adopt the repo template and keep this repo's stricter choices
@@ -44,3 +44,5 @@ _Amended 2026-11-20:_ `development` is retired. Every PR now merges into `main` 
 _Amended 2026-12-22 ([#247](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)):_ three points above are out of date. The template version is the one in `.copier-answers.yml`, not v0.3.0. TypeScript came with the eval harness (ADR 0011), and `pnpm check:eval` type-checks and tests it in the hooks and CI; there is still no lint or coverage. The template's Dependabot auto-merge is in use (ADR 0014).
 
 _Amended 2026-12-24 ([#250](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/250)):_ `.claude/settings.json` has no rules for shell commands any more, and the template's `guard.sh` hook is gone. The owner leaves commands to the coding agent's own permission mode. That covers the rules we had added ourselves: the macOS `security` tool, deleting remote branches, skipping hooks and `gh pr merge --admin`. `AGENTS.md` states those limits as instructions, and nothing local enforces them. The rules for reading and editing files stay.
+
+_Amended 2026-12-25 ([#252](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/252), template v3.0.0):_ the CI tools lock is in `.copier/`, not `.github/tools/`, because Dependabot can't open uv pull requests under `.github/` ([repo-template#180](https://github.com/ZeleMate/repo-template/pull/180)).

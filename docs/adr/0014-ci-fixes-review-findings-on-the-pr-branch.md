@@ -1,5 +1,5 @@
 ---
-status: reversed 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/126); reviews read only trusted authors' text 2026-11-07 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/120); Dependabot auto-merge may write contents 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)
+status: reversed 2026-11-08 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/126); reviews read only trusted authors' text 2026-11-07 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/120); Dependabot auto-merge may write contents 2026-12-22 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247); updates of the Claude action wait for the owner 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/252)
 ---
 
 # CI fixed the Claude review findings on the PR branch (reversed)
@@ -63,3 +63,5 @@ All three Claude jobs run on the owner's Claude subscription through `CLAUDE_COD
 Decided in [ZeleMate/DeepSeek-demo-implementation#94](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/94), after trials on [ZeleMate/forge-lab#59](https://github.com/ZeleMate/forge-lab/issues/59), [#60](https://github.com/ZeleMate/forge-lab/issues/60) and [#61](https://github.com/ZeleMate/forge-lab/issues/61).
 
 _Amended 2026-12-22 ([#247](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/247)):_ "no CI job holds `contents: write`" is no longer true. A template update brought `dependabot-automerge.yml`, which holds `contents: write` and `pull-requests: write`. It turns on auto-merge for Dependabot's non-major updates, and they merge once `ci-ok` passes, with no human review. It runs only on PRs Dependabot opened, checks out no code and runs no model. So the rule this ADR keeps is narrower: no job that runs a model can push. A merge made with that job's token starts no push workflow, so `main-check.yml` runs our own jobs on `main` every week. The owner accepted this risk on 2026-12-22, including for updates to the actions that run the Claude reviews.
+
+_Amended 2026-12-25 ([#252](https://github.com/ZeleMate/DeepSeek-demo-implementation/pull/252)):_ auto-merge is narrower since template v3.0.0. It takes only updates that Dependabot reports as minor or patch, and updates of `claude-code-action` wait for the owner. So the risk accepted on 2026-12-22 no longer includes updates to the action that runs the Claude reviews.

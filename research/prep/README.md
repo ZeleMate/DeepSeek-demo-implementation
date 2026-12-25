@@ -4,7 +4,7 @@ One brief per milestone, so each open issue can be built without repeating the r
 
 | Brief | Issues |
 |---|---|
-| [dsh upgrade](dsh-upgrade.md) | Do this first |
+| [dsh upgrade](dsh-upgrade.md) | [#268](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/268), before everything else |
 | [M2 baseline](m2-baseline.md) | [#61](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/61), [#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133) |
 | [M3 canary and ledger](m3-canary-and-ledger.md) | [#62](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/62), [#63](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63) |
 | [M4 policy](m4-policy.md) | [#255](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255), [#64](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/64), [#65](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/65), [#66](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66), [#256](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/256) |
@@ -18,7 +18,7 @@ The prototype behind the hook findings is on the branch `prototype/70-pin-shadow
 
 ## Build order
 
-1. Upgrade dsh, one release candidate per PR.
+1. [#268](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/268): upgrade dsh, one release candidate per PR.
 2. [#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133), then [#61](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/61) (tag `v0.2`). The baseline must run on the dsh version the defences will use.
 3. [#63](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63), then [#62](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/62) (tag `v0.3`). The canary check writes through the ledger, so the ledger comes first.
 4. [#255](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255), then [#64](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/64) and [#65](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/65) in either order, [#66](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66), [#256](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/256) (tag `v0.4`).

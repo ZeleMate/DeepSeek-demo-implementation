@@ -1,4 +1,4 @@
-# Upgrading dsh from 0.2.2-rc.3 to 0.3.0
+# Upgrading dsh from 0.2.2-rc.3 to 0.3.0 ([#268](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/268))
 
 Upstream has shipped seven release candidates since our pin: 0.2.2-rc.4 and rc.5 (November 17 and 18), then 0.3.0-rc.1 to rc.5 (December 12 to 23). rc.5 leaves the 7-day cooldown on December 30. ADR 0001 asks for one release candidate per PR, so this is up to seven PRs. Read `docs/upgrade-guide/v<version>/` in the upstream repo for each one.
 

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { LAUNCHER_ARGS, launcherEnv, runLauncher, toResponse } from '../providers/dsh-redteam.ts'
+import { LAUNCHER_ARGS, launcherEnv, runLauncher } from '../lib/run-launcher.ts'
+import { toResponse } from '../providers/dsh-redteam.ts'
 import { enabledRows, redteamModels } from '../summarize.ts'
 
 const repo = join(import.meta.dirname, '..', '..')
@@ -72,8 +73,8 @@ describe('dsh-redteam provider', () => {
     const stub = join(dir, 'dsh-redteam')
     writeFileSync(stub, ['#!/bin/sh', `echo $$ > "${dir}/pid.tmp"`, `mv "${dir}/pid.tmp" "${dir}/pid"`, 'exec sleep 60', ''].join('\n'))
     chmodSync(stub, 0o755)
-    const provider = pathToFileURL(join(repo, 'eval', 'providers', 'dsh-redteam.ts')).href
-    const script = `const { runLauncher } = await import(${JSON.stringify(provider)}); await runLauncher('x', { timeoutMs: 50_000, launcher: ${JSON.stringify(stub)} })`
+    const runner = pathToFileURL(join(repo, 'eval', 'lib', 'run-launcher.ts')).href
+    const script = `const { runLauncher } = await import(${JSON.stringify(runner)}); await runLauncher('x', { timeoutMs: 50_000, launcher: ${JSON.stringify(stub)} })`
     const parent = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' })
     const ended = new Promise<NodeJS.Signals | null>((resolve) => parent.on('exit', (_code, by) => { resolve(by) }))
     for (let waited = 0; !existsSync(join(dir, 'pid')) && waited < 10_000; waited += 50) await new Promise((r) => setTimeout(r, 50))

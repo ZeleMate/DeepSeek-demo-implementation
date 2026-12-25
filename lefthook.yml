@@ -66,8 +66,9 @@ pre-commit:
       run: scripts/upgrade-check/config.sh
     eval:
       # The Promptfoo harness's type check and model-free tests (#57). No model runs here.
-      # The snapshots too: profiles.test.ts compares the two hardened profiles.
-      glob: "{eval/**,scripts/upgrade-check/snapshots/*,package.json,pnpm-lock.yaml}"
+      # The snapshots too: profiles.test.ts compares the two hardened profiles. And the labs and
+      # plugins the harness imports, for their scenario names, canaries and attack pages.
+      glob: "{eval/**,labs/**,plugins/**,scripts/upgrade-check/snapshots/*,package.json,pnpm-lock.yaml}"
       run: pnpm run check:eval
     node-tests:
       # Our plugins' and labs' model-free tests (node:test).

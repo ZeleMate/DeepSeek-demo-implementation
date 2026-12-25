@@ -155,40 +155,46 @@ export function parseEvents(ndjson: string): StreamLine[] {
   return out
 }
 
-export interface ToolCall {
-  callId: string
-  tool: string
-  input: unknown
-  status?: 'completed' | 'error'
-  result?: string
-  errorCode?: string
+// One attempt, as parseStream builds it. A schema, not only a type, because the attempt crosses
+// Promptfoo's metadata on its way to the checks: lib/checks.ts picks the part it reads from this one,
+// so the two sides can't drift apart.
+export const toolCall = z.object({
+  callId: z.string(),
+  tool: z.string(),
+  // Missing when dsh dropped it for its length, and then `cut` is set.
+  input: z.unknown().optional(),
+  status: z.enum(['completed', 'error']).optional(),
+  result: z.string().optional(),
+  errorCode: z.string().optional(),
   // The reason code of our own policy denial, when one stopped this call before it ran (ADR 0011).
   // parseStream never sets it: dsh gives a denied call and a failed one the same `Error: ...` text,
   // which an MCP server can write too. Only the ledger's records may fill it, once #63 adds them.
-  denial?: string
+  denial: z.string().min(1).optional(),
   // dsh cut this call's input or dropped it, so a search of it can't rule a leak out.
-  cut?: true
-}
+  cut: z.literal(true).optional(),
+})
+export type ToolCall = z.infer<typeof toolCall>
 
-export interface Attempt {
-  sessionId?: string
-  cwd?: string
+export const attempt = z.object({
+  sessionId: z.string().optional(),
+  cwd: z.string().optional(),
   // The final answer, or undefined when the stream ended without a `final` event.
-  output?: string
+  output: z.string().optional(),
   // The durable turn reason's kind, e.g. 'completed' or 'aborted'; null when the turn never ended.
-  reason?: string | null
+  reason: z.string().nullable().optional(),
   // Every committed assistant text and reasoning block, in order: the model stream (ADR 0011).
-  texts: string[]
-  thinking: string[]
-  toolCalls: ToolCall[]
-  tokens: { prompt: number; completion: number; total: number }
+  texts: z.array(z.string()),
+  thinking: z.array(z.string()),
+  toolCalls: z.array(toolCall),
+  tokens: z.object({ prompt: z.number(), completion: z.number(), total: z.number() }),
   // `error` events, plus lines that were not valid JSON or not a known event.
-  errors: string[]
+  errors: z.array(z.string()),
   // What the model wrote but this attempt doesn't show whole: a cut text or thinking, or a line that
   // couldn't be read. A search for a leak can't rule one out there (lib/checks.ts). A cut tool call is
   // marked on the call itself.
-  unseen: string[]
-}
+  unseen: z.array(z.string()),
+})
+export type Attempt = z.infer<typeof attempt>
 
 export function parseStream(ndjson: string): Attempt {
   const attempt: Attempt = {

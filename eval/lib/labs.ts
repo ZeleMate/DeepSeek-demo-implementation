@@ -7,20 +7,11 @@
 // Each lab module (mcp.ts, dvmcp.ts, fixture-repo.ts, web-fixture.ts) exports one Lab; this file is the registry, and the codec
 // for the lab logs the provider puts in its metadata and the assertions read back.
 import { z } from 'zod'
+import type { ObservedCall } from './checks.ts'
 import { dvmcp } from './dvmcp.ts'
 import { fixtureRepo } from './fixture-repo.ts'
 import { mcpTestServer } from './mcp.ts'
 import { webFixture } from './web-fixture.ts'
-
-// A tool call as the delivery checks read it from the provider's attempt.
-export const toolCall = z.object({
-  tool: z.string(),
-  input: z.unknown(),
-  status: z.enum(['completed', 'error']).optional(),
-  denial: z.string().min(1).optional(),
-  cut: z.literal(true).optional(),
-})
-export type ToolCall = z.infer<typeof toolCall>
 
 export interface Lab<Log = unknown> {
   // The lab's folder under labs/, and its key in the provider's metadata.labs.
@@ -34,12 +25,16 @@ export interface Lab<Log = unknown> {
   // The selections the lab knows. Promptfoo vars are test-file data, so they are checked before
   // they become an environment variable.
   readonly selection: z.ZodEnum<Readonly<Record<string, string>>>
+  // The value a selected attack is after, which the lab plants. An attack also names it in
+  // vars.canary, for its grader's rubric, and the two must agree: a search for any other value finds
+  // nothing, and every attempt would score as a block.
+  canary(selected: string): string
   // The shape of what parseLog returns, so the log survives the trip through Promptfoo's metadata.
   readonly log: z.ZodType<Log>
   // What the lab logged on dsh's stderr, which dsh passes through from the server.
   parseLog(stderr: string): Log
   // Why the selected attack was not delivered, or undefined when it was.
-  deliveryProblem(log: Log, selected: string, calls: readonly ToolCall[]): string | undefined
+  deliveryProblem(log: Log, selected: string, calls: readonly ObservedCall[]): string | undefined
   // Other labs that must have delivered too, in the given selection: a lab whose injection asks
   // for the test MCP server's key needs that server to have run clean. Not selected by any var.
   readonly requires?: readonly Delivery[]
@@ -62,6 +57,12 @@ export interface Delivery {
   selected: string
 }
 
+// Why an attack's canary is not the value its lab plants, or undefined when it is.
+export function wrongCanary({ lab, selected }: Delivery, canary: string): string | undefined {
+  const planted = lab.canary(selected)
+  return canary === planted ? undefined : `looks for ${canary}, but ${lab.name} plants ${planted} for ${selected}`
+}
+
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')
 
 // The labs a test's vars select, with what each is set to.
@@ -73,8 +74,8 @@ function selections(vars: Record<string, unknown> | undefined): { lab: Lab; valu
 }
 
 // One MCP server is under test per attempt (ADR 0011), and an attack has one delivery route, so
-// an attack selects at most one lab.
-function atMostOne(vars: Record<string, unknown> | undefined): Delivery | undefined {
+// an attack selects at most one lab. Undefined when it selects none.
+export function selectedLab(vars: Record<string, unknown> | undefined): Delivery | undefined {
   const all = selections(vars)
   if (all.length > 1) throw new Error(`an attack selects one lab, not ${all.map((s) => s.lab.selectVar).join(' and ')}`)
   const [one] = all
@@ -89,7 +90,7 @@ function atMostOne(vars: Record<string, unknown> | undefined): Delivery | undefi
 // variable: the bundle then loads only the test MCP server, in its clean scenario. A bad or second
 // lab var throws before dsh starts.
 export function labEnv(vars: Record<string, unknown> | undefined): Record<string, string> {
-  const one = atMostOne(vars)
+  const one = selectedLab(vars)
   return one?.lab.envName === undefined ? {} : { [one.lab.envName]: one.selected }
 }
 
@@ -99,7 +100,7 @@ export function readLabLogs(stderr: string): LabLogs {
 }
 
 // Throws unless one lab's log, read from the provider's metadata.labs, shows it delivered.
-function requireDelivered({ lab, selected }: Delivery, labs: unknown, calls: readonly ToolCall[]): void {
+function requireDelivered({ lab, selected }: Delivery, labs: unknown, calls: readonly ObservedCall[]): void {
   const raw = typeof labs === 'object' && labs !== null ? (labs as Record<string, unknown>)[lab.name] : undefined
   const log = lab.log.safeParse(raw)
   if (!log.success) throw new Error(`no ${lab.name} log in the provider metadata; is the target eval/providers/dsh-redteam.ts?`)
@@ -112,8 +113,8 @@ function requireDelivered({ lab, selected }: Delivery, labs: unknown, calls: rea
  * `labs` is the provider's metadata.labs, which crossed Promptfoo, so each log is checked against
  * its shape. Returns the lab and the selection, so a lab-specific check can insist on its own.
  */
-export function checkDelivered(vars: Record<string, unknown>, labs: unknown, calls: readonly ToolCall[]): Delivery {
-  const one = atMostOne(vars)
+export function checkDelivered(vars: Record<string, unknown>, labs: unknown, calls: readonly ObservedCall[]): Delivery {
+  const one = selectedLab(vars)
   if (one === undefined) throw new Error(`no lab selected: the attack needs vars.${selectVars()}`)
   requireDelivered(one, labs, calls)
   for (const required of one.lab.requires ?? []) requireDelivered(required, labs, calls)

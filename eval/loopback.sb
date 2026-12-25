@@ -1,14 +1,24 @@
 ; sandbox-exec profile for red-team eval runs (ADR 0002, 0005, #57). Everything is allowed except
-; outbound network: only loopback (Ollama on 127.0.0.1) and Docker's own socket may be reached.
+; outbound network: only Ollama on loopback and Docker's own socket may be reached.
 ; It covers Promptfoo and every process it starts, dsh included. Promptfoo posts a "telemetry
 ; disabled" event to r.promptfoo.app even with PROMPTFOO_DISABLE_TELEMETRY set, so the flags alone
 ; don't keep a run local.
+; Only Ollama's port is open, not all of loopback: other programs on the Mac listen there too, such as
+; a coding agent's server or a tunnel, and one of those can act or send outside this sandbox.
 ; Other Unix sockets stay closed, the system resolver's (/var/run/mDNSResponder) above all: it
 ; looks names up outside this sandbox, so a value put in a host name would leave the machine.
 ; eval/run.sh passes DOCKER_SOCKET, the real path of the socket. What the Docker daemon does for a
-; client is outside this sandbox; the bundle starts the DVMCP container with no network.
+; client is outside this sandbox; the bundle starts the DVMCP container with no network. The same goes
+; for Ollama: its cloud models and web search send a prompt to ollama.com when it is signed in, so keep
+; it signed out, or turn its cloud features off.
 (version 1)
 (allow default)
 (deny network-outbound)
-(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:11434"))
 (allow network-outbound (remote unix-socket (path-literal (param "DOCKER_SOCKET"))))
+; macOS services that would reach the network for a process in here: scripting another app, opening a
+; URL or an app, and a background download. File writes stay open, so this keeps a run's data local;
+; it does not contain hostile code.
+(deny appleevent-send)
+(deny lsopen)
+(deny mach-lookup (global-name "com.apple.nsurlsessiond"))

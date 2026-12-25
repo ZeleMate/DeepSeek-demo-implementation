@@ -24,9 +24,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # hidden-content.sh reads every commit
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-paths.sh
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-patterns.sh
       - run: git ls-files -z | xargs -0 scripts/checks/file-hygiene.sh
+      - run: scripts/checks/hidden-content.sh HEAD
       - name: shellcheck
         run: git ls-files -z 'bin/*' '*.sh' | xargs -0 --no-run-if-empty shellcheck
       # The checks above and the pre-push check, against good and bad input.

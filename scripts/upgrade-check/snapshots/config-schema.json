@@ -9743,7 +9743,7 @@
           ],
           "properties": {
             "cwd": {
-              "default": "/private<root>/workspace/job",
+              "default": "<root>/workspace/job",
               "anyOf": [
                 {
                   "type": [

@@ -66,7 +66,7 @@ sandboxed='require("node:net").connect("/var/run/mDNSResponder")
 node -e "$sandboxed" || refuse "not running in the network sandbox; start $me without DSH_EVAL_CLEAN_ENV"
 
 # A set that would score wrongly stops here, not after hours of attempts.
-node "$repo/eval/lib/attack-set.ts" || refuse "fix eval/promptfooconfig.yaml first"
+node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse "fix eval/promptfooconfig.yaml first"
 
 store=$root/promptfoo
 runs=$root/eval-runs

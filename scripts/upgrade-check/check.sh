@@ -35,9 +35,6 @@ if [[ "$(printf '%s\n' "$pi_ai" | grep -c .)" -ne 1 ]] || [[ $pi_ai != *patch_ha
   fail "pi-ai is not a single patched copy"
 fi
 
-step "Typecheck and tests"
-(cd "$repo" && pnpm run check:eval && pnpm run check:node) || fail "typecheck or tests"
-
 # Runs one of the checks CI also runs on every PR, and adds each FAIL line it prints to the summary,
 # so an upgrade PR sees every failure in one place.
 part() {
@@ -55,6 +52,10 @@ part() {
 
 step "Config dumps and schema against their snapshots"
 if $update; then part config.sh --update; else part config.sh; fi
+
+# After the config step, so with --update the tests read the new snapshots (eval/test/profiles.test.ts).
+step "Typecheck and tests"
+(cd "$repo" && pnpm run check:eval && pnpm run check:node) || fail "typecheck or tests"
 
 # rows.sh compares each profile's enabled rows with its hand-kept list. It never writes the lists,
 # so --update can't either: a new row needs a hand edit, there or in the bundle (ADR 0003).

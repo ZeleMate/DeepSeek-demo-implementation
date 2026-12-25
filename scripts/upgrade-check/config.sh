@@ -23,11 +23,13 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
 # Prints one launcher's dump. Each gets a throwaway DSH_DEMO_ROOT of its own, so they can run at the
-# same time. The schema embeds the working directory as a default; the root is dropped from it.
+# same time. The schema embeds the working directory as a default, so the root is replaced by <root>:
+# first as dsh resolves it, since macOS's /var is a link to /private/var and Linux's /tmp is no link.
 dump() {
-  local own=$root/$1.root launcher=$2 flag=$3
+  local own=$root/$1.root launcher=$2 flag=$3 real
   mkdir "$own"
-  DSH_DEMO_ROOT=$own DSH_DEMO_NO_KEYS=1 "$launcher" "$flag" 2>"$root/$1.err" | sed "s#$own#<root>#g" >"$root/$1"
+  real=$(cd "$own" && pwd -P)
+  DSH_DEMO_ROOT=$own DSH_DEMO_NO_KEYS=1 "$launcher" "$flag" 2>"$root/$1.err" | sed -e "s#$real#<root>#g" -e "s#$own#<root>#g" >"$root/$1"
 }
 
 # Every launcher in bin/, so a new profile without a snapshot fails instead of going unchecked.

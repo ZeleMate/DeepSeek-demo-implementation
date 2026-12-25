@@ -32,7 +32,7 @@ There is no tool literally named `start()` or `stop()` at the tag. The tool cata
 
 No. Both families are on in the job profile. [verified]
 
-I ran `pnpm install --frozen-lockfile`, then `bin/dsh-job --dump-config` with a throwaway `DSH_DEMO_ROOT` and `DSH_DEMO_NO_KEYS=1`. No model was called and no key was read. The dump is byte-identical to `scripts/upgrade-check/snapshots/config.yml` once the root path is normalised. It contains, all enabled:
+I ran `pnpm install --frozen-lockfile`, then `bin/dsh-job --dump-config` with a throwaway `DSH_DEMO_ROOT` and `DSH_DEMO_NO_KEYS=1`. No model was called and no key was read. The dump is byte-identical to `scripts/upgrade-check/snapshots/config.yml` (now `job.yml`) once the root path is normalised. It contains, all enabled:
 
 - `jobs` (`@deepseek-ai/dsh-jobs-local`), line 68
 - `tool-bash`, disabled only on win32, line 211

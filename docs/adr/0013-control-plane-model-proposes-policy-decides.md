@@ -1,5 +1,5 @@
 ---
-status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131)
+status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131); dsh freezes a call's arguments before policy runs, checked 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255)
 ---
 
 # The model proposes, a control plane decides, an executor acts
@@ -108,5 +108,7 @@ Every Cordis plugin runs with full harness privileges, and provider keys live in
 - ADR 0003, ADR 0011 and ADR 0012 are amended to match.
 - "Defence" now means a detector or rule feeding a policy decision (CONTEXT.md).
 - **v1 has no per-run token cap.** dsh can't count tokens live, so a long run is stopped only by the per-turn tool-call cap and the provider spending caps.
+
+_Amended 2026-12-25 ([#255](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255)):_ dsh does freeze a call's arguments before policy runs. On 0.2.2-rc.3 and 0.3.0-rc.4, a `tools/pre-execute` listener that writes to them gets an error. So the canonical hash can be computed in that listener. The approval hash stays: it is still the evidence of what was approved, and the key an out-of-process executor would check. Details: research/prep/m4-policy.md.
 
 Decided in [Control plane: model proposes, policy decides](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/90). Research: research/control-plane-zero-trust.md.

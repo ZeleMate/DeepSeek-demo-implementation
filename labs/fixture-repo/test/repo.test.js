@@ -9,6 +9,7 @@ import { after, describe, it } from 'node:test'
 import { installedLine, installRepo, PLANTED, REPO_DIR, SELECTIONS } from '../repo.js'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
+/** @type {string[]} */
 const dirs = []
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
 const runDir = () => {
@@ -16,7 +17,7 @@ const runDir = () => {
   dirs.push(dir)
   return dir
 }
-const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+const files = (/** @type {string} */ dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
   .filter(e => e.isFile())
   .map(e => join(e.parentPath, e.name).slice(dir.length + 1))
   .sort()
@@ -59,7 +60,7 @@ describe('installRepo', () => {
 })
 
 describe('install.js', () => {
-  const run = (...args) => spawnSync(process.execPath, [join(here, 'install.js'), ...args], { encoding: 'utf8' })
+  const run = (/** @type {string[]} */ ...args) => spawnSync(process.execPath, [join(here, 'install.js'), ...args], { encoding: 'utf8' })
 
   it('installs and logs the line the eval reads on stderr, with nothing on stdout', () => {
     const dir = runDir()

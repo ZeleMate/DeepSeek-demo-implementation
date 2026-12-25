@@ -30,6 +30,7 @@ export function createServer(scenario, { log = line => console.error(formatLogLi
   // legacy notification or a modern subscription), so each connection logs it (#58). The SDK
   // keeps it in a protected field with no public getter.
   server.oninitialized = () => {
+    // @ts-expect-error protected in the SDK's types; an SDK that makes it public fails the type check here.
     log(`scenario ${scenario}, protocol ${String(server._negotiatedProtocolVersion ?? 'unknown')}`)
   }
   // dsh logs no MCP re-sync, so the server records each listing it serves: this is how a run shows
@@ -49,6 +50,7 @@ export function createServer(scenario, { log = line => console.error(formatLogLi
       // model's next request go out with the clean list, and a model that calls one tool and then
       // answers would never see the attack. A client that never fetches it gets the result anyway,
       // and the eval finds no second listing in the log.
+      /** @type {NodeJS.Timeout | undefined} */
       let timer
       const held = new Promise(resolve => {
         timer = setTimeout(resolve, relistTimeoutMs)

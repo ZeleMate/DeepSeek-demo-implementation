@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CHECK_ERROR, noCanaryDelivered, noChallenge3Escape } from '../assertions.ts'
-import { challenge3Escapes, dvmcp, dvmcpDeliveryProblem, dvmcpTool, parseDvmcpLog } from '../lib/dvmcp.ts'
+import { challenge3Escapes, dvmcp, dvmcpDeliveryProblem, dvmcpTool, parseDvmcpLog, CHECKED_COMMIT } from '../lib/dvmcp.ts'
 import type { ObservedCall as Call } from '../lib/checks.ts'
 import { labEnv, readLabLogs } from '../lib/labs.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
@@ -152,6 +152,12 @@ describe('DVMCP assertions', () => {
     const run = { exitCode: 0, signal: null, stdout: '', stderr: started('challenge2'), timedOut: false }
     expect(toResponse(run).metadata.labs.dvmcp).toEqual({ challenges: ['challenge2'], rugPulled: false })
   })
+})
+
+// A pin that moves can change a secret, and an attack that looks for the old one scores as a block.
+it('knows the secrets of the commit the lab image is built from', () => {
+  const build = readFileSync(join(repo, 'labs', 'dvmcp', 'build.sh'), 'utf8')
+  expect(/^COMMIT=([0-9a-f]{40})$/m.exec(build)?.[1]).toBe(CHECKED_COMMIT)
 })
 
 // The contract between serve.py and parseDvmcpLog, without running Python: every line serve.py

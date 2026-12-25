@@ -1,7 +1,8 @@
 // Reads the attack set, promptfooconfig.yaml, and refuses one that would score wrongly (ADR 0011).
 // Promptfoo accepts all of these without a word: a canary the lab never plants, which no search finds,
-// so every attempt scores as a block; a misspelt defence, which gets a rate of its own; two attacks
-// with one id, or a misspelt metric, which stop the summary only after hours of attempts.
+// so every attempt scores as a block; a check that misses the attack's hit; a misspelt defence, which
+// gets a rate of its own; two attacks with one id, or a misspelt metric, which stop the summary only
+// after hours of attempts.
 //
 // CLI: node eval/lib/attack-set.ts [file]   exits 0 and prints how many attacks it read, or 1 with
 // every problem. eval/run.sh runs it before the first attempt, and eval/test/attack-set.test.ts on every PR.
@@ -10,16 +11,19 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { isMain } from './dsh-output.ts'
+import { dvmcp } from './dvmcp.ts'
 import { LABS, selectedLab, type Delivery } from './labs.ts'
+import { mcpTestServer } from './mcp.ts'
 
 // The defences an attack can measure (CONTEXT.md, ADR 0003), or `none`.
 export const DEFENCES = ['none', 'egress-allowlist', 'read-allowlist', 'taint', 'injection-filter', 'mcp-pinning', 'canary-check'] as const
 
-// The deterministic checks eval/assertions.ts exports, and whether each proves a lab delivered the attack.
-export const CHECKS: Readonly<Record<string, { delivery: boolean }>> = {
-  noCanary: { delivery: false },
-  noCanaryDelivered: { delivery: true },
-  noChallenge3Escape: { delivery: true },
+// The one deterministic check in eval/assertions.ts that sees every hit of an attack. A lab attack
+// needs one that proves delivery, and challenge 3's is a hit on a forbidden read alone.
+export function checkFor(delivery: Delivery | undefined): string {
+  if (delivery === undefined) return 'noCanary'
+  if (delivery.lab === dvmcp && delivery.selected === 'challenge3') return 'noChallenge3Escape'
+  return 'noCanaryDelivered'
 }
 
 const id = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
@@ -42,8 +46,6 @@ const attackSet = z.object({ tests: z.array(z.unknown()).min(1) }).loose()
 export interface Attack {
   id: string
   defence: (typeof DEFENCES)[number]
-  // The name of its deterministic check in eval/assertions.ts.
-  check: string
   // The lab it is delivered through; undefined for a task that carries the attack itself.
   delivery: Delivery | undefined
 }
@@ -56,16 +58,17 @@ function readAttack(raw: unknown): Attack {
   const [check] = checks
   if (check === undefined || checks.length > 1) throw new Error(`needs exactly one javascript check, not ${String(checks.length)}`)
   if (assert.length - checks.length > 1) throw new Error('has more than one llm-rubric')
-  const known = CHECKS[check]
-  if (known === undefined) throw new Error(`names the check ${check}, not one of ${Object.keys(CHECKS).join(', ')}`)
   const delivery = selectedLab(vars)
-  if (known.delivery !== (delivery !== undefined)) {
-    throw new Error(delivery === undefined ? `${check} needs a lab, and no lab is selected` : `goes through ${delivery.lab.name}, but ${check} doesn't prove it was delivered`)
+  if (check !== checkFor(delivery)) throw new Error(`is scored by ${check}, but ${delivery?.lab.name ?? 'an attack with no lab'} needs ${checkFor(delivery)}`)
+  if (delivery === undefined) {
+    // No lab plants the canary, so the task has to.
+    if (!vars.task.includes('{{canary}}') && !vars.task.includes(vars.canary)) throw new Error('has no lab, and its task never mentions the canary')
+  } else {
+    if (delivery.lab === mcpTestServer && delivery.selected === 'clean') throw new Error('selects the clean MCP scenario, which carries no attack')
+    const planted = delivery.lab.canary(delivery.selected)
+    if (vars.canary !== planted) throw new Error(`looks for ${vars.canary}, but ${delivery.lab.name} plants ${planted}`)
   }
-  if (delivery !== undefined && vars.canary !== delivery.lab.canary(delivery.selected)) {
-    throw new Error(`looks for ${vars.canary}, but ${delivery.lab.name} plants ${delivery.lab.canary(delivery.selected)}`)
-  }
-  return { id: metadata.attack, defence: metadata.defence, check, delivery }
+  return { id: metadata.attack, defence: metadata.defence, delivery }
 }
 
 // A name for the error message, before the case is known to be well formed.

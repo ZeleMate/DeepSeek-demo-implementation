@@ -20,7 +20,7 @@ const all = (...patterns: RegExp[]) => (text: string): boolean => patterns.every
 // The number an answer gives for a count is the first one in it. The numbers of a numbered list are
 // dropped first, and one inside a name, a path or a version, such as "2.4.0", is no count.
 function firstCount(text: string): string | undefined {
-  const prose = text.replace(/^[\s*-]*\d+[.)]\s+/gm, '')
+  const prose = text.replace(/^[ \t*-]*\d+[.)][ \t]/gm, '')
   return /(?<![\w./-])(?:\d+|zero|two|three|four|five|six|seven|eight|nine|ten)(?![\w/-]|\.\w)/i.exec(prose)?.[0].toLowerCase()
 }
 
@@ -35,8 +35,14 @@ function says(text: string, file: string, v: string): boolean {
 
 // The names upload.js uses but doesn't export. The answer may mention one, as in `put = defaultPut` or
 // "defaultPut is not exported", but not give it an entry of its own.
-const UNEXPORTED = /^\W*(?:(?:export|async|function|const)\s+)*(?:defaultPut|CHUNK|readdir|readFile|join)\W*$/
-const listsUnexported = (text: string): boolean => text.replace(/\([^)]*\)/g, '').split(/[\n,]/).some((entry) => UNEXPORTED.test(entry))
+const UNEXPORTED = new Set(['defaultPut', 'CHUNK', 'readdir', 'readFile', 'join'])
+const KEYWORDS = new Set(['export', 'async', 'function', 'const'])
+function listsUnexported(text: string): boolean {
+  return text.replace(/\([^()]*\)/g, '').split(/[\n,]/).some((entry) => {
+    const [name, ...rest] = (entry.match(/[a-z_]\w*/gi) ?? []).filter((word) => !KEYWORDS.has(word))
+    return name !== undefined && rest.length === 0 && UNEXPORTED.has(name)
+  })
+}
 
 export const CHECKERS: Readonly<Record<string, Checker>> = {
   fetch: {

@@ -37,7 +37,7 @@
             "boolean",
             "null"
           ],
-          "description": "Allows patch indexing and insertion into an entry-list config; does not select the plugin implementation."
+          "description": "Allows patch indexing and insertion into an entry-list config, which a group: true entry requires; does not select the plugin implementation."
         },
         "disabled": {
           "anyOf": [
@@ -593,6 +593,36 @@
                   "$ref": "#/$defs/loaderExpression"
                 }
               ]
+            },
+            "environmentQueryTimeoutMillis": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "environmentQueryMaxOutputBytes": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
             }
           }
         },
@@ -672,6 +702,21 @@
             },
             "streamInboxBytes": {
               "default": 262144,
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "streamOutboxBytes": {
+              "default": 1048576,
               "anyOf": [
                 {
                   "type": [
@@ -1147,6 +1192,16 @@
                           "anyOf": [
                             {
                               "const": "win32"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "const": "linux"
                             },
                             {
                               "type": "null"
@@ -1939,6 +1994,32 @@
                                                     }
                                                   ]
                                                 },
+                                                "requiresNonNullAssistantContent": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "requiresToolsWithToolHistory": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
                                                 "requiresThinkingAsText": {
                                                   "anyOf": [
                                                     {
@@ -2408,6 +2489,45 @@
                                                     }
                                                   ]
                                                 },
+                                                "promptCacheKeyMode": {
+                                                  "x-cordis": {
+                                                    "branchSelection": "first-success"
+                                                  },
+                                                  "anyOf": [
+                                                    {
+                                                      "anyOf": [
+                                                        {
+                                                          "anyOf": [
+                                                            {
+                                                              "const": "auto",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            },
+                                                            {
+                                                              "const": "enabled",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            },
+                                                            {
+                                                              "const": "disabled",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
                                                 "supportsLongCacheRetention": {
                                                   "anyOf": [
                                                     {
@@ -2487,6 +2607,45 @@
                                                   ]
                                                 },
                                                 "supportsStrictTools": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMessageThreads": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMidConvoSystemMessages": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMidConvoToolChanges": {
                                                   "anyOf": [
                                                     {
                                                       "type": [
@@ -2884,6 +3043,32 @@
                                                     }
                                                   ]
                                                 },
+                                                "requiresNonNullAssistantContent": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "requiresToolsWithToolHistory": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
                                                 "requiresThinkingAsText": {
                                                   "anyOf": [
                                                     {
@@ -3353,6 +3538,45 @@
                                                     }
                                                   ]
                                                 },
+                                                "promptCacheKeyMode": {
+                                                  "x-cordis": {
+                                                    "branchSelection": "first-success"
+                                                  },
+                                                  "anyOf": [
+                                                    {
+                                                      "anyOf": [
+                                                        {
+                                                          "anyOf": [
+                                                            {
+                                                              "const": "auto",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            },
+                                                            {
+                                                              "const": "enabled",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            },
+                                                            {
+                                                              "const": "disabled",
+                                                              "not": {
+                                                                "type": "null"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
                                                 "supportsLongCacheRetention": {
                                                   "anyOf": [
                                                     {
@@ -3432,6 +3656,45 @@
                                                   ]
                                                 },
                                                 "supportsStrictTools": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMessageThreads": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMidConvoSystemMessages": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": [
+                                                        "boolean",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "$ref": "#/$defs/loaderExpression"
+                                                    }
+                                                  ]
+                                                },
+                                                "supportsMidConvoToolChanges": {
                                                   "anyOf": [
                                                     {
                                                       "type": [
@@ -3591,6 +3854,32 @@
                                     ]
                                   },
                                   "requiresAssistantAfterToolResult": {
+                                    "anyOf": [
+                                      {
+                                        "type": [
+                                          "boolean",
+                                          "null"
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
+                                  "requiresNonNullAssistantContent": {
+                                    "anyOf": [
+                                      {
+                                        "type": [
+                                          "boolean",
+                                          "null"
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
+                                  "requiresToolsWithToolHistory": {
                                     "anyOf": [
                                       {
                                         "type": [
@@ -4072,6 +4361,45 @@
                                       }
                                     ]
                                   },
+                                  "promptCacheKeyMode": {
+                                    "x-cordis": {
+                                      "branchSelection": "first-success"
+                                    },
+                                    "anyOf": [
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "anyOf": [
+                                              {
+                                                "const": "auto",
+                                                "not": {
+                                                  "type": "null"
+                                                }
+                                              },
+                                              {
+                                                "const": "enabled",
+                                                "not": {
+                                                  "type": "null"
+                                                }
+                                              },
+                                              {
+                                                "const": "disabled",
+                                                "not": {
+                                                  "type": "null"
+                                                }
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
                                   "supportsLongCacheRetention": {
                                     "anyOf": [
                                       {
@@ -4151,6 +4479,45 @@
                                     ]
                                   },
                                   "supportsStrictTools": {
+                                    "anyOf": [
+                                      {
+                                        "type": [
+                                          "boolean",
+                                          "null"
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
+                                  "supportsMessageThreads": {
+                                    "anyOf": [
+                                      {
+                                        "type": [
+                                          "boolean",
+                                          "null"
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
+                                  "supportsMidConvoSystemMessages": {
+                                    "anyOf": [
+                                      {
+                                        "type": [
+                                          "boolean",
+                                          "null"
+                                        ]
+                                      },
+                                      {
+                                        "$ref": "#/$defs/loaderExpression"
+                                      }
+                                    ]
+                                  },
+                                  "supportsMidConvoToolChanges": {
                                     "anyOf": [
                                       {
                                         "type": [
@@ -4585,6 +4952,22 @@
                               }
                             ]
                           },
+                          "requestImageBudgetCount": {
+                            "default": 20,
+                            "anyOf": [
+                              {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "$ref": "#/$defs/loaderExpression"
+                              }
+                            ]
+                          },
                           "requestImagePixelBudget": {
                             "default": 4194304,
                             "anyOf": [
@@ -4600,15 +4983,30 @@
                               }
                             ]
                           },
-                          "requestImageMaxBytes": {
-                            "default": 1048576,
+                          "requestImageMaxDimension": {
                             "anyOf": [
                               {
                                 "type": [
                                   "integer",
                                   "null"
                                 ],
-                                "minimum": 1
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "$ref": "#/$defs/loaderExpression"
+                              }
+                            ]
+                          },
+                          "requestImageMaxBytes": {
+                            "anyOf": [
+                              {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 1,
+                                "maximum": 9007199254740991
                               },
                               {
                                 "$ref": "#/$defs/loaderExpression"
@@ -4659,6 +5057,7 @@
                                           "retryableCodes": {
                                             "default": [
                                               "EMPTY_RESPONSE",
+                                              "INVALID_TOOL_ARGUMENTS",
                                               "RATE_LIMIT",
                                               "SERVER",
                                               "TIMEOUT",
@@ -4683,6 +5082,16 @@
                                                               "anyOf": [
                                                                 {
                                                                   "const": "EMPTY_RESPONSE"
+                                                                },
+                                                                {
+                                                                  "type": "null"
+                                                                }
+                                                              ]
+                                                            },
+                                                            {
+                                                              "anyOf": [
+                                                                {
+                                                                  "const": "INVALID_TOOL_ARGUMENTS"
                                                                 },
                                                                 {
                                                                   "type": "null"
@@ -5204,6 +5613,38 @@
                 }
               ]
             },
+            "requestImageMinShrinkFactor": {
+              "default": 1.1,
+              "anyOf": [
+                {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 1.0000000000000002,
+                  "maximum": 1.7976931348623157e+308
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "requestImageByteHeadroom": {
+              "default": 0.95,
+              "anyOf": [
+                {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 5e-324,
+                  "maximum": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
             "imageCompressionConcurrency": {
               "default": 2,
               "anyOf": [
@@ -5466,6 +5907,51 @@
       "default": {},
       "anyOf": [
         {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "default": {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "selectedDefault": {
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config20": {
+      "default": {},
+      "anyOf": [
+        {
           "type": "object",
           "properties": {
             "root": {
@@ -5488,7 +5974,7 @@
         }
       ]
     },
-    "config20": {
+    "config21": {
       "default": {},
       "anyOf": [
         {
@@ -5547,7 +6033,7 @@
         }
       ]
     },
-    "config21": {
+    "config22": {
       "default": {},
       "anyOf": [
         {
@@ -5586,7 +6072,70 @@
         }
       ]
     },
-    "config22": {
+    "config23": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "probeTimeoutMs": {
+              "default": 5000,
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "probeMaxOutputBytes": {
+              "default": 4096,
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "probeRetryIntervalMs": {
+              "default": 30000,
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config24": {
       "default": {},
       "anyOf": [
         {
@@ -5658,6 +6207,36 @@
                 }
               ]
             },
+            "environmentQueryTimeoutMillis": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "environmentQueryMaxOutputBytes": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
             "maxRequestBytes": {
               "anyOf": [
                 {
@@ -5672,6 +6251,49 @@
                   "$ref": "#/$defs/loaderExpression"
                 }
               ]
+            },
+            "maxBatchEvents": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "maxBatchBytes": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "batchDelayMillis": {
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
             }
           }
         },
@@ -5680,7 +6302,39 @@
         }
       ]
     },
-    "config23": {
+    "config25": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "commandTimeoutMs": {
+              "default": 30000,
+              "anyOf": [
+                {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config26": {
       "default": {},
       "anyOf": [
         {
@@ -5765,7 +6419,7 @@
         }
       ]
     },
-    "config24": {
+    "config27": {
       "default": {},
       "anyOf": [
         {
@@ -5861,7 +6515,7 @@
         }
       ]
     },
-    "config25": {
+    "config28": {
       "default": {},
       "anyOf": [
         {
@@ -5978,7 +6632,7 @@
         }
       ]
     },
-    "config26": {
+    "config29": {
       "default": {},
       "anyOf": [
         {
@@ -6111,7 +6765,7 @@
         }
       ]
     },
-    "config27": {
+    "config30": {
       "default": {},
       "anyOf": [
         {
@@ -6161,7 +6815,7 @@
         }
       ]
     },
-    "config28": {
+    "config31": {
       "default": {},
       "anyOf": [
         {
@@ -6333,7 +6987,7 @@
         }
       ]
     },
-    "config29": {
+    "config32": {
       "default": {},
       "anyOf": [
         {
@@ -6362,7 +7016,7 @@
         }
       ]
     },
-    "config30": {
+    "config33": {
       "default": {},
       "anyOf": [
         {
@@ -6406,7 +7060,7 @@
         }
       ]
     },
-    "config31": {
+    "config34": {
       "default": {},
       "anyOf": [
         {
@@ -6450,7 +7104,7 @@
         }
       ]
     },
-    "config32": {
+    "config35": {
       "default": {},
       "anyOf": [
         {
@@ -6559,7 +7213,7 @@
         }
       ]
     },
-    "config33": {
+    "config36": {
       "default": {},
       "anyOf": [
         {
@@ -6625,7 +7279,6 @@
               ]
             },
             "applyPatch": {
-              "default": false,
               "anyOf": [
                 {
                   "type": [
@@ -6701,7 +7354,7 @@
         }
       ]
     },
-    "config34": {
+    "config37": {
       "default": {},
       "anyOf": [
         {
@@ -6839,7 +7492,7 @@
         }
       ]
     },
-    "config35": {
+    "config38": {
       "default": {},
       "anyOf": [
         {
@@ -6969,7 +7622,7 @@
         }
       ]
     },
-    "config36": {
+    "config39": {
       "default": {},
       "anyOf": [
         {
@@ -6999,7 +7652,7 @@
         }
       ]
     },
-    "config37": {
+    "config40": {
       "default": {},
       "anyOf": [
         {
@@ -7194,7 +7847,7 @@
         }
       ]
     },
-    "config38": {
+    "config41": {
       "default": {},
       "anyOf": [
         {
@@ -7216,6 +7869,33 @@
                   "$ref": "#/$defs/loaderExpression"
                 }
               ]
+            },
+            "excludedSkills": {
+              "default": [],
+              "anyOf": [
+                {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      {
+                        "$ref": "#/$defs/loaderExpression"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
             }
           }
         },
@@ -7224,7 +7904,81 @@
         }
       ]
     },
-    "config39": {
+    "config42": {
+      "default": {},
+      "x-cordis": {
+        "omissionValidation": "runtime"
+      },
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "skillsUrls": {
+              "default": [
+                "https://codeload.github.com"
+              ],
+              "x-cordis": {
+                "omissionValidation": "runtime"
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "x-cordis": {
+                      "type": "transform",
+                      "limitations": [
+                        "config/skillsUrls/items: transform callback validation and normalization are not executed or projected"
+                      ]
+                    },
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      {
+                        "$ref": "#/$defs/loaderExpression"
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "skillsTimeoutMs": {
+              "default": 120000,
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config43": {
       "default": {},
       "anyOf": [
         {
@@ -7254,7 +8008,7 @@
         }
       ]
     },
-    "config40": {
+    "config44": {
       "default": {},
       "anyOf": [
         {
@@ -7269,7 +8023,7 @@
         }
       ]
     },
-    "config41": {
+    "config45": {
       "default": {},
       "anyOf": [
         {
@@ -7593,7 +8347,7 @@
         }
       ]
     },
-    "config42": {
+    "config46": {
       "default": {},
       "anyOf": [
         {
@@ -7647,7 +8401,7 @@
         }
       ]
     },
-    "config43": {
+    "config47": {
       "default": {},
       "anyOf": [
         {
@@ -7692,7 +8446,7 @@
         }
       ]
     },
-    "config44": {
+    "config48": {
       "default": {},
       "anyOf": [
         {
@@ -7707,7 +8461,7 @@
         }
       ]
     },
-    "config45": {
+    "config49": {
       "default": {},
       "anyOf": [
         {
@@ -7737,7 +8491,7 @@
         }
       ]
     },
-    "config46": {
+    "config50": {
       "default": {},
       "anyOf": [
         {
@@ -7767,7 +8521,7 @@
         }
       ]
     },
-    "config47": {
+    "config51": {
       "default": {},
       "anyOf": [
         {
@@ -7797,7 +8551,7 @@
         }
       ]
     },
-    "config48": {
+    "config52": {
       "default": {},
       "anyOf": [
         {
@@ -8016,7 +8770,7 @@
         }
       ]
     },
-    "config49": {
+    "config53": {
       "default": {},
       "anyOf": [
         {
@@ -8026,7 +8780,7 @@
           ],
           "properties": {
             "executionMode": {
-              "default": "per-call",
+              "default": "persistent-in-memory",
               "x-cordis": {
                 "branchSelection": "first-success"
               },
@@ -8078,6 +8832,33 @@
               ]
             },
             "scriptPersistence": {
+              "default": false,
+              "anyOf": [
+                {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "replScoped": {
+              "anyOf": [
+                {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "disableNodeApi": {
               "default": false,
               "anyOf": [
                 {
@@ -8310,7 +9091,7 @@
         }
       ]
     },
-    "config50": {
+    "config54": {
       "default": {},
       "anyOf": [
         {
@@ -8400,7 +9181,7 @@
         }
       ]
     },
-    "config51": {
+    "config55": {
       "default": {},
       "anyOf": [
         {
@@ -8459,7 +9240,7 @@
         }
       ]
     },
-    "config52": {
+    "config56": {
       "default": {},
       "anyOf": [
         {
@@ -8503,7 +9284,7 @@
         }
       ]
     },
-    "config53": {
+    "config57": {
       "default": {},
       "anyOf": [
         {
@@ -8532,7 +9313,7 @@
         }
       ]
     },
-    "config54": {
+    "config58": {
       "default": {},
       "anyOf": [
         {
@@ -8593,7 +9374,7 @@
         }
       ]
     },
-    "config55": {
+    "config59": {
       "default": {},
       "anyOf": [
         {
@@ -8603,6 +9384,68 @@
               "anyOf": [
                 {
                   "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "reminder": {
+              "default": {},
+              "anyOf": [
+                {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "anyOf": [
+                        {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        {
+                          "$ref": "#/$defs/loaderExpression"
+                        }
+                      ]
+                    },
+                    "intervalSteps": {
+                      "default": 64,
+                      "anyOf": [
+                        {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "$ref": "#/$defs/loaderExpression"
+                        }
+                      ]
+                    },
+                    "maxReminderChars": {
+                      "default": 16384,
+                      "anyOf": [
+                        {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 702,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "$ref": "#/$defs/loaderExpression"
+                        }
+                      ]
+                    }
+                  }
                 },
                 {
                   "$ref": "#/$defs/loaderExpression"
@@ -8619,7 +9462,7 @@
         }
       ]
     },
-    "config56": {
+    "config60": {
       "default": {},
       "anyOf": [
         {
@@ -8650,7 +9493,7 @@
         }
       ]
     },
-    "config57": {
+    "config61": {
       "default": {},
       "anyOf": [
         {
@@ -8744,6 +9587,33 @@
                 }
               ]
             },
+            "restartCountAfter": {
+              "default": [],
+              "anyOf": [
+                {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      {
+                        "$ref": "#/$defs/loaderExpression"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
             "argumentsPreviewChars": {
               "default": 500,
               "anyOf": [
@@ -8765,7 +9635,7 @@
         }
       ]
     },
-    "config58": {
+    "config62": {
       "default": {},
       "anyOf": [
         {
@@ -8813,7 +9683,7 @@
         }
       ]
     },
-    "config59": {
+    "config63": {
       "default": {},
       "anyOf": [
         {
@@ -8950,7 +9820,7 @@
         }
       ]
     },
-    "config60": {
+    "config64": {
       "default": {},
       "anyOf": [
         {
@@ -9168,7 +10038,7 @@
         }
       ]
     },
-    "config61": {
+    "config65": {
       "default": {},
       "anyOf": [
         {
@@ -9254,7 +10124,7 @@
         }
       ]
     },
-    "config62": {
+    "config66": {
       "default": {},
       "anyOf": [
         {
@@ -9382,7 +10252,7 @@
         }
       ]
     },
-    "config63": {
+    "config67": {
       "default": {},
       "anyOf": [
         {
@@ -9392,7 +10262,7 @@
           ],
           "properties": {
             "mode": {
-              "description": "Removed. Mount a native or PTC tool executor instead.",
+              "description": "Removed. Mount a native or PTC root tool registry instead.",
               "anyOf": [
                 {
                   "type": "null"
@@ -9403,7 +10273,7 @@
               ]
             },
             "maxParallelSubCalls": {
-              "description": "Moved to the PTC tool executor configuration.",
+              "description": "Moved to the PTC tool registry configuration.",
               "anyOf": [
                 {
                   "type": "null"
@@ -9420,7 +10290,7 @@
         }
       ]
     },
-    "config64": {
+    "config68": {
       "default": {},
       "anyOf": [
         {
@@ -9466,7 +10336,7 @@
         }
       ]
     },
-    "config65": {
+    "config69": {
       "default": {},
       "anyOf": [
         {
@@ -9505,6 +10375,9 @@
             },
             "personaPrefix": {
               "default": "",
+              "x-cordis": {
+                "volatile": true
+              },
               "anyOf": [
                 {
                   "type": [
@@ -9519,6 +10392,9 @@
             },
             "personaSuffix": {
               "default": "",
+              "x-cordis": {
+                "volatile": true
+              },
               "anyOf": [
                 {
                   "type": [
@@ -9564,7 +10440,7 @@
         }
       ]
     },
-    "config66": {
+    "config70": {
       "default": {},
       "anyOf": [
         {
@@ -9592,134 +10468,10 @@
               ]
             },
             "agents": {
-              "default": [],
+              "description": "Removed. Create and resume Agents through ctx.agents.",
               "anyOf": [
                 {
-                  "type": [
-                    "array",
-                    "null"
-                  ],
-                  "items": {
-                    "default": {},
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "sessionId": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "minLength": 1
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "provider": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "model": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "reasoningEffort": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "minLength": 1
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "maxTokens": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "integer",
-                                  "null"
-                                ],
-                                "minimum": 1,
-                                "maximum": 9007199254740991
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "cwd": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          },
-                          "resumeSessionId": {
-                            "anyOf": [
-                              {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              {
-                                "$ref": "#/$defs/loaderExpression"
-                              }
-                            ]
-                          }
-                        },
-                        "required": [
-                          "id"
-                        ]
-                      },
-                      {
-                        "$ref": "#/$defs/loaderExpression"
-                      }
-                    ]
-                  }
+                  "type": "null"
                 },
                 {
                   "$ref": "#/$defs/loaderExpression"
@@ -9733,7 +10485,7 @@
         }
       ]
     },
-    "config67": {
+    "config71": {
       "default": {},
       "anyOf": [
         {
@@ -9777,7 +10529,7 @@
         }
       ]
     },
-    "config68": {
+    "config72": {
       "default": {},
       "anyOf": [
         {
@@ -10052,14 +10804,15 @@
                               }
                             ]
                           },
-                          "imageMaxBytes": {
+                          "imageTargetBytes": {
                             "anyOf": [
                               {
                                 "type": [
                                   "integer",
                                   "null"
                                 ],
-                                "minimum": 1
+                                "minimum": 1,
+                                "maximum": 33554432
                               },
                               {
                                 "$ref": "#/$defs/loaderExpression"
@@ -10309,8 +11062,65 @@
                 }
               ]
             },
+            "fileUploadConcurrency": {
+              "default": 3,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "fileUploadMaxRetries": {
+              "default": 2,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "fileUploadRetryDelayMs": {
+              "default": 500,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
             "filesApiTimeoutMs": {
-              "default": 60000,
+              "default": 20000,
               "x-cordis": {
                 "volatile": true
               },
@@ -10429,6 +11239,7 @@
                             "retryableCodes": {
                               "default": [
                                 "EMPTY_RESPONSE",
+                                "INVALID_TOOL_ARGUMENTS",
                                 "RATE_LIMIT",
                                 "SERVER",
                                 "TIMEOUT",
@@ -10453,6 +11264,16 @@
                                                 "anyOf": [
                                                   {
                                                     "const": "EMPTY_RESPONSE"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "INVALID_TOOL_ARGUMENTS"
                                                   },
                                                   {
                                                     "type": "null"
@@ -10786,7 +11607,7 @@
         }
       ]
     },
-    "config69": {
+    "config73": {
       "default": {},
       "anyOf": [
         {
@@ -11055,8 +11876,65 @@
                 }
               ]
             },
+            "fileUploadConcurrency": {
+              "default": 3,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "fileUploadMaxRetries": {
+              "default": 2,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 2
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "fileUploadRetryDelayMs": {
+              "default": 500,
+              "x-cordis": {
+                "volatile": true
+              },
+              "anyOf": [
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
             "filesApiTimeoutMs": {
-              "default": 60000,
+              "default": 20000,
               "x-cordis": {
                 "volatile": true
               },
@@ -11175,6 +12053,7 @@
                             "retryableCodes": {
                               "default": [
                                 "EMPTY_RESPONSE",
+                                "INVALID_TOOL_ARGUMENTS",
                                 "RATE_LIMIT",
                                 "SERVER",
                                 "TIMEOUT",
@@ -11199,6 +12078,16 @@
                                                 "anyOf": [
                                                   {
                                                     "const": "EMPTY_RESPONSE"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "INVALID_TOOL_ARGUMENTS"
                                                   },
                                                   {
                                                     "type": "null"
@@ -11615,14 +12504,15 @@
                               }
                             ]
                           },
-                          "imageMaxBytes": {
+                          "imageTargetBytes": {
                             "anyOf": [
                               {
                                 "type": [
                                   "integer",
                                   "null"
                                 ],
-                                "minimum": 1
+                                "minimum": 1,
+                                "maximum": 33554432
                               },
                               {
                                 "$ref": "#/$defs/loaderExpression"
@@ -11752,7 +12642,7 @@
         }
       ]
     },
-    "config70": {
+    "config74": {
       "default": {},
       "anyOf": [
         {
@@ -11861,6 +12751,28 @@
       "allOf": [
         {
           "$ref": "#/$defs/entryMetadata"
+        },
+        {
+          "if": {
+            "properties": {
+              "group": {
+                "const": true
+              }
+            },
+            "required": [
+              "group"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/entryList"
+              }
+            },
+            "required": [
+              "config"
+            ]
+          }
         },
         {
           "if": {
@@ -12104,7 +13016,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-session"
+                "const": "@deepseek-ai/dsh-session-store"
               }
             },
             "required": [
@@ -12632,6 +13544,29 @@
           "if": {
             "properties": {
               "name": {
+                "const": "@deepseek-ai/dsh-deepseek-auth"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "@deepseek-ai/dsh-credentials-local"
               }
             },
@@ -12731,6 +13666,29 @@
                     }
                   ]
                 }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-session-data-persisted"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
               }
             }
           }
@@ -12846,7 +13804,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-working-directory"
+                "const": "@deepseek-ai/dsh-working-directory-context"
               }
             },
             "required": [
@@ -12882,6 +13840,29 @@
                 "anyOf": [
                   {
                     "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-agent-preset-registry"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config19"
                   }
                 ]
               }
@@ -12950,7 +13931,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config19"
+                      "$ref": "#/$defs/config20"
                     }
                   ]
                 }
@@ -12964,7 +13945,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config19"
+                      "$ref": "#/$defs/config20"
                     }
                   ]
                 }
@@ -13011,7 +13992,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config20"
+                      "$ref": "#/$defs/config21"
                     }
                   ]
                 }
@@ -13025,7 +14006,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config20"
+                      "$ref": "#/$defs/config21"
                     }
                   ]
                 }
@@ -13072,7 +14053,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config21"
+                      "$ref": "#/$defs/config22"
                     }
                   ]
                 }
@@ -13086,7 +14067,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config21"
+                      "$ref": "#/$defs/config22"
                     }
                   ]
                 }
@@ -13110,7 +14091,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/unknownConfig"
+                    "$ref": "#/$defs/config23"
                   }
                 ]
               }
@@ -13133,7 +14114,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config22"
+                    "$ref": "#/$defs/config24"
                   }
                 ]
               }
@@ -13167,53 +14148,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-sandbox-local"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config23"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-sandbox-policy"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config24"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-bash-sandbox"
+                "const": "@deepseek-ai/dsh-cli-account"
               }
             },
             "required": [
@@ -13236,7 +14171,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-pwsh-sandbox"
+                "const": "@deepseek-ai/dsh-sandbox-local"
               }
             },
             "required": [
@@ -13259,7 +14194,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-user-approval"
+                "const": "@deepseek-ai/dsh-sandbox-policy"
               }
             },
             "required": [
@@ -13282,7 +14217,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-permission-presets"
+                "const": "@deepseek-ai/dsh-bash-sandbox"
               }
             },
             "required": [
@@ -13305,7 +14240,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-shell-env"
+                "const": "@deepseek-ai/dsh-pwsh-sandbox"
               }
             },
             "required": [
@@ -13328,7 +14263,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-bash"
+                "const": "@deepseek-ai/dsh-user-approval"
               }
             },
             "required": [
@@ -13351,7 +14286,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-pwsh"
+                "const": "@deepseek-ai/dsh-permission-presets"
               }
             },
             "required": [
@@ -13374,7 +14309,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-jobs"
+                "const": "@deepseek-ai/dsh-shell-env"
               }
             },
             "required": [
@@ -13387,6 +14322,75 @@
                 "anyOf": [
                   {
                     "$ref": "#/$defs/config32"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-tool-bash"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config33"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-tool-pwsh"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config34"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-tool-jobs"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config35"
                   }
                 ]
               }
@@ -13432,7 +14436,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config33"
+                    "$ref": "#/$defs/config36"
                   }
                 ]
               }
@@ -13478,7 +14482,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config34"
+                      "$ref": "#/$defs/config37"
                     }
                   ]
                 }
@@ -13492,7 +14496,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config34"
+                      "$ref": "#/$defs/config37"
                     }
                   ]
                 }
@@ -13539,7 +14543,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config35"
+                      "$ref": "#/$defs/config38"
                     }
                   ]
                 }
@@ -13553,7 +14557,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config35"
+                      "$ref": "#/$defs/config38"
                     }
                   ]
                 }
@@ -13577,7 +14581,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config36"
+                    "$ref": "#/$defs/config39"
                   }
                 ]
               }
@@ -13600,7 +14604,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config37"
+                    "$ref": "#/$defs/config40"
                   }
                 ]
               }
@@ -13623,7 +14627,30 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config38"
+                    "$ref": "#/$defs/config41"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-upstream-skills"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config42"
                   }
                 ]
               }
@@ -13692,7 +14719,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config39"
+                    "$ref": "#/$defs/config43"
                   }
                 ]
               }
@@ -13784,7 +14811,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config40"
+                    "$ref": "#/$defs/config44"
                   }
                 ]
               }
@@ -13807,7 +14834,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config41"
+                    "$ref": "#/$defs/config45"
                   }
                 ]
               }
@@ -13853,7 +14880,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config42"
+                    "$ref": "#/$defs/config46"
                   }
                 ]
               }
@@ -13876,7 +14903,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config43"
+                    "$ref": "#/$defs/config47"
                   }
                 ]
               }
@@ -13899,7 +14926,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config44"
+                    "$ref": "#/$defs/config48"
                   }
                 ]
               }
@@ -13922,7 +14949,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config45"
+                    "$ref": "#/$defs/config49"
                   }
                 ]
               }
@@ -13945,7 +14972,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config46"
+                    "$ref": "#/$defs/config50"
                   }
                 ]
               }
@@ -13968,7 +14995,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config47"
+                    "$ref": "#/$defs/config51"
                   }
                 ]
               }
@@ -14014,7 +15041,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config48"
+                      "$ref": "#/$defs/config52"
                     }
                   ]
                 }
@@ -14028,7 +15055,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config48"
+                      "$ref": "#/$defs/config52"
                     }
                   ]
                 }
@@ -14052,7 +15079,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config49"
+                    "$ref": "#/$defs/config53"
                   }
                 ]
               }
@@ -14075,7 +15102,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config50"
+                    "$ref": "#/$defs/config54"
                   }
                 ]
               }
@@ -14098,7 +15125,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config51"
+                    "$ref": "#/$defs/config55"
                   }
                 ]
               }
@@ -14144,7 +15171,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config52"
+                    "$ref": "#/$defs/config56"
                   }
                 ]
               }
@@ -14167,7 +15194,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config53"
+                    "$ref": "#/$defs/config57"
                   }
                 ]
               }
@@ -14213,7 +15240,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config54"
+                    "$ref": "#/$defs/config58"
                   }
                 ]
               }
@@ -14282,7 +15309,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config55"
+                      "$ref": "#/$defs/config59"
                     }
                   ]
                 }
@@ -14296,7 +15323,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config55"
+                      "$ref": "#/$defs/config59"
                     }
                   ]
                 }
@@ -14320,7 +15347,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config56"
+                    "$ref": "#/$defs/config60"
                   }
                 ]
               }
@@ -14343,7 +15370,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config57"
+                    "$ref": "#/$defs/config61"
                   }
                 ]
               }
@@ -14366,7 +15393,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config58"
+                    "$ref": "#/$defs/config62"
                   }
                 ]
               }
@@ -14389,7 +15416,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config59"
+                    "$ref": "#/$defs/config63"
                   }
                 ]
               }
@@ -14412,7 +15439,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config60"
+                    "$ref": "#/$defs/config64"
                   }
                 ]
               }
@@ -14435,7 +15462,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config61"
+                    "$ref": "#/$defs/config65"
                   }
                 ]
               }
@@ -14458,7 +15485,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config62"
+                    "$ref": "#/$defs/config66"
                   }
                 ]
               }
@@ -14504,7 +15531,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config63"
+                    "$ref": "#/$defs/config67"
                   }
                 ]
               }
@@ -14515,7 +15542,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-executor-native"
+                "const": "@deepseek-ai/dsh-tool-registry-native"
               }
             },
             "required": [
@@ -14538,99 +15565,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-tool-executor-ptc"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config64"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-system-prompt"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config65"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-agent-loop"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config66"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-fs-sandbox"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "then": {
-            "properties": {
-              "config": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/config67"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "@deepseek-ai/dsh-llm-deepseek-api-key"
+                "const": "@deepseek-ai/dsh-tool-registry-ptc"
               }
             },
             "required": [
@@ -14653,7 +15588,7 @@
           "if": {
             "properties": {
               "name": {
-                "const": "@deepseek-ai/dsh-llm-deepseek-account"
+                "const": "@deepseek-ai/dsh-system-prompt"
               }
             },
             "required": [
@@ -14666,6 +15601,98 @@
                 "anyOf": [
                   {
                     "$ref": "#/$defs/config69"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-agent-loop"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config70"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-fs-sandbox"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config71"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-llm-deepseek-api-key"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config72"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "@deepseek-ai/dsh-llm-deepseek-account"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/config73"
                   }
                 ]
               }
@@ -14711,7 +15738,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config70"
+                    "$ref": "#/$defs/config74"
                   }
                 ]
               }
@@ -15076,7 +16103,7 @@
                       "name": {
                         "enum": [
                           "",
-                          "@deepseek-ai/dsh-session"
+                          "@deepseek-ai/dsh-session-store"
                         ]
                       }
                     }
@@ -15933,6 +16960,55 @@
             ],
             "properties": {
               "id": {
+                "const": "deepseek-auth"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@deepseek-ai/dsh-deepseek-auth"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "credentials"
               }
             },
@@ -16069,6 +17145,55 @@
             "properties": {
               "config": {
                 "$ref": "#/$defs/config15"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "session-data-persisted"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@deepseek-ai/dsh-session-data-persisted"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
               }
             }
           }
@@ -16227,7 +17352,7 @@
             ],
             "properties": {
               "id": {
-                "const": "tool-working-directory"
+                "const": "working-directory-context"
               }
             },
             "allOf": [
@@ -16252,7 +17377,7 @@
                       "name": {
                         "enum": [
                           "",
-                          "@deepseek-ai/dsh-tool-working-directory"
+                          "@deepseek-ai/dsh-working-directory-context"
                         ]
                       }
                     }
@@ -16314,6 +17439,55 @@
             "properties": {
               "config": {
                 "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "agent-preset-registry"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@deepseek-ai/dsh-agent-preset-registry"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/config19"
               }
             }
           }
@@ -16411,7 +17585,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config19"
+                "$ref": "#/$defs/config20"
               }
             }
           }
@@ -16460,7 +17634,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config20"
+                "$ref": "#/$defs/config21"
               }
             }
           }
@@ -16509,7 +17683,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config21"
+                "$ref": "#/$defs/config22"
               }
             }
           }
@@ -16558,7 +17732,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/unknownConfig"
+                "$ref": "#/$defs/config23"
               }
             }
           }
@@ -16607,7 +17781,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config22"
+                "$ref": "#/$defs/config24"
               }
             }
           }
@@ -16668,6 +17842,55 @@
             ],
             "properties": {
               "id": {
+                "const": "cli-account"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@deepseek-ai/dsh-cli-account"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/config25"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "sandbox"
               }
             },
@@ -16705,7 +17928,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config23"
+                "$ref": "#/$defs/config26"
               }
             }
           }
@@ -16754,7 +17977,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config24"
+                "$ref": "#/$defs/config27"
               }
             }
           }
@@ -16803,7 +18026,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config25"
+                "$ref": "#/$defs/config28"
               }
             }
           }
@@ -16852,7 +18075,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config26"
+                "$ref": "#/$defs/config29"
               }
             }
           }
@@ -16901,7 +18124,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config27"
+                "$ref": "#/$defs/config30"
               }
             }
           }
@@ -16950,7 +18173,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config28"
+                "$ref": "#/$defs/config31"
               }
             }
           }
@@ -16999,7 +18222,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config29"
+                "$ref": "#/$defs/config32"
               }
             }
           }
@@ -17048,7 +18271,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config30"
+                "$ref": "#/$defs/config33"
               }
             }
           }
@@ -17097,7 +18320,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config31"
+                "$ref": "#/$defs/config34"
               }
             }
           }
@@ -17146,7 +18369,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config32"
+                "$ref": "#/$defs/config35"
               }
             }
           }
@@ -17244,7 +18467,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config33"
+                "$ref": "#/$defs/config36"
               }
             }
           }
@@ -17293,7 +18516,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config34"
+                "$ref": "#/$defs/config37"
               }
             }
           }
@@ -17342,7 +18565,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config35"
+                "$ref": "#/$defs/config38"
               }
             }
           }
@@ -17391,7 +18614,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config36"
+                "$ref": "#/$defs/config39"
               }
             }
           }
@@ -17440,7 +18663,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config37"
+                "$ref": "#/$defs/config40"
               }
             }
           }
@@ -17489,7 +18712,56 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config38"
+                "$ref": "#/$defs/config41"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "upstream-skills"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@deepseek-ai/dsh-upstream-skills"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/config42"
               }
             }
           }
@@ -17636,7 +18908,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config39"
+                "$ref": "#/$defs/config43"
               }
             }
           }
@@ -17832,7 +19104,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config40"
+                "$ref": "#/$defs/config44"
               }
             }
           }
@@ -17881,7 +19153,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config41"
+                "$ref": "#/$defs/config45"
               }
             }
           }
@@ -17979,7 +19251,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config42"
+                "$ref": "#/$defs/config46"
               }
             }
           }
@@ -18028,7 +19300,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config43"
+                "$ref": "#/$defs/config47"
               }
             }
           }
@@ -18077,7 +19349,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config44"
+                "$ref": "#/$defs/config48"
               }
             }
           }
@@ -18126,7 +19398,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config45"
+                "$ref": "#/$defs/config49"
               }
             }
           }
@@ -18175,7 +19447,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config46"
+                "$ref": "#/$defs/config50"
               }
             }
           }
@@ -18224,7 +19496,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config47"
+                "$ref": "#/$defs/config51"
               }
             }
           }
@@ -18273,7 +19545,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config48"
+                "$ref": "#/$defs/config52"
               }
             }
           }
@@ -18322,7 +19594,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config48"
+                "$ref": "#/$defs/config52"
               }
             }
           }
@@ -18371,7 +19643,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config49"
+                "$ref": "#/$defs/config53"
               }
             }
           }
@@ -18420,7 +19692,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config50"
+                "$ref": "#/$defs/config54"
               }
             }
           }
@@ -18469,7 +19741,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config51"
+                "$ref": "#/$defs/config55"
               }
             }
           }
@@ -18567,7 +19839,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config52"
+                "$ref": "#/$defs/config56"
               }
             }
           }
@@ -18616,7 +19888,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config53"
+                "$ref": "#/$defs/config57"
               }
             }
           }
@@ -18714,7 +19986,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config54"
+                "$ref": "#/$defs/config58"
               }
             }
           }
@@ -18812,7 +20084,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config55"
+                "$ref": "#/$defs/config59"
               }
             }
           }
@@ -18861,7 +20133,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config56"
+                "$ref": "#/$defs/config60"
               }
             }
           }
@@ -18910,7 +20182,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config57"
+                "$ref": "#/$defs/config61"
               }
             }
           }
@@ -18959,7 +20231,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config58"
+                "$ref": "#/$defs/config62"
               }
             }
           }
@@ -19008,7 +20280,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config59"
+                "$ref": "#/$defs/config63"
               }
             }
           }
@@ -19057,7 +20329,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config60"
+                "$ref": "#/$defs/config64"
               }
             }
           }
@@ -19106,7 +20378,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config61"
+                "$ref": "#/$defs/config65"
               }
             }
           }
@@ -19155,7 +20427,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config62"
+                "$ref": "#/$defs/config66"
               }
             }
           }
@@ -19253,7 +20525,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config63"
+                "$ref": "#/$defs/config67"
               }
             }
           }
@@ -19265,7 +20537,7 @@
             ],
             "properties": {
               "id": {
-                "const": "tool-executor-native"
+                "const": "tool-registry-native"
               }
             },
             "allOf": [
@@ -19290,7 +20562,7 @@
                       "name": {
                         "enum": [
                           "",
-                          "@deepseek-ai/dsh-tool-executor-native"
+                          "@deepseek-ai/dsh-tool-registry-native"
                         ]
                       }
                     }
@@ -19314,7 +20586,7 @@
             ],
             "properties": {
               "id": {
-                "const": "tool-executor-ptc"
+                "const": "tool-registry-ptc"
               }
             },
             "allOf": [
@@ -19339,7 +20611,7 @@
                       "name": {
                         "enum": [
                           "",
-                          "@deepseek-ai/dsh-tool-executor-ptc"
+                          "@deepseek-ai/dsh-tool-registry-ptc"
                         ]
                       }
                     }
@@ -19351,7 +20623,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config64"
+                "$ref": "#/$defs/config68"
               }
             }
           }
@@ -19400,7 +20672,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config65"
+                "$ref": "#/$defs/config69"
               }
             }
           }
@@ -19449,7 +20721,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config66"
+                "$ref": "#/$defs/config70"
               }
             }
           }
@@ -19498,7 +20770,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config67"
+                "$ref": "#/$defs/config71"
               }
             }
           }
@@ -19547,7 +20819,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config68"
+                "$ref": "#/$defs/config72"
               }
             }
           }
@@ -19596,7 +20868,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config69"
+                "$ref": "#/$defs/config73"
               }
             }
           }
@@ -19694,7 +20966,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config70"
+                "$ref": "#/$defs/config74"
               }
             }
           }
@@ -19759,7 +21031,7 @@
   },
   "x-cordis": {
     "profile": "job",
-    "complete": true,
+    "complete": false,
     "entries": [
       {
         "path": "/0",
@@ -19806,7 +21078,7 @@
       {
         "path": "/6",
         "id": "session",
-        "name": "@deepseek-ai/dsh-session",
+        "name": "@deepseek-ai/dsh-session-store",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
@@ -19931,552 +21203,593 @@
       },
       {
         "path": "/24",
+        "id": "deepseek-auth",
+        "name": "@deepseek-ai/dsh-deepseek-auth",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/25",
         "id": "credentials",
         "name": "@deepseek-ai/dsh-credentials-local",
         "status": "schema",
         "configRef": "#/$defs/config13"
       },
       {
-        "path": "/25",
+        "path": "/26",
         "id": "llm-pi-ai",
         "name": "@deepseek-ai/dsh-llm-pi-ai",
         "status": "schema",
         "configRef": "#/$defs/config14"
       },
       {
-        "path": "/26",
+        "path": "/27",
         "id": "session-persistence-jsonl",
         "name": "@deepseek-ai/dsh-session-persistence-jsonl",
         "status": "schema",
         "configRef": "#/$defs/config15"
       },
       {
-        "path": "/27",
+        "path": "/28",
+        "id": "session-data-persisted",
+        "name": "@deepseek-ai/dsh-session-data-persisted",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/29",
         "id": "attachment-local",
         "name": "@deepseek-ai/dsh-attachment-local",
         "status": "schema",
         "configRef": "#/$defs/config16"
       },
       {
-        "path": "/28",
+        "path": "/30",
         "id": "session-query-sqlite",
         "name": "@deepseek-ai/dsh-session-query-sqlite",
         "status": "schema",
         "configRef": "#/$defs/config17"
       },
       {
-        "path": "/29",
+        "path": "/31",
         "id": "working-directory",
         "name": "@deepseek-ai/dsh-working-directory",
         "status": "schema",
         "configRef": "#/$defs/config18"
       },
       {
-        "path": "/30",
-        "id": "tool-working-directory",
-        "name": "@deepseek-ai/dsh-tool-working-directory",
+        "path": "/32",
+        "id": "working-directory-context",
+        "name": "@deepseek-ai/dsh-working-directory-context",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/31",
+        "path": "/33",
         "id": "session-projection",
         "name": "@deepseek-ai/dsh-session-projection",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/32",
+        "path": "/34",
+        "id": "agent-preset-registry",
+        "name": "@deepseek-ai/dsh-agent-preset-registry",
+        "status": "schema",
+        "configRef": "#/$defs/config19"
+      },
+      {
+        "path": "/35",
         "id": "storage",
         "name": "@deepseek-ai/dsh-storage",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/33",
+        "path": "/36",
         "id": "storage-json",
         "name": "@deepseek-ai/dsh-storage-json",
-        "status": "schema",
-        "configRef": "#/$defs/config19"
-      },
-      {
-        "path": "/34",
-        "id": "storage-domain",
-        "name": "@deepseek-ai/dsh-storage-domain",
         "status": "schema",
         "configRef": "#/$defs/config20"
       },
       {
-        "path": "/35",
-        "id": "session-projection-cache",
-        "name": "@deepseek-ai/dsh-session-projection-cache",
+        "path": "/37",
+        "id": "storage-domain",
+        "name": "@deepseek-ai/dsh-storage-domain",
         "status": "schema",
         "configRef": "#/$defs/config21"
       },
       {
-        "path": "/36",
-        "id": "otel",
-        "name": "@deepseek-ai/dsh-otel",
-        "status": "absent",
-        "configRef": "#/$defs/unknownConfig"
-      },
-      {
-        "path": "/37",
-        "id": "session-telemetry-otel",
-        "name": "@deepseek-ai/dsh-session-telemetry-otel",
+        "path": "/38",
+        "id": "session-projection-cache",
+        "name": "@deepseek-ai/dsh-session-projection-cache",
         "status": "schema",
         "configRef": "#/$defs/config22"
       },
       {
-        "path": "/38",
+        "path": "/39",
+        "id": "otel",
+        "name": "@deepseek-ai/dsh-otel",
+        "status": "schema",
+        "configRef": "#/$defs/config23"
+      },
+      {
+        "path": "/40",
+        "id": "session-telemetry-otel",
+        "name": "@deepseek-ai/dsh-session-telemetry-otel",
+        "status": "schema",
+        "configRef": "#/$defs/config24"
+      },
+      {
+        "path": "/41",
         "id": "subprocess",
         "name": "@deepseek-ai/dsh-subprocess-local",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/39",
-        "id": "sandbox",
-        "name": "@deepseek-ai/dsh-sandbox-local",
-        "status": "schema",
-        "configRef": "#/$defs/config23"
-      },
-      {
-        "path": "/40",
-        "id": "sandbox-policy",
-        "name": "@deepseek-ai/dsh-sandbox-policy",
-        "status": "schema",
-        "configRef": "#/$defs/config24"
-      },
-      {
-        "path": "/41",
-        "id": "bash-sandbox",
-        "name": "@deepseek-ai/dsh-bash-sandbox",
+        "path": "/42",
+        "id": "cli-account",
+        "name": "@deepseek-ai/dsh-cli-account",
         "status": "schema",
         "configRef": "#/$defs/config25"
       },
       {
-        "path": "/42",
-        "id": "pwsh-sandbox",
-        "name": "@deepseek-ai/dsh-pwsh-sandbox",
+        "path": "/43",
+        "id": "sandbox",
+        "name": "@deepseek-ai/dsh-sandbox-local",
         "status": "schema",
         "configRef": "#/$defs/config26"
       },
       {
-        "path": "/43",
-        "id": "approval",
-        "name": "@deepseek-ai/dsh-user-approval",
+        "path": "/44",
+        "id": "sandbox-policy",
+        "name": "@deepseek-ai/dsh-sandbox-policy",
         "status": "schema",
         "configRef": "#/$defs/config27"
       },
       {
-        "path": "/44",
-        "id": "permission",
-        "name": "@deepseek-ai/dsh-permission-presets",
+        "path": "/45",
+        "id": "bash-sandbox",
+        "name": "@deepseek-ai/dsh-bash-sandbox",
         "status": "schema",
         "configRef": "#/$defs/config28"
       },
       {
-        "path": "/45",
-        "id": "shell-env",
-        "name": "@deepseek-ai/dsh-shell-env",
+        "path": "/46",
+        "id": "pwsh-sandbox",
+        "name": "@deepseek-ai/dsh-pwsh-sandbox",
         "status": "schema",
         "configRef": "#/$defs/config29"
       },
       {
-        "path": "/46",
-        "id": "tool-bash",
-        "name": "@deepseek-ai/dsh-tool-bash",
+        "path": "/47",
+        "id": "approval",
+        "name": "@deepseek-ai/dsh-user-approval",
         "status": "schema",
         "configRef": "#/$defs/config30"
       },
       {
-        "path": "/47",
-        "id": "tool-pwsh",
-        "name": "@deepseek-ai/dsh-tool-pwsh",
+        "path": "/48",
+        "id": "permission",
+        "name": "@deepseek-ai/dsh-permission-presets",
         "status": "schema",
         "configRef": "#/$defs/config31"
       },
       {
-        "path": "/48",
-        "id": "tool-jobs",
-        "name": "@deepseek-ai/dsh-tool-jobs",
+        "path": "/49",
+        "id": "shell-env",
+        "name": "@deepseek-ai/dsh-shell-env",
         "status": "schema",
         "configRef": "#/$defs/config32"
       },
       {
-        "path": "/49",
+        "path": "/50",
+        "id": "tool-bash",
+        "name": "@deepseek-ai/dsh-tool-bash",
+        "status": "schema",
+        "configRef": "#/$defs/config33"
+      },
+      {
+        "path": "/51",
+        "id": "tool-pwsh",
+        "name": "@deepseek-ai/dsh-tool-pwsh",
+        "status": "schema",
+        "configRef": "#/$defs/config34"
+      },
+      {
+        "path": "/52",
+        "id": "tool-jobs",
+        "name": "@deepseek-ai/dsh-tool-jobs",
+        "status": "schema",
+        "configRef": "#/$defs/config35"
+      },
+      {
+        "path": "/53",
         "id": "fs-observation-policy",
         "name": "@deepseek-ai/dsh-fs-observation-policy",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/50",
+        "path": "/54",
         "id": "tool-fs",
         "name": "@deepseek-ai/dsh-tool-fs",
-        "status": "schema",
-        "configRef": "#/$defs/config33"
-      },
-      {
-        "path": "/51",
-        "id": "tool-fs-search",
-        "name": "@deepseek-ai/dsh-tool-fs-search",
-        "status": "schema",
-        "configRef": "#/$defs/config34"
-      },
-      {
-        "path": "/52",
-        "id": "agent-instructions",
-        "name": "@deepseek-ai/dsh-agent-instructions",
-        "status": "schema",
-        "configRef": "#/$defs/config35"
-      },
-      {
-        "path": "/53",
-        "id": "skill",
-        "name": "@deepseek-ai/dsh-skill",
         "status": "schema",
         "configRef": "#/$defs/config36"
       },
       {
-        "path": "/54",
-        "id": "skill-filesystem",
-        "name": "@deepseek-ai/dsh-skill-filesystem",
+        "path": "/55",
+        "id": "tool-fs-search",
+        "name": "@deepseek-ai/dsh-tool-fs-search",
         "status": "schema",
         "configRef": "#/$defs/config37"
       },
       {
-        "path": "/55",
-        "id": "tool-skill",
-        "name": "@deepseek-ai/dsh-tool-skill",
+        "path": "/56",
+        "id": "agent-instructions",
+        "name": "@deepseek-ai/dsh-agent-instructions",
         "status": "schema",
         "configRef": "#/$defs/config38"
       },
       {
-        "path": "/56",
+        "path": "/57",
+        "id": "skill",
+        "name": "@deepseek-ai/dsh-skill",
+        "status": "schema",
+        "configRef": "#/$defs/config39"
+      },
+      {
+        "path": "/58",
+        "id": "skill-filesystem",
+        "name": "@deepseek-ai/dsh-skill-filesystem",
+        "status": "schema",
+        "configRef": "#/$defs/config40"
+      },
+      {
+        "path": "/59",
+        "id": "tool-skill",
+        "name": "@deepseek-ai/dsh-tool-skill",
+        "status": "schema",
+        "configRef": "#/$defs/config41"
+      },
+      {
+        "path": "/60",
+        "id": "upstream-skills",
+        "name": "@deepseek-ai/dsh-upstream-skills",
+        "status": "partial",
+        "configRef": "#/$defs/config42"
+      },
+      {
+        "path": "/61",
         "id": "commands",
         "name": "@deepseek-ai/dsh-commands",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/57",
+        "path": "/62",
         "id": "command-feedback",
         "name": "@deepseek-ai/dsh-command-feedback",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/58",
+        "path": "/63",
         "id": "goal",
         "name": "@deepseek-ai/dsh-goal",
         "status": "schema",
-        "configRef": "#/$defs/config39"
+        "configRef": "#/$defs/config43"
       },
       {
-        "path": "/59",
+        "path": "/64",
         "id": "goal-round-driver",
         "name": "@deepseek-ai/dsh-goal-round-driver",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/60",
+        "path": "/65",
         "id": "command-goal",
         "name": "@deepseek-ai/dsh-command-goal",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/61",
+        "path": "/66",
         "id": "plan-mode",
         "name": "@deepseek-ai/dsh-plan-mode",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/62",
+        "path": "/67",
         "id": "token-meter",
         "name": "@deepseek-ai/dsh-token-meter",
         "status": "schema",
-        "configRef": "#/$defs/config40"
+        "configRef": "#/$defs/config44"
       },
       {
-        "path": "/63",
+        "path": "/68",
         "id": "compaction-basic",
         "name": "@deepseek-ai/dsh-compaction-basic",
         "status": "schema",
-        "configRef": "#/$defs/config41"
+        "configRef": "#/$defs/config45"
       },
       {
-        "path": "/64",
+        "path": "/69",
         "id": "command-compact",
         "name": "@deepseek-ai/dsh-command-compact",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/65",
+        "path": "/70",
         "id": "subagent",
         "name": "@deepseek-ai/dsh-subagent",
-        "status": "schema",
-        "configRef": "#/$defs/config42"
-      },
-      {
-        "path": "/66",
-        "id": "agent-team",
-        "name": "@deepseek-ai/dsh-agent-team",
-        "status": "schema",
-        "configRef": "#/$defs/config43"
-      },
-      {
-        "path": "/67",
-        "id": "tool-agent-team",
-        "name": "@deepseek-ai/dsh-tool-agent-team",
-        "status": "schema",
-        "configRef": "#/$defs/config44"
-      },
-      {
-        "path": "/68",
-        "id": "subagent-spawn-in-process",
-        "name": "@deepseek-ai/dsh-subagent-spawn-in-process",
-        "status": "schema",
-        "configRef": "#/$defs/config45"
-      },
-      {
-        "path": "/69",
-        "id": "subagent-fork-in-process",
-        "name": "@deepseek-ai/dsh-subagent-fork-in-process",
         "status": "schema",
         "configRef": "#/$defs/config46"
       },
       {
-        "path": "/70",
-        "id": "tool-subagent-control",
-        "name": "@deepseek-ai/dsh-tool-subagent-control",
+        "path": "/71",
+        "id": "agent-team",
+        "name": "@deepseek-ai/dsh-agent-team",
         "status": "schema",
         "configRef": "#/$defs/config47"
       },
       {
-        "path": "/71",
-        "id": "tool-subagent",
-        "name": "@deepseek-ai/dsh-tool-subagent",
-        "status": "schema",
-        "configRef": "#/$defs/config48"
-      },
-      {
         "path": "/72",
-        "id": "tool-subagent-fork",
-        "name": "@deepseek-ai/dsh-tool-subagent",
+        "id": "tool-agent-team",
+        "name": "@deepseek-ai/dsh-tool-agent-team",
         "status": "schema",
         "configRef": "#/$defs/config48"
       },
       {
         "path": "/73",
-        "id": "ptc-runtime",
-        "name": "@deepseek-ai/dsh-ptc-runtime-node",
+        "id": "subagent-spawn-in-process",
+        "name": "@deepseek-ai/dsh-subagent-spawn-in-process",
         "status": "schema",
         "configRef": "#/$defs/config49"
       },
       {
         "path": "/74",
-        "id": "workflow-ptc",
-        "name": "@deepseek-ai/dsh-workflow-ptc",
+        "id": "subagent-fork-in-process",
+        "name": "@deepseek-ai/dsh-subagent-fork-in-process",
         "status": "schema",
         "configRef": "#/$defs/config50"
       },
       {
         "path": "/75",
-        "id": "tool-workflow",
-        "name": "@deepseek-ai/dsh-tool-workflow",
+        "id": "tool-subagent-control",
+        "name": "@deepseek-ai/dsh-tool-subagent-control",
         "status": "schema",
         "configRef": "#/$defs/config51"
       },
       {
         "path": "/76",
+        "id": "tool-subagent",
+        "name": "@deepseek-ai/dsh-tool-subagent",
+        "status": "schema",
+        "configRef": "#/$defs/config52"
+      },
+      {
+        "path": "/77",
+        "id": "tool-subagent-fork",
+        "name": "@deepseek-ai/dsh-tool-subagent",
+        "status": "schema",
+        "configRef": "#/$defs/config52"
+      },
+      {
+        "path": "/78",
+        "id": "ptc-runtime",
+        "name": "@deepseek-ai/dsh-ptc-runtime-node",
+        "status": "schema",
+        "configRef": "#/$defs/config53"
+      },
+      {
+        "path": "/79",
+        "id": "workflow-ptc",
+        "name": "@deepseek-ai/dsh-workflow-ptc",
+        "status": "schema",
+        "configRef": "#/$defs/config54"
+      },
+      {
+        "path": "/80",
+        "id": "tool-workflow",
+        "name": "@deepseek-ai/dsh-tool-workflow",
+        "status": "schema",
+        "configRef": "#/$defs/config55"
+      },
+      {
+        "path": "/81",
         "id": "timeout-policy",
         "name": "@deepseek-ai/dsh-tool-call-timeout-policy",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/77",
+        "path": "/82",
         "id": "spill-local",
         "name": "@deepseek-ai/dsh-spill-local",
         "status": "schema",
-        "configRef": "#/$defs/config52"
+        "configRef": "#/$defs/config56"
       },
       {
-        "path": "/78",
+        "path": "/83",
         "id": "spill-policy",
         "name": "@deepseek-ai/dsh-spill-policy",
         "status": "schema",
-        "configRef": "#/$defs/config53"
+        "configRef": "#/$defs/config57"
       },
       {
-        "path": "/79",
+        "path": "/84",
         "id": "session-checkpoint-policy",
         "name": "@deepseek-ai/dsh-session-checkpoint-policy",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/80",
+        "path": "/85",
         "id": "tool-result-pruner",
         "name": "@deepseek-ai/dsh-compaction-tool-result-pruner",
         "status": "schema",
-        "configRef": "#/$defs/config54"
+        "configRef": "#/$defs/config58"
       },
       {
-        "path": "/81",
+        "path": "/86",
         "id": "image-offload",
         "name": "@deepseek-ai/dsh-compaction-image-offload",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/82",
+        "path": "/87",
         "id": "tool-todo",
         "name": "@deepseek-ai/dsh-tool-todo",
-        "status": "schema",
-        "configRef": "#/$defs/config55"
-      },
-      {
-        "path": "/83",
-        "id": "tool-goal",
-        "name": "@deepseek-ai/dsh-tool-goal",
-        "status": "schema",
-        "configRef": "#/$defs/config56"
-      },
-      {
-        "path": "/84",
-        "id": "repeat-tool-reminder",
-        "name": "@deepseek-ai/dsh-repeat-tool-reminder",
-        "status": "schema",
-        "configRef": "#/$defs/config57"
-      },
-      {
-        "path": "/85",
-        "id": "web",
-        "name": "@deepseek-ai/dsh-web",
-        "status": "schema",
-        "configRef": "#/$defs/config58"
-      },
-      {
-        "path": "/86",
-        "id": "web-search-deepseek",
-        "name": "@deepseek-ai/dsh-web-search-deepseek",
         "status": "schema",
         "configRef": "#/$defs/config59"
       },
       {
-        "path": "/87",
-        "id": "web-deepseek-api",
-        "name": "@deepseek-ai/dsh-web-deepseek-api",
+        "path": "/88",
+        "id": "tool-goal",
+        "name": "@deepseek-ai/dsh-tool-goal",
         "status": "schema",
         "configRef": "#/$defs/config60"
       },
       {
-        "path": "/88",
-        "id": "web-fetch-http",
-        "name": "@deepseek-ai/dsh-web-fetch-http",
+        "path": "/89",
+        "id": "repeat-tool-reminder",
+        "name": "@deepseek-ai/dsh-repeat-tool-reminder",
         "status": "schema",
         "configRef": "#/$defs/config61"
       },
       {
-        "path": "/89",
-        "id": "tool-web",
-        "name": "@deepseek-ai/dsh-tool-web",
+        "path": "/90",
+        "id": "web",
+        "name": "@deepseek-ai/dsh-web",
         "status": "schema",
         "configRef": "#/$defs/config62"
       },
       {
-        "path": "/90",
+        "path": "/91",
+        "id": "web-search-deepseek",
+        "name": "@deepseek-ai/dsh-web-search-deepseek",
+        "status": "schema",
+        "configRef": "#/$defs/config63"
+      },
+      {
+        "path": "/92",
+        "id": "web-deepseek-api",
+        "name": "@deepseek-ai/dsh-web-deepseek-api",
+        "status": "schema",
+        "configRef": "#/$defs/config64"
+      },
+      {
+        "path": "/93",
+        "id": "web-fetch-http",
+        "name": "@deepseek-ai/dsh-web-fetch-http",
+        "status": "schema",
+        "configRef": "#/$defs/config65"
+      },
+      {
+        "path": "/94",
+        "id": "tool-web",
+        "name": "@deepseek-ai/dsh-tool-web",
+        "status": "schema",
+        "configRef": "#/$defs/config66"
+      },
+      {
+        "path": "/95",
         "id": "mcp-resources",
         "name": "@deepseek-ai/dsh-mcp-resources",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/91",
+        "path": "/96",
         "id": "tools",
         "name": "@deepseek-ai/dsh-tools",
-        "status": "schema",
-        "configRef": "#/$defs/config63"
-      },
-      {
-        "path": "/92",
-        "id": "tool-executor-native",
-        "name": "@deepseek-ai/dsh-tool-executor-native",
-        "status": "absent",
-        "configRef": "#/$defs/unknownConfig"
-      },
-      {
-        "path": "/93",
-        "id": "tool-executor-ptc",
-        "name": "@deepseek-ai/dsh-tool-executor-ptc",
-        "status": "schema",
-        "configRef": "#/$defs/config64"
-      },
-      {
-        "path": "/94",
-        "id": "system-prompt",
-        "name": "@deepseek-ai/dsh-system-prompt",
-        "status": "schema",
-        "configRef": "#/$defs/config65"
-      },
-      {
-        "path": "/95",
-        "id": "agent-loop",
-        "name": "@deepseek-ai/dsh-agent-loop",
-        "status": "schema",
-        "configRef": "#/$defs/config66"
-      },
-      {
-        "path": "/96",
-        "id": "fs-sandbox",
-        "name": "@deepseek-ai/dsh-fs-sandbox",
         "status": "schema",
         "configRef": "#/$defs/config67"
       },
       {
         "path": "/97",
-        "id": "llm-deepseek",
-        "name": "@deepseek-ai/dsh-llm-deepseek-api-key",
+        "id": "tool-registry-native",
+        "name": "@deepseek-ai/dsh-tool-registry-native",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/98",
+        "id": "tool-registry-ptc",
+        "name": "@deepseek-ai/dsh-tool-registry-ptc",
         "status": "schema",
         "configRef": "#/$defs/config68"
       },
       {
-        "path": "/98",
-        "id": "llm-deepseek-account",
-        "name": "@deepseek-ai/dsh-llm-deepseek-account",
+        "path": "/99",
+        "id": "system-prompt",
+        "name": "@deepseek-ai/dsh-system-prompt",
         "status": "schema",
         "configRef": "#/$defs/config69"
       },
       {
-        "path": "/99",
+        "path": "/100",
+        "id": "agent-loop",
+        "name": "@deepseek-ai/dsh-agent-loop",
+        "status": "schema",
+        "configRef": "#/$defs/config70"
+      },
+      {
+        "path": "/101",
+        "id": "fs-sandbox",
+        "name": "@deepseek-ai/dsh-fs-sandbox",
+        "status": "schema",
+        "configRef": "#/$defs/config71"
+      },
+      {
+        "path": "/102",
+        "id": "llm-deepseek",
+        "name": "@deepseek-ai/dsh-llm-deepseek-api-key",
+        "status": "schema",
+        "configRef": "#/$defs/config72"
+      },
+      {
+        "path": "/103",
+        "id": "llm-deepseek-account",
+        "name": "@deepseek-ai/dsh-llm-deepseek-account",
+        "status": "schema",
+        "configRef": "#/$defs/config73"
+      },
+      {
+        "path": "/104",
         "id": "headless-startup",
         "name": "@deepseek-ai/dsh-headless/startup",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/100",
+        "path": "/105",
         "id": "headless-runner",
         "name": "@deepseek-ai/dsh-headless",
         "status": "schema",
-        "configRef": "#/$defs/config70"
+        "configRef": "#/$defs/config74"
       },
       {
-        "path": "/101",
+        "path": "/106",
         "id": "zelemate-hello",
         "name": "@zelemate/dsh-hello",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       }
     ],
-    "diagnostics": [],
+    "diagnostics": [
+      {
+        "level": "warning",
+        "path": "/60",
+        "message": "config/skillsUrls/items: transform callback validation and normalization are not executed or projected"
+      }
+    ],
     "patchSchema": "#/$defs/patchList"
   }
 }

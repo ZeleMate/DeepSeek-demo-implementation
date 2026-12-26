@@ -10468,11 +10468,9 @@
               ]
             },
             "agents": {
-              "description": "Removed. Create and resume Agents through ctx.agents.",
+              "description": "Deprecated and ignored. Create and resume Agents through ctx.agents.",
               "anyOf": [
-                {
-                  "type": "null"
-                },
+                {},
                 {
                   "$ref": "#/$defs/loaderExpression"
                 }

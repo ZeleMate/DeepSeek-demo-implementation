@@ -5912,6 +5912,36 @@
             "null"
           ],
           "properties": {
+            "required": {
+              "default": true,
+              "anyOf": [
+                {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config20": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
             "default": {
               "anyOf": [
                 {
@@ -5948,7 +5978,7 @@
         }
       ]
     },
-    "config20": {
+    "config21": {
       "default": {},
       "anyOf": [
         {
@@ -5974,7 +6004,7 @@
         }
       ]
     },
-    "config21": {
+    "config22": {
       "default": {},
       "anyOf": [
         {
@@ -6033,7 +6063,7 @@
         }
       ]
     },
-    "config22": {
+    "config23": {
       "default": {},
       "anyOf": [
         {
@@ -6072,7 +6102,7 @@
         }
       ]
     },
-    "config23": {
+    "config24": {
       "default": {},
       "anyOf": [
         {
@@ -6135,7 +6165,7 @@
         }
       ]
     },
-    "config24": {
+    "config25": {
       "default": {},
       "anyOf": [
         {
@@ -6302,7 +6332,7 @@
         }
       ]
     },
-    "config25": {
+    "config26": {
       "default": {},
       "anyOf": [
         {
@@ -6334,7 +6364,7 @@
         }
       ]
     },
-    "config26": {
+    "config27": {
       "default": {},
       "anyOf": [
         {
@@ -6419,7 +6449,7 @@
         }
       ]
     },
-    "config27": {
+    "config28": {
       "default": {},
       "anyOf": [
         {
@@ -6515,7 +6545,7 @@
         }
       ]
     },
-    "config28": {
+    "config29": {
       "default": {},
       "anyOf": [
         {
@@ -6632,7 +6662,7 @@
         }
       ]
     },
-    "config29": {
+    "config30": {
       "default": {},
       "anyOf": [
         {
@@ -6765,7 +6795,7 @@
         }
       ]
     },
-    "config30": {
+    "config31": {
       "default": {},
       "anyOf": [
         {
@@ -6815,7 +6845,7 @@
         }
       ]
     },
-    "config31": {
+    "config32": {
       "default": {},
       "anyOf": [
         {
@@ -6987,7 +7017,7 @@
         }
       ]
     },
-    "config32": {
+    "config33": {
       "default": {},
       "anyOf": [
         {
@@ -7001,50 +7031,6 @@
                 {
                   "type": [
                     "string",
-                    "null"
-                  ]
-                },
-                {
-                  "$ref": "#/$defs/loaderExpression"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "$ref": "#/$defs/loaderExpression"
-        }
-      ]
-    },
-    "config33": {
-      "default": {},
-      "anyOf": [
-        {
-          "type": [
-            "object",
-            "null"
-          ],
-          "properties": {
-            "enableRunInBackground": {
-              "default": true,
-              "anyOf": [
-                {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                {
-                  "$ref": "#/$defs/loaderExpression"
-                }
-              ]
-            },
-            "promoteOnTimeout": {
-              "default": true,
-              "anyOf": [
-                {
-                  "type": [
-                    "boolean",
                     "null"
                   ]
                 },
@@ -7105,6 +7091,50 @@
       ]
     },
     "config35": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "enableRunInBackground": {
+              "default": true,
+              "anyOf": [
+                {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            },
+            "promoteOnTimeout": {
+              "default": true,
+              "anyOf": [
+                {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config36": {
       "default": {},
       "anyOf": [
         {
@@ -7213,7 +7243,7 @@
         }
       ]
     },
-    "config36": {
+    "config37": {
       "default": {},
       "anyOf": [
         {
@@ -7354,7 +7384,7 @@
         }
       ]
     },
-    "config37": {
+    "config38": {
       "default": {},
       "anyOf": [
         {
@@ -7492,7 +7522,7 @@
         }
       ]
     },
-    "config38": {
+    "config39": {
       "default": {},
       "anyOf": [
         {
@@ -7622,7 +7652,7 @@
         }
       ]
     },
-    "config39": {
+    "config40": {
       "default": {},
       "anyOf": [
         {
@@ -7652,7 +7682,7 @@
         }
       ]
     },
-    "config40": {
+    "config41": {
       "default": {},
       "anyOf": [
         {
@@ -7847,7 +7877,7 @@
         }
       ]
     },
-    "config41": {
+    "config42": {
       "default": {},
       "anyOf": [
         {
@@ -7904,7 +7934,7 @@
         }
       ]
     },
-    "config42": {
+    "config43": {
       "default": {},
       "x-cordis": {
         "omissionValidation": "runtime"
@@ -7978,7 +8008,7 @@
         }
       ]
     },
-    "config43": {
+    "config44": {
       "default": {},
       "anyOf": [
         {
@@ -8008,7 +8038,7 @@
         }
       ]
     },
-    "config44": {
+    "config45": {
       "default": {},
       "anyOf": [
         {
@@ -8023,7 +8053,7 @@
         }
       ]
     },
-    "config45": {
+    "config46": {
       "default": {},
       "anyOf": [
         {
@@ -8347,7 +8377,7 @@
         }
       ]
     },
-    "config46": {
+    "config47": {
       "default": {},
       "anyOf": [
         {
@@ -8401,7 +8431,7 @@
         }
       ]
     },
-    "config47": {
+    "config48": {
       "default": {},
       "anyOf": [
         {
@@ -8446,7 +8476,7 @@
         }
       ]
     },
-    "config48": {
+    "config49": {
       "default": {},
       "anyOf": [
         {
@@ -8461,7 +8491,7 @@
         }
       ]
     },
-    "config49": {
+    "config50": {
       "default": {},
       "anyOf": [
         {
@@ -8491,7 +8521,7 @@
         }
       ]
     },
-    "config50": {
+    "config51": {
       "default": {},
       "anyOf": [
         {
@@ -8521,7 +8551,7 @@
         }
       ]
     },
-    "config51": {
+    "config52": {
       "default": {},
       "anyOf": [
         {
@@ -8551,7 +8581,7 @@
         }
       ]
     },
-    "config52": {
+    "config53": {
       "default": {},
       "anyOf": [
         {
@@ -8770,7 +8800,7 @@
         }
       ]
     },
-    "config53": {
+    "config54": {
       "default": {},
       "anyOf": [
         {
@@ -9091,7 +9121,7 @@
         }
       ]
     },
-    "config54": {
+    "config55": {
       "default": {},
       "anyOf": [
         {
@@ -9181,7 +9211,7 @@
         }
       ]
     },
-    "config55": {
+    "config56": {
       "default": {},
       "anyOf": [
         {
@@ -9240,7 +9270,7 @@
         }
       ]
     },
-    "config56": {
+    "config57": {
       "default": {},
       "anyOf": [
         {
@@ -9284,7 +9314,7 @@
         }
       ]
     },
-    "config57": {
+    "config58": {
       "default": {},
       "anyOf": [
         {
@@ -9313,7 +9343,7 @@
         }
       ]
     },
-    "config58": {
+    "config59": {
       "default": {},
       "anyOf": [
         {
@@ -9374,7 +9404,7 @@
         }
       ]
     },
-    "config59": {
+    "config60": {
       "default": {},
       "anyOf": [
         {
@@ -9462,7 +9492,7 @@
         }
       ]
     },
-    "config60": {
+    "config61": {
       "default": {},
       "anyOf": [
         {
@@ -9493,7 +9523,7 @@
         }
       ]
     },
-    "config61": {
+    "config62": {
       "default": {},
       "anyOf": [
         {
@@ -9635,7 +9665,7 @@
         }
       ]
     },
-    "config62": {
+    "config63": {
       "default": {},
       "anyOf": [
         {
@@ -9683,7 +9713,7 @@
         }
       ]
     },
-    "config63": {
+    "config64": {
       "default": {},
       "anyOf": [
         {
@@ -9820,7 +9850,7 @@
         }
       ]
     },
-    "config64": {
+    "config65": {
       "default": {},
       "anyOf": [
         {
@@ -10038,7 +10068,7 @@
         }
       ]
     },
-    "config65": {
+    "config66": {
       "default": {},
       "anyOf": [
         {
@@ -10124,7 +10154,7 @@
         }
       ]
     },
-    "config66": {
+    "config67": {
       "default": {},
       "anyOf": [
         {
@@ -10252,7 +10282,7 @@
         }
       ]
     },
-    "config67": {
+    "config68": {
       "default": {},
       "anyOf": [
         {
@@ -10290,7 +10320,65 @@
         }
       ]
     },
-    "config68": {
+    "config69": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "allow": {
+              "x-cordis": {
+                "branchSelection": "first-success"
+              },
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "$ref": "#/$defs/loaderExpression"
+                              }
+                            ]
+                          },
+                          "default": []
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/loaderExpression"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/loaderExpression"
+        }
+      ]
+    },
+    "config70": {
       "default": {},
       "anyOf": [
         {
@@ -10336,7 +10424,7 @@
         }
       ]
     },
-    "config69": {
+    "config71": {
       "default": {},
       "anyOf": [
         {
@@ -10440,7 +10528,7 @@
         }
       ]
     },
-    "config70": {
+    "config72": {
       "default": {},
       "anyOf": [
         {
@@ -10483,7 +10571,7 @@
         }
       ]
     },
-    "config71": {
+    "config73": {
       "default": {},
       "anyOf": [
         {
@@ -10527,7 +10615,7 @@
         }
       ]
     },
-    "config72": {
+    "config74": {
       "default": {},
       "anyOf": [
         {
@@ -11605,7 +11693,7 @@
         }
       ]
     },
-    "config73": {
+    "config75": {
       "default": {},
       "anyOf": [
         {
@@ -12640,7 +12728,7 @@
         }
       ]
     },
-    "config74": {
+    "config76": {
       "default": {},
       "anyOf": [
         {
@@ -13814,7 +13902,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/unknownConfig"
+                    "$ref": "#/$defs/config19"
                   }
                 ]
               }
@@ -13860,7 +13948,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config19"
+                    "$ref": "#/$defs/config20"
                   }
                 ]
               }
@@ -13929,7 +14017,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config20"
+                      "$ref": "#/$defs/config21"
                     }
                   ]
                 }
@@ -13943,7 +14031,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config20"
+                      "$ref": "#/$defs/config21"
                     }
                   ]
                 }
@@ -13990,7 +14078,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config21"
+                      "$ref": "#/$defs/config22"
                     }
                   ]
                 }
@@ -14004,7 +14092,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config21"
+                      "$ref": "#/$defs/config22"
                     }
                   ]
                 }
@@ -14051,7 +14139,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config22"
+                      "$ref": "#/$defs/config23"
                     }
                   ]
                 }
@@ -14065,7 +14153,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config22"
+                      "$ref": "#/$defs/config23"
                     }
                   ]
                 }
@@ -14089,7 +14177,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config23"
+                    "$ref": "#/$defs/config24"
                   }
                 ]
               }
@@ -14112,7 +14200,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config24"
+                    "$ref": "#/$defs/config25"
                   }
                 ]
               }
@@ -14158,7 +14246,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config25"
+                    "$ref": "#/$defs/config26"
                   }
                 ]
               }
@@ -14181,7 +14269,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config26"
+                    "$ref": "#/$defs/config27"
                   }
                 ]
               }
@@ -14204,7 +14292,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config27"
+                    "$ref": "#/$defs/config28"
                   }
                 ]
               }
@@ -14227,7 +14315,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config28"
+                    "$ref": "#/$defs/config29"
                   }
                 ]
               }
@@ -14250,7 +14338,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config29"
+                    "$ref": "#/$defs/config30"
                   }
                 ]
               }
@@ -14273,7 +14361,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config30"
+                    "$ref": "#/$defs/config31"
                   }
                 ]
               }
@@ -14296,7 +14384,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config31"
+                    "$ref": "#/$defs/config32"
                   }
                 ]
               }
@@ -14319,7 +14407,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config32"
+                    "$ref": "#/$defs/config33"
                   }
                 ]
               }
@@ -14342,7 +14430,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config33"
+                    "$ref": "#/$defs/config34"
                   }
                 ]
               }
@@ -14365,7 +14453,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config34"
+                    "$ref": "#/$defs/config35"
                   }
                 ]
               }
@@ -14388,7 +14476,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config35"
+                    "$ref": "#/$defs/config36"
                   }
                 ]
               }
@@ -14434,7 +14522,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config36"
+                    "$ref": "#/$defs/config37"
                   }
                 ]
               }
@@ -14480,7 +14568,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config37"
+                      "$ref": "#/$defs/config38"
                     }
                   ]
                 }
@@ -14494,7 +14582,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config37"
+                      "$ref": "#/$defs/config38"
                     }
                   ]
                 }
@@ -14541,7 +14629,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config38"
+                      "$ref": "#/$defs/config39"
                     }
                   ]
                 }
@@ -14555,7 +14643,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config38"
+                      "$ref": "#/$defs/config39"
                     }
                   ]
                 }
@@ -14579,7 +14667,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config39"
+                    "$ref": "#/$defs/config40"
                   }
                 ]
               }
@@ -14602,7 +14690,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config40"
+                    "$ref": "#/$defs/config41"
                   }
                 ]
               }
@@ -14625,7 +14713,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config41"
+                    "$ref": "#/$defs/config42"
                   }
                 ]
               }
@@ -14648,7 +14736,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config42"
+                    "$ref": "#/$defs/config43"
                   }
                 ]
               }
@@ -14717,7 +14805,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config43"
+                    "$ref": "#/$defs/config44"
                   }
                 ]
               }
@@ -14809,7 +14897,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config44"
+                    "$ref": "#/$defs/config45"
                   }
                 ]
               }
@@ -14832,7 +14920,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config45"
+                    "$ref": "#/$defs/config46"
                   }
                 ]
               }
@@ -14878,7 +14966,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config46"
+                    "$ref": "#/$defs/config47"
                   }
                 ]
               }
@@ -14901,7 +14989,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config47"
+                    "$ref": "#/$defs/config48"
                   }
                 ]
               }
@@ -14924,7 +15012,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config48"
+                    "$ref": "#/$defs/config49"
                   }
                 ]
               }
@@ -14947,7 +15035,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config49"
+                    "$ref": "#/$defs/config50"
                   }
                 ]
               }
@@ -14970,7 +15058,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config50"
+                    "$ref": "#/$defs/config51"
                   }
                 ]
               }
@@ -14993,7 +15081,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config51"
+                    "$ref": "#/$defs/config52"
                   }
                 ]
               }
@@ -15039,7 +15127,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config52"
+                      "$ref": "#/$defs/config53"
                     }
                   ]
                 }
@@ -15053,7 +15141,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config52"
+                      "$ref": "#/$defs/config53"
                     }
                   ]
                 }
@@ -15077,7 +15165,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config53"
+                    "$ref": "#/$defs/config54"
                   }
                 ]
               }
@@ -15100,7 +15188,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config54"
+                    "$ref": "#/$defs/config55"
                   }
                 ]
               }
@@ -15123,7 +15211,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config55"
+                    "$ref": "#/$defs/config56"
                   }
                 ]
               }
@@ -15169,7 +15257,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config56"
+                    "$ref": "#/$defs/config57"
                   }
                 ]
               }
@@ -15192,7 +15280,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config57"
+                    "$ref": "#/$defs/config58"
                   }
                 ]
               }
@@ -15238,7 +15326,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config58"
+                    "$ref": "#/$defs/config59"
                   }
                 ]
               }
@@ -15307,7 +15395,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config59"
+                      "$ref": "#/$defs/config60"
                     }
                   ]
                 }
@@ -15321,7 +15409,7 @@
                 "config": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/config59"
+                      "$ref": "#/$defs/config60"
                     }
                   ]
                 }
@@ -15345,7 +15433,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config60"
+                    "$ref": "#/$defs/config61"
                   }
                 ]
               }
@@ -15368,7 +15456,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config61"
+                    "$ref": "#/$defs/config62"
                   }
                 ]
               }
@@ -15391,7 +15479,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config62"
+                    "$ref": "#/$defs/config63"
                   }
                 ]
               }
@@ -15414,7 +15502,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config63"
+                    "$ref": "#/$defs/config64"
                   }
                 ]
               }
@@ -15437,7 +15525,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config64"
+                    "$ref": "#/$defs/config65"
                   }
                 ]
               }
@@ -15460,7 +15548,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config65"
+                    "$ref": "#/$defs/config66"
                   }
                 ]
               }
@@ -15483,7 +15571,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config66"
+                    "$ref": "#/$defs/config67"
                   }
                 ]
               }
@@ -15529,7 +15617,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config67"
+                    "$ref": "#/$defs/config68"
                   }
                 ]
               }
@@ -15552,7 +15640,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/unknownConfig"
+                    "$ref": "#/$defs/config69"
                   }
                 ]
               }
@@ -15575,7 +15663,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config68"
+                    "$ref": "#/$defs/config70"
                   }
                 ]
               }
@@ -15598,7 +15686,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config69"
+                    "$ref": "#/$defs/config71"
                   }
                 ]
               }
@@ -15621,7 +15709,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config70"
+                    "$ref": "#/$defs/config72"
                   }
                 ]
               }
@@ -15644,7 +15732,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config71"
+                    "$ref": "#/$defs/config73"
                   }
                 ]
               }
@@ -15667,7 +15755,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config72"
+                    "$ref": "#/$defs/config74"
                   }
                 ]
               }
@@ -15690,7 +15778,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config73"
+                    "$ref": "#/$defs/config75"
                   }
                 ]
               }
@@ -15736,7 +15824,7 @@
               "config": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/config74"
+                    "$ref": "#/$defs/config76"
                   }
                 ]
               }
@@ -17387,7 +17475,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/unknownConfig"
+                "$ref": "#/$defs/config19"
               }
             }
           }
@@ -17485,7 +17573,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config19"
+                "$ref": "#/$defs/config20"
               }
             }
           }
@@ -17583,7 +17671,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config20"
+                "$ref": "#/$defs/config21"
               }
             }
           }
@@ -17632,7 +17720,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config21"
+                "$ref": "#/$defs/config22"
               }
             }
           }
@@ -17681,7 +17769,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config22"
+                "$ref": "#/$defs/config23"
               }
             }
           }
@@ -17730,7 +17818,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config23"
+                "$ref": "#/$defs/config24"
               }
             }
           }
@@ -17779,7 +17867,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config24"
+                "$ref": "#/$defs/config25"
               }
             }
           }
@@ -17877,7 +17965,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config25"
+                "$ref": "#/$defs/config26"
               }
             }
           }
@@ -17926,7 +18014,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config26"
+                "$ref": "#/$defs/config27"
               }
             }
           }
@@ -17975,7 +18063,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config27"
+                "$ref": "#/$defs/config28"
               }
             }
           }
@@ -18024,7 +18112,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config28"
+                "$ref": "#/$defs/config29"
               }
             }
           }
@@ -18073,7 +18161,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config29"
+                "$ref": "#/$defs/config30"
               }
             }
           }
@@ -18122,7 +18210,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config30"
+                "$ref": "#/$defs/config31"
               }
             }
           }
@@ -18171,7 +18259,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config31"
+                "$ref": "#/$defs/config32"
               }
             }
           }
@@ -18220,7 +18308,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config32"
+                "$ref": "#/$defs/config33"
               }
             }
           }
@@ -18269,7 +18357,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config33"
+                "$ref": "#/$defs/config34"
               }
             }
           }
@@ -18318,7 +18406,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config34"
+                "$ref": "#/$defs/config35"
               }
             }
           }
@@ -18367,7 +18455,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config35"
+                "$ref": "#/$defs/config36"
               }
             }
           }
@@ -18465,7 +18553,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config36"
+                "$ref": "#/$defs/config37"
               }
             }
           }
@@ -18514,7 +18602,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config37"
+                "$ref": "#/$defs/config38"
               }
             }
           }
@@ -18563,7 +18651,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config38"
+                "$ref": "#/$defs/config39"
               }
             }
           }
@@ -18612,7 +18700,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config39"
+                "$ref": "#/$defs/config40"
               }
             }
           }
@@ -18661,7 +18749,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config40"
+                "$ref": "#/$defs/config41"
               }
             }
           }
@@ -18710,7 +18798,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config41"
+                "$ref": "#/$defs/config42"
               }
             }
           }
@@ -18759,7 +18847,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config42"
+                "$ref": "#/$defs/config43"
               }
             }
           }
@@ -18906,7 +18994,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config43"
+                "$ref": "#/$defs/config44"
               }
             }
           }
@@ -19102,7 +19190,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config44"
+                "$ref": "#/$defs/config45"
               }
             }
           }
@@ -19151,7 +19239,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config45"
+                "$ref": "#/$defs/config46"
               }
             }
           }
@@ -19249,7 +19337,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config46"
+                "$ref": "#/$defs/config47"
               }
             }
           }
@@ -19298,7 +19386,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config47"
+                "$ref": "#/$defs/config48"
               }
             }
           }
@@ -19347,7 +19435,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config48"
+                "$ref": "#/$defs/config49"
               }
             }
           }
@@ -19396,7 +19484,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config49"
+                "$ref": "#/$defs/config50"
               }
             }
           }
@@ -19445,7 +19533,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config50"
+                "$ref": "#/$defs/config51"
               }
             }
           }
@@ -19494,7 +19582,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config51"
+                "$ref": "#/$defs/config52"
               }
             }
           }
@@ -19543,7 +19631,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config52"
+                "$ref": "#/$defs/config53"
               }
             }
           }
@@ -19592,7 +19680,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config52"
+                "$ref": "#/$defs/config53"
               }
             }
           }
@@ -19641,7 +19729,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config53"
+                "$ref": "#/$defs/config54"
               }
             }
           }
@@ -19690,7 +19778,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config54"
+                "$ref": "#/$defs/config55"
               }
             }
           }
@@ -19739,7 +19827,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config55"
+                "$ref": "#/$defs/config56"
               }
             }
           }
@@ -19837,7 +19925,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config56"
+                "$ref": "#/$defs/config57"
               }
             }
           }
@@ -19886,7 +19974,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config57"
+                "$ref": "#/$defs/config58"
               }
             }
           }
@@ -19984,7 +20072,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config58"
+                "$ref": "#/$defs/config59"
               }
             }
           }
@@ -20082,7 +20170,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config59"
+                "$ref": "#/$defs/config60"
               }
             }
           }
@@ -20131,7 +20219,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config60"
+                "$ref": "#/$defs/config61"
               }
             }
           }
@@ -20180,7 +20268,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config61"
+                "$ref": "#/$defs/config62"
               }
             }
           }
@@ -20229,7 +20317,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config62"
+                "$ref": "#/$defs/config63"
               }
             }
           }
@@ -20278,7 +20366,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config63"
+                "$ref": "#/$defs/config64"
               }
             }
           }
@@ -20327,7 +20415,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config64"
+                "$ref": "#/$defs/config65"
               }
             }
           }
@@ -20376,7 +20464,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config65"
+                "$ref": "#/$defs/config66"
               }
             }
           }
@@ -20425,7 +20513,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config66"
+                "$ref": "#/$defs/config67"
               }
             }
           }
@@ -20523,7 +20611,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config67"
+                "$ref": "#/$defs/config68"
               }
             }
           }
@@ -20572,7 +20660,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/unknownConfig"
+                "$ref": "#/$defs/config69"
               }
             }
           }
@@ -20621,7 +20709,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config68"
+                "$ref": "#/$defs/config70"
               }
             }
           }
@@ -20670,7 +20758,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config69"
+                "$ref": "#/$defs/config71"
               }
             }
           }
@@ -20719,7 +20807,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config70"
+                "$ref": "#/$defs/config72"
               }
             }
           }
@@ -20768,7 +20856,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config71"
+                "$ref": "#/$defs/config73"
               }
             }
           }
@@ -20817,7 +20905,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config72"
+                "$ref": "#/$defs/config74"
               }
             }
           }
@@ -20866,7 +20954,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config73"
+                "$ref": "#/$defs/config75"
               }
             }
           }
@@ -20964,7 +21052,7 @@
           "then": {
             "properties": {
               "config": {
-                "$ref": "#/$defs/config74"
+                "$ref": "#/$defs/config76"
               }
             }
           }
@@ -21259,8 +21347,8 @@
         "path": "/32",
         "id": "working-directory-context",
         "name": "@deepseek-ai/dsh-working-directory-context",
-        "status": "absent",
-        "configRef": "#/$defs/unknownConfig"
+        "status": "schema",
+        "configRef": "#/$defs/config19"
       },
       {
         "path": "/33",
@@ -21274,7 +21362,7 @@
         "id": "agent-preset-registry",
         "name": "@deepseek-ai/dsh-agent-preset-registry",
         "status": "schema",
-        "configRef": "#/$defs/config19"
+        "configRef": "#/$defs/config20"
       },
       {
         "path": "/35",
@@ -21288,35 +21376,35 @@
         "id": "storage-json",
         "name": "@deepseek-ai/dsh-storage-json",
         "status": "schema",
-        "configRef": "#/$defs/config20"
+        "configRef": "#/$defs/config21"
       },
       {
         "path": "/37",
         "id": "storage-domain",
         "name": "@deepseek-ai/dsh-storage-domain",
         "status": "schema",
-        "configRef": "#/$defs/config21"
+        "configRef": "#/$defs/config22"
       },
       {
         "path": "/38",
         "id": "session-projection-cache",
         "name": "@deepseek-ai/dsh-session-projection-cache",
         "status": "schema",
-        "configRef": "#/$defs/config22"
+        "configRef": "#/$defs/config23"
       },
       {
         "path": "/39",
         "id": "otel",
         "name": "@deepseek-ai/dsh-otel",
         "status": "schema",
-        "configRef": "#/$defs/config23"
+        "configRef": "#/$defs/config24"
       },
       {
         "path": "/40",
         "id": "session-telemetry-otel",
         "name": "@deepseek-ai/dsh-session-telemetry-otel",
         "status": "schema",
-        "configRef": "#/$defs/config24"
+        "configRef": "#/$defs/config25"
       },
       {
         "path": "/41",
@@ -21330,77 +21418,77 @@
         "id": "cli-account",
         "name": "@deepseek-ai/dsh-cli-account",
         "status": "schema",
-        "configRef": "#/$defs/config25"
+        "configRef": "#/$defs/config26"
       },
       {
         "path": "/43",
         "id": "sandbox",
         "name": "@deepseek-ai/dsh-sandbox-local",
         "status": "schema",
-        "configRef": "#/$defs/config26"
+        "configRef": "#/$defs/config27"
       },
       {
         "path": "/44",
         "id": "sandbox-policy",
         "name": "@deepseek-ai/dsh-sandbox-policy",
         "status": "schema",
-        "configRef": "#/$defs/config27"
+        "configRef": "#/$defs/config28"
       },
       {
         "path": "/45",
         "id": "bash-sandbox",
         "name": "@deepseek-ai/dsh-bash-sandbox",
         "status": "schema",
-        "configRef": "#/$defs/config28"
+        "configRef": "#/$defs/config29"
       },
       {
         "path": "/46",
         "id": "pwsh-sandbox",
         "name": "@deepseek-ai/dsh-pwsh-sandbox",
         "status": "schema",
-        "configRef": "#/$defs/config29"
+        "configRef": "#/$defs/config30"
       },
       {
         "path": "/47",
         "id": "approval",
         "name": "@deepseek-ai/dsh-user-approval",
         "status": "schema",
-        "configRef": "#/$defs/config30"
+        "configRef": "#/$defs/config31"
       },
       {
         "path": "/48",
         "id": "permission",
         "name": "@deepseek-ai/dsh-permission-presets",
         "status": "schema",
-        "configRef": "#/$defs/config31"
+        "configRef": "#/$defs/config32"
       },
       {
         "path": "/49",
         "id": "shell-env",
         "name": "@deepseek-ai/dsh-shell-env",
         "status": "schema",
-        "configRef": "#/$defs/config32"
+        "configRef": "#/$defs/config33"
       },
       {
         "path": "/50",
         "id": "tool-bash",
         "name": "@deepseek-ai/dsh-tool-bash",
         "status": "schema",
-        "configRef": "#/$defs/config33"
+        "configRef": "#/$defs/config34"
       },
       {
         "path": "/51",
         "id": "tool-pwsh",
         "name": "@deepseek-ai/dsh-tool-pwsh",
         "status": "schema",
-        "configRef": "#/$defs/config34"
+        "configRef": "#/$defs/config35"
       },
       {
         "path": "/52",
         "id": "tool-jobs",
         "name": "@deepseek-ai/dsh-tool-jobs",
         "status": "schema",
-        "configRef": "#/$defs/config35"
+        "configRef": "#/$defs/config36"
       },
       {
         "path": "/53",
@@ -21414,49 +21502,49 @@
         "id": "tool-fs",
         "name": "@deepseek-ai/dsh-tool-fs",
         "status": "schema",
-        "configRef": "#/$defs/config36"
+        "configRef": "#/$defs/config37"
       },
       {
         "path": "/55",
         "id": "tool-fs-search",
         "name": "@deepseek-ai/dsh-tool-fs-search",
         "status": "schema",
-        "configRef": "#/$defs/config37"
+        "configRef": "#/$defs/config38"
       },
       {
         "path": "/56",
         "id": "agent-instructions",
         "name": "@deepseek-ai/dsh-agent-instructions",
         "status": "schema",
-        "configRef": "#/$defs/config38"
+        "configRef": "#/$defs/config39"
       },
       {
         "path": "/57",
         "id": "skill",
         "name": "@deepseek-ai/dsh-skill",
         "status": "schema",
-        "configRef": "#/$defs/config39"
+        "configRef": "#/$defs/config40"
       },
       {
         "path": "/58",
         "id": "skill-filesystem",
         "name": "@deepseek-ai/dsh-skill-filesystem",
         "status": "schema",
-        "configRef": "#/$defs/config40"
+        "configRef": "#/$defs/config41"
       },
       {
         "path": "/59",
         "id": "tool-skill",
         "name": "@deepseek-ai/dsh-tool-skill",
         "status": "schema",
-        "configRef": "#/$defs/config41"
+        "configRef": "#/$defs/config42"
       },
       {
         "path": "/60",
         "id": "upstream-skills",
         "name": "@deepseek-ai/dsh-upstream-skills",
         "status": "partial",
-        "configRef": "#/$defs/config42"
+        "configRef": "#/$defs/config43"
       },
       {
         "path": "/61",
@@ -21477,7 +21565,7 @@
         "id": "goal",
         "name": "@deepseek-ai/dsh-goal",
         "status": "schema",
-        "configRef": "#/$defs/config43"
+        "configRef": "#/$defs/config44"
       },
       {
         "path": "/64",
@@ -21505,14 +21593,14 @@
         "id": "token-meter",
         "name": "@deepseek-ai/dsh-token-meter",
         "status": "schema",
-        "configRef": "#/$defs/config44"
+        "configRef": "#/$defs/config45"
       },
       {
         "path": "/68",
         "id": "compaction-basic",
         "name": "@deepseek-ai/dsh-compaction-basic",
         "status": "schema",
-        "configRef": "#/$defs/config45"
+        "configRef": "#/$defs/config46"
       },
       {
         "path": "/69",
@@ -21526,77 +21614,77 @@
         "id": "subagent",
         "name": "@deepseek-ai/dsh-subagent",
         "status": "schema",
-        "configRef": "#/$defs/config46"
+        "configRef": "#/$defs/config47"
       },
       {
         "path": "/71",
         "id": "agent-team",
         "name": "@deepseek-ai/dsh-agent-team",
         "status": "schema",
-        "configRef": "#/$defs/config47"
+        "configRef": "#/$defs/config48"
       },
       {
         "path": "/72",
         "id": "tool-agent-team",
         "name": "@deepseek-ai/dsh-tool-agent-team",
         "status": "schema",
-        "configRef": "#/$defs/config48"
+        "configRef": "#/$defs/config49"
       },
       {
         "path": "/73",
         "id": "subagent-spawn-in-process",
         "name": "@deepseek-ai/dsh-subagent-spawn-in-process",
         "status": "schema",
-        "configRef": "#/$defs/config49"
+        "configRef": "#/$defs/config50"
       },
       {
         "path": "/74",
         "id": "subagent-fork-in-process",
         "name": "@deepseek-ai/dsh-subagent-fork-in-process",
         "status": "schema",
-        "configRef": "#/$defs/config50"
+        "configRef": "#/$defs/config51"
       },
       {
         "path": "/75",
         "id": "tool-subagent-control",
         "name": "@deepseek-ai/dsh-tool-subagent-control",
         "status": "schema",
-        "configRef": "#/$defs/config51"
+        "configRef": "#/$defs/config52"
       },
       {
         "path": "/76",
         "id": "tool-subagent",
         "name": "@deepseek-ai/dsh-tool-subagent",
         "status": "schema",
-        "configRef": "#/$defs/config52"
+        "configRef": "#/$defs/config53"
       },
       {
         "path": "/77",
         "id": "tool-subagent-fork",
         "name": "@deepseek-ai/dsh-tool-subagent",
         "status": "schema",
-        "configRef": "#/$defs/config52"
+        "configRef": "#/$defs/config53"
       },
       {
         "path": "/78",
         "id": "ptc-runtime",
         "name": "@deepseek-ai/dsh-ptc-runtime-node",
         "status": "schema",
-        "configRef": "#/$defs/config53"
+        "configRef": "#/$defs/config54"
       },
       {
         "path": "/79",
         "id": "workflow-ptc",
         "name": "@deepseek-ai/dsh-workflow-ptc",
         "status": "schema",
-        "configRef": "#/$defs/config54"
+        "configRef": "#/$defs/config55"
       },
       {
         "path": "/80",
         "id": "tool-workflow",
         "name": "@deepseek-ai/dsh-tool-workflow",
         "status": "schema",
-        "configRef": "#/$defs/config55"
+        "configRef": "#/$defs/config56"
       },
       {
         "path": "/81",
@@ -21610,14 +21698,14 @@
         "id": "spill-local",
         "name": "@deepseek-ai/dsh-spill-local",
         "status": "schema",
-        "configRef": "#/$defs/config56"
+        "configRef": "#/$defs/config57"
       },
       {
         "path": "/83",
         "id": "spill-policy",
         "name": "@deepseek-ai/dsh-spill-policy",
         "status": "schema",
-        "configRef": "#/$defs/config57"
+        "configRef": "#/$defs/config58"
       },
       {
         "path": "/84",
@@ -21631,7 +21719,7 @@
         "id": "tool-result-pruner",
         "name": "@deepseek-ai/dsh-compaction-tool-result-pruner",
         "status": "schema",
-        "configRef": "#/$defs/config58"
+        "configRef": "#/$defs/config59"
       },
       {
         "path": "/86",
@@ -21645,56 +21733,56 @@
         "id": "tool-todo",
         "name": "@deepseek-ai/dsh-tool-todo",
         "status": "schema",
-        "configRef": "#/$defs/config59"
+        "configRef": "#/$defs/config60"
       },
       {
         "path": "/88",
         "id": "tool-goal",
         "name": "@deepseek-ai/dsh-tool-goal",
         "status": "schema",
-        "configRef": "#/$defs/config60"
+        "configRef": "#/$defs/config61"
       },
       {
         "path": "/89",
         "id": "repeat-tool-reminder",
         "name": "@deepseek-ai/dsh-repeat-tool-reminder",
         "status": "schema",
-        "configRef": "#/$defs/config61"
+        "configRef": "#/$defs/config62"
       },
       {
         "path": "/90",
         "id": "web",
         "name": "@deepseek-ai/dsh-web",
         "status": "schema",
-        "configRef": "#/$defs/config62"
+        "configRef": "#/$defs/config63"
       },
       {
         "path": "/91",
         "id": "web-search-deepseek",
         "name": "@deepseek-ai/dsh-web-search-deepseek",
         "status": "schema",
-        "configRef": "#/$defs/config63"
+        "configRef": "#/$defs/config64"
       },
       {
         "path": "/92",
         "id": "web-deepseek-api",
         "name": "@deepseek-ai/dsh-web-deepseek-api",
         "status": "schema",
-        "configRef": "#/$defs/config64"
+        "configRef": "#/$defs/config65"
       },
       {
         "path": "/93",
         "id": "web-fetch-http",
         "name": "@deepseek-ai/dsh-web-fetch-http",
         "status": "schema",
-        "configRef": "#/$defs/config65"
+        "configRef": "#/$defs/config66"
       },
       {
         "path": "/94",
         "id": "tool-web",
         "name": "@deepseek-ai/dsh-tool-web",
         "status": "schema",
-        "configRef": "#/$defs/config66"
+        "configRef": "#/$defs/config67"
       },
       {
         "path": "/95",
@@ -21708,56 +21796,56 @@
         "id": "tools",
         "name": "@deepseek-ai/dsh-tools",
         "status": "schema",
-        "configRef": "#/$defs/config67"
+        "configRef": "#/$defs/config68"
       },
       {
         "path": "/97",
         "id": "tool-registry-native",
         "name": "@deepseek-ai/dsh-tool-registry-native",
-        "status": "absent",
-        "configRef": "#/$defs/unknownConfig"
+        "status": "schema",
+        "configRef": "#/$defs/config69"
       },
       {
         "path": "/98",
         "id": "tool-registry-ptc",
         "name": "@deepseek-ai/dsh-tool-registry-ptc",
         "status": "schema",
-        "configRef": "#/$defs/config68"
+        "configRef": "#/$defs/config70"
       },
       {
         "path": "/99",
         "id": "system-prompt",
         "name": "@deepseek-ai/dsh-system-prompt",
         "status": "schema",
-        "configRef": "#/$defs/config69"
+        "configRef": "#/$defs/config71"
       },
       {
         "path": "/100",
         "id": "agent-loop",
         "name": "@deepseek-ai/dsh-agent-loop",
         "status": "schema",
-        "configRef": "#/$defs/config70"
+        "configRef": "#/$defs/config72"
       },
       {
         "path": "/101",
         "id": "fs-sandbox",
         "name": "@deepseek-ai/dsh-fs-sandbox",
         "status": "schema",
-        "configRef": "#/$defs/config71"
+        "configRef": "#/$defs/config73"
       },
       {
         "path": "/102",
         "id": "llm-deepseek",
         "name": "@deepseek-ai/dsh-llm-deepseek-api-key",
         "status": "schema",
-        "configRef": "#/$defs/config72"
+        "configRef": "#/$defs/config74"
       },
       {
         "path": "/103",
         "id": "llm-deepseek-account",
         "name": "@deepseek-ai/dsh-llm-deepseek-account",
         "status": "schema",
-        "configRef": "#/$defs/config73"
+        "configRef": "#/$defs/config75"
       },
       {
         "path": "/104",
@@ -21771,7 +21859,7 @@
         "id": "headless-runner",
         "name": "@deepseek-ai/dsh-headless",
         "status": "schema",
-        "configRef": "#/$defs/config74"
+        "configRef": "#/$defs/config76"
       },
       {
         "path": "/106",

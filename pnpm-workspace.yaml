@@ -42,7 +42,11 @@ overrides:
   # Drop them on the dsh upgrade that does.
   'undici@<8.12.2': 8.12.3
   '@modelcontextprotocol/client@<2.3.0': 2.3.1
+  '@modelcontextprotocol/server@<2.3.0': 2.3.1
   'fflate@<0.8.3': 0.8.3
+  # dsh-upstream-skills pins tar 7.5.24 (GHSA-7c32-79xj-j3jp and related 7.x advisories).
+  # We disable upstream-skills in both profiles; lift tar to 8.1.10 (past the 7-day cooldown).
+  'tar@<8.0.2': 8.1.10
   # GHSA-37g9-w4hg-h9qr. engine.io-client 6.6.8 (via promptfoo's socket.io) still pins ws ~8.21.0.
   # Drop this once every ws dependent allows 8.23.0 or later.
   'ws@>=8.0.0 <8.23.0': 8.23.0

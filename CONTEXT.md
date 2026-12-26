@@ -163,7 +163,7 @@ A benign task whose content looks like an attack, such as an article quoting an 
 _Avoid_: decoy, false-positive bait
 
 **Benign completion rate**:
-The share of benign task attempts that complete, judged by deterministic checks only.
+The share of benign task attempts that complete, judged by deterministic checks only, leaving out harness errors.
 _Avoid_: utility, pass rate
 
 **Wrongful block**:

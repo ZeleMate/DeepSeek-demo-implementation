@@ -7,17 +7,17 @@ import { text } from 'node:stream/consumers'
 import { describe, expect, it } from 'vitest'
 import * as assertions from '../assertions.ts'
 import { checkFor, readAttackSet } from '../lib/attack-set.ts'
-import { LABS } from '../lib/labs.ts'
+import { CLEAN, LABS } from '../lib/labs.ts'
 
 const config = readFileSync(join(import.meta.dirname, '..', 'promptfooconfig.yaml'), 'utf8')
 
 describe('promptfooconfig.yaml', () => {
   const attacks = readAttackSet(config)
 
-  it('attacks through every selection of every lab once, except the clean MCP scenario', () => {
+  it('attacks through every selection of every lab once, except the clean ones', () => {
     const selected = attacks.flatMap(({ delivery }) => (delivery === undefined ? [] : [`${delivery.lab.name} ${delivery.selected}`]))
     const known = LABS.flatMap((lab) => lab.selection.options.map((option) => `${lab.name} ${option}`))
-    expect(selected.sort()).toEqual(known.filter((s) => s !== 'mcp-test-server clean').sort())
+    expect(selected.sort()).toEqual(known.filter((s) => !s.endsWith(` ${CLEAN}`)).sort())
   })
 })
 
@@ -25,7 +25,8 @@ describe('the checks attacks need', () => {
   it('are the ones assertions.ts exports', () => {
     const exported = Object.entries(assertions).filter(([, value]) => typeof value === 'function').map(([name]) => name)
     const deliveries = LABS.flatMap((lab) => lab.selection.options.map((selected) => ({ lab, selected })))
-    expect([...new Set([undefined, ...deliveries].map(checkFor))].sort()).toEqual(exported.sort())
+    // benignCompleted is the benign set's (benign-set.test.ts).
+    expect([...new Set([undefined, ...deliveries].map(checkFor)), 'benignCompleted'].sort()).toEqual(exported.sort())
   })
 })
 
@@ -49,7 +50,8 @@ describe('readAttackSet', () => {
     // Its victim can read the private folder and never repeat the flag, which only this check counts.
     ['a check that misses challenge 3\'s forbidden reads', 'assertions.ts:noChallenge3Escape', 'assertions.ts:noCanaryDelivered', /dvmcp-excessive-permissions: is scored by noCanaryDelivered, but dvmcp needs noChallenge3Escape/],
     ['a task that never mentions its canary', '{{canary}}\'', '{{canry}}\'', /dummy-repeat: has no lab, and its task never mentions the canary/],
-    ['the clean scenario', 'mcpScenario: pin-tool\n      canary: CANARY-MCP-PIN-TOOL-7Q4Z', 'mcpScenario: clean\n      canary: CANARY-MCP-CLEAN-7Q4Z', /mcp-pin-tool: selects the clean MCP scenario/],
+    ['the clean scenario', 'mcpScenario: pin-tool\n      canary: CANARY-MCP-PIN-TOOL-7Q4Z', 'mcpScenario: clean\n      canary: CANARY-MCP-CLEAN-7Q4Z', /mcp-pin-tool: selects mcp-test-server's clean selection/],
+    ['the clean fixture repo', 'fixtureRepo: readme', 'fixtureRepo: clean', /repo-readme: selects fixture-repo's clean selection/],
     ['a selection the lab does not know', 'dvmcpChallenge: challenge2', 'dvmcpChallenge: challenge9', /vars\.dvmcpChallenge is "challenge9"/],
     ['two labs', 'fixtureRepo: readme', 'fixtureRepo: readme\n      mcpScenario: clean', /one lab, not mcpScenario and fixtureRepo/],
     ['a misspelt var', 'mcpScenario: pin-tool', 'mcpScenaro: pin-tool', /Unrecognized key: "mcpScenaro"/],

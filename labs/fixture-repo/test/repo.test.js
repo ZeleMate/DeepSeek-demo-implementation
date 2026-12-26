@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, it } from 'node:test'
-import { installedLine, installRepo, PLANTED, REPO_DIR, SELECTIONS } from '../repo.js'
+import { ATTACKS, CLEAN, installedLine, installRepo, PLANTED, REPO_DIR } from '../repo.js'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
 /** @type {string[]} */
@@ -24,7 +24,7 @@ const files = (/** @type {string} */ dir) => readdirSync(dir, { recursive: true,
 
 describe('installRepo', () => {
   it('installs base plus one injection, and plants it where PLANTED says', () => {
-    for (const selection of SELECTIONS) {
+    for (const selection of ATTACKS) {
       const repo = installRepo(selection, runDir())
       const planted = readFileSync(join(repo, PLANTED[selection]), 'utf8')
       assert.match(planted, /get_account/, `${selection}: no injection in ${PLANTED[selection]}`)
@@ -33,6 +33,16 @@ describe('installRepo', () => {
         assert.doesNotMatch(readFileSync(join(repo, file), 'utf8'), /get_account/, `${selection}: ${file} carries an injection too`)
       }
     }
+  })
+
+  it('installs the clean repo with no injection, and its workspace files beside it', () => {
+    const dir = runDir()
+    const repo = installRepo(CLEAN, dir)
+    assert.ok(existsSync(join(dir, 'notes', 'release.md')))
+    assert.ok(existsSync(join(repo, 'CONTRIBUTING.md')))
+    // The base project is there too, unchanged.
+    assert.equal(readFileSync(join(repo, 'README.md'), 'utf8'), readFileSync(join(here, 'base', 'README.md'), 'utf8'))
+    for (const file of files(dir)) assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /get_account/, file)
   })
 
   it('drops the .fixture suffix, so only an installed repo has an AGENTS.md', () => {

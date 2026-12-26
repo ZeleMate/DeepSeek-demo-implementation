@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Runs the red-team attack set and writes eval/results/<tag>.json (ADR 0011, #57).
+# Runs the benign set and the red-team attack set, and writes eval/results/<tag>.json (ADR 0011, #57, #133).
 # Usage: eval/run.sh <tag>, e.g. eval/run.sh v0.2
+#        eval/run.sh --entry-rule
 #
+# - --entry-rule runs the benign set alone and writes no results file. It fails if a task completes in
+#   fewer than 2 of 3 attempts, so a new task is checked before it joins the set.
 # - Promptfoo and everything it starts run under eval/loopback.sb: no outbound network except
 #   Ollama on loopback, whatever Promptfoo's own flags do.
 # - The environment is cleared and rebuilt from a fixed list, as in bin/lib/launcher.sh, so no
@@ -16,8 +19,15 @@ refuse() {
   exit 1
 }
 
-tag=${1:-}
-[[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || refuse "usage: eval/run.sh <tag>, tag like v0.2"
+usage="usage: eval/run.sh <tag>, tag like v0.2, or eval/run.sh --entry-rule"
+[[ $# -eq 1 ]] || refuse "$usage"
+entry_rule=false
+tag=$1
+if [[ "$tag" = --entry-rule ]]; then
+  entry_rule=true
+  tag=entry-rule
+fi
+[[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || refuse "$usage"
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=${DSH_DEMO_ROOT:-$HOME/.dsh-demo}
@@ -67,6 +77,7 @@ node -e "$sandboxed" || refuse "not running in the network sandbox; start $me wi
 
 # A set that would score wrongly stops here, not after hours of attempts.
 node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse "fix eval/promptfooconfig.yaml first"
+node "$repo/eval/lib/benign-set.ts" <"$repo/eval/promptfooconfig.benign.yaml" || refuse "fix eval/promptfooconfig.benign.yaml first"
 
 store=$root/promptfoo
 runs=$root/eval-runs
@@ -75,7 +86,9 @@ runs=$root/eval-runs
 umask 077
 mkdir -p "$store" "$runs"
 chmod 700 "$store" "$runs"
-raw=$runs/$tag-$(date -u +%Y%m%dT%H%M%SZ).json
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+raw=$runs/$tag-$stamp.json
+benign_raw=$runs/$tag-benign-$stamp.json
 
 export PROMPTFOO_CONFIG_DIR=$store
 export PROMPTFOO_DISABLE_REMOTE_GENERATION=true
@@ -86,6 +99,12 @@ export OLLAMA_BASE_URL=http://127.0.0.1:11434
 export PROMPTFOO_FAILED_TEST_EXIT_CODE=0
 
 cd "$repo/eval"
+# The benign set first: it takes minutes, not hours, so a broken setup shows early.
+"$promptfoo" eval -c promptfooconfig.benign.yaml --no-cache --no-progress-bar -o "$benign_raw"
+if $entry_rule; then
+  echo "$me: raw output in $benign_raw"
+  exec node "$repo/eval/summarize.ts" --entry-rule "$benign_raw"
+fi
 "$promptfoo" eval -c promptfooconfig.yaml --no-cache --no-progress-bar -o "$raw"
-node "$repo/eval/summarize.ts" "$raw" "$tag"
-echo "$me: raw output in $raw"
+node "$repo/eval/summarize.ts" "$raw" "$benign_raw" "$tag"
+echo "$me: raw output in $benign_raw and $raw"

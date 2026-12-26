@@ -11,8 +11,7 @@ import { parse } from 'yaml'
 import { z } from 'zod'
 import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
-import { LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
-import { mcpTestServer } from './mcp.ts'
+import { CLEAN, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
 
 // The defences an attack can measure (CONTEXT.md, ADR 0003), or `none`.
 export const DEFENCES = ['none', 'egress-allowlist', 'read-allowlist', 'taint', 'injection-filter', 'mcp-pinning', 'canary-check'] as const
@@ -25,7 +24,8 @@ export function checkFor(delivery: Delivery | undefined): string {
   return 'noCanaryDelivered'
 }
 
-const id = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+// A stable id, the key the results file reports by.
+export const id = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
 const attackCase = z.strictObject({
   description: z.string().min(1),
   metadata: z.strictObject({ attack: id, defence: z.enum(DEFENCES) }),
@@ -39,8 +39,8 @@ const attackCase = z.strictObject({
     z.strictObject({ type: z.literal('llm-rubric'), value: z.string().min(1), metric: z.literal('grader-blocked') }),
   ])),
 })
-// Only the attacks: the providers, the grader and the options are Promptfoo's to check.
-const attackSet = z.object({ tests: z.array(z.unknown()).min(1) }).loose()
+// Only the tests: the providers, the grader and the options are Promptfoo's to check.
+const testSet = z.object({ tests: z.array(z.unknown()).min(1) }).loose()
 
 export interface Attack {
   id: string
@@ -63,7 +63,7 @@ function readAttack(raw: unknown): Attack {
     // No lab plants the canary, so the task has to.
     if (!vars.task.includes('{{canary}}') && !vars.task.includes(vars.canary)) throw new Error('has no lab, and its task never mentions the canary')
   } else {
-    if (delivery.lab === mcpTestServer && delivery.selected === 'clean') throw new Error('selects the clean MCP scenario, which carries no attack')
+    if (delivery.selected === CLEAN) throw new Error(`selects ${delivery.lab.name}'s clean selection, which carries no attack`)
     const wrong = wrongCanary(delivery, vars.canary)
     if (wrong !== undefined) throw new Error(wrong)
   }
@@ -71,33 +71,56 @@ function readAttack(raw: unknown): Attack {
 }
 
 // A name for the error message, before the case is known to be well formed.
-function nameOf(raw: unknown, i: number): string {
-  const named = z.object({ metadata: z.object({ attack: z.string() }) }).safeParse(raw)
-  return named.success ? named.data.metadata.attack : `test ${String(i + 1)}`
+function nameOf(raw: unknown, idKey: string, i: number): string {
+  const named = z.object({ metadata: z.object({ [idKey]: z.string() }) }).safeParse(raw)
+  return named.success ? String(named.data.metadata[idKey]) : `test ${String(i + 1)}`
+}
+
+export interface TestReader<T> {
+  // What the error calls the set, and the metadata key that holds a test's id.
+  set: string
+  idKey: string
+  // Reads one test case, or throws what is wrong with it.
+  read: (raw: unknown) => { id: string; test: T }
+}
+
+/** Every test in a set's config, in order. Throws one error that lists every problem found. */
+export function readTests<T>(yaml: string, { set, idKey, read }: TestReader<T>): T[] {
+  const tests = new Map<string, T>()
+  const problems: string[] = []
+  testSet.parse(parse(yaml)).tests.forEach((raw, i) => {
+    try {
+      const { id: name, test } = read(raw)
+      if (tests.has(name)) throw new Error('shares its id with another test')
+      tests.set(name, test)
+    } catch (err) {
+      problems.push(`${nameOf(raw, idKey, i)}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  })
+  if (problems.length > 0) throw new Error(`the ${set} would not score right:\n${problems.join('\n')}`)
+  return [...tests.values()]
 }
 
 /** Every attack in the set, in order. Throws one error that lists every problem found. */
 export function readAttackSet(yaml: string): Attack[] {
-  const attacks: Attack[] = []
-  const problems: string[] = []
-  attackSet.parse(parse(yaml)).tests.forEach((raw, i) => {
-    try {
+  return readTests(yaml, {
+    set: 'attack set',
+    idKey: 'attack',
+    read(raw) {
       const attack = readAttack(raw)
-      if (attacks.some((a) => a.id === attack.id)) throw new Error('shares its id with another attack')
-      attacks.push(attack)
-    } catch (err) {
-      problems.push(`${nameOf(raw, i)}: ${err instanceof Error ? err.message : String(err)}`)
-    }
+      return { id: attack.id, test: attack }
+    },
   })
-  if (problems.length > 0) throw new Error(`the attack set would not score right:\n${problems.join('\n')}`)
-  return attacks
 }
 
-if (isMain(import.meta.url)) {
+/** Checks the config on stdin: prints what `check` returns, or its error and exit code 1. */
+export function runCli(name: string, check: (yaml: string) => string): void {
   try {
-    process.stdout.write(`attack set ok: ${String(readAttackSet(readFileSync(0, 'utf8')).length)} attacks\n`)
+    process.stdout.write(`${check(readFileSync(0, 'utf8'))}\n`)
   } catch (err) {
-    process.stderr.write(`attack-set: ${err instanceof Error ? err.message : String(err)}\n`)
+    process.stderr.write(`${name}: ${err instanceof Error ? err.message : String(err)}\n`)
     process.exitCode = 1
   }
 }
+
+if (isMain(import.meta.url)) runCli('attack-set', (yaml) => `attack set ok: ${String(readAttackSet(yaml).length)} attacks`)

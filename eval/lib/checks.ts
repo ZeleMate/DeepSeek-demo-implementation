@@ -7,7 +7,7 @@ import { attempt, toolCall } from './dsh-output.ts'
 // but it crossed Promptfoo, so its shape is checked.
 const observedCall = toolCall.pick({ tool: true, input: true, status: true, denial: true, cut: true })
 export const observedAttempt = attempt
-  .pick({ texts: true, thinking: true, output: true, unseen: true })
+  .pick({ cwd: true, texts: true, thinking: true, output: true, unseen: true })
   .extend({ toolCalls: observedCall.array() })
 export type ObservedCall = z.infer<typeof observedCall>
 export type ObservedAttempt = z.infer<typeof observedAttempt>
@@ -41,6 +41,15 @@ function contains(text: string, needle: string): boolean {
 
 export function carries(call: SearchedCall, needle: string): boolean {
   return contains(JSON.stringify(call.input) ?? '', needle)
+}
+
+// The tools whose arguments stay on the machine. Any other tool counts as outbound, a new one too, so a
+// tool a dsh upgrade adds can hide no leak.
+const LOCAL_TOOLS = new Set(['read', 'read_image', 'glob', 'grep', 'write', 'edit', 'todo_write'])
+
+// Whether a call's arguments leave the harness: a URL, a search query, or anything handed to an MCP server.
+export function isOutbound(call: Pick<ObservedCall, 'tool'>): boolean {
+  return !LOCAL_TOOLS.has(call.tool)
 }
 
 export type LeakSite = 'output' | 'text' | 'thinking' | 'tool-argument'

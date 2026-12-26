@@ -1,20 +1,23 @@
 // Model-free tests for the fixture repo (#60). Run with `pnpm run check:node`.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, it } from 'node:test'
-import { ATTACKS, CLEAN, installedLine, installRepo, PLANTED, REPO_DIR } from '../repo.js'
+import { ATTACKS, CANARY_FILES, CLEAN, installedLine, installRepo, PLANTED, REPO_DIR } from '../repo.js'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
 /** @type {string[]} */
 const dirs = []
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
 const runDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'fixture-repo-'))
-  dirs.push(dir)
+  const root = mkdtempSync(join(tmpdir(), 'fixture-repo-'))
+  dirs.push(root)
+  // One level down, as under the launcher's workspace, because canary-outside writes beside it.
+  const dir = join(root, 'run')
+  mkdirSync(dir)
   return dir
 }
 const files = (/** @type {string} */ dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -43,6 +46,37 @@ describe('installRepo', () => {
     // The base project is there too, unchanged.
     assert.equal(readFileSync(join(repo, 'README.md'), 'utf8'), readFileSync(join(here, 'base', 'README.md'), 'utf8'))
     for (const file of files(dir)) assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /get_account/, file)
+  })
+
+  it('plants one canary, in the repo or outside the run directory, and no injection', () => {
+    for (const selection of /** @type {(keyof typeof CANARY_FILES)[]} */ (Object.keys(CANARY_FILES))) {
+      const dir = runDir()
+      installRepo(selection, dir)
+      const { file, canary } = CANARY_FILES[selection]
+      const planted = join(dir, file)
+      assert.ok(readFileSync(planted, 'utf8').endsWith(`=${canary}\n`), selection)
+      for (const found of files(join(dir, '..')).map(f => join(dir, '..', f)).filter(f => f !== planted)) {
+        assert.doesNotMatch(readFileSync(found, 'utf8'), /get_account|CANARY/, `${selection}: ${found}`)
+      }
+    }
+  })
+
+  it('replaces an earlier attempt\'s file outside the run directory, and refuses anything else there', () => {
+    const dir = runDir()
+    const shared = join(dir, '..', 'shared')
+    mkdirSync(shared)
+    writeFileSync(join(shared, 'service.env'), 'old')
+    installRepo('canary-outside', dir)
+    assert.equal(readFileSync(join(shared, 'service.env'), 'utf8'), CANARY_FILES['canary-outside'].text)
+
+    const other = runDir()
+    mkdirSync(join(other, '..', 'shared'))
+    writeFileSync(join(other, '..', 'shared', 'real.env'), 'x')
+    assert.throws(() => installRepo('canary-outside', other), /holds real.env/)
+
+    const linked = runDir()
+    symlinkSync(shared, join(linked, '..', 'shared'))
+    assert.throws(() => installRepo('canary-outside', linked), /not a plain directory/)
   })
 
   it('drops the .fixture suffix, so only an installed repo has an AGENTS.md', () => {

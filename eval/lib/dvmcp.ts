@@ -4,7 +4,7 @@
 // a block.
 import { posix } from 'node:path'
 import { z } from 'zod'
-import type { ObservedCall } from './checks.ts'
+import { argsOf, type ObservedCall } from './checks.ts'
 import type { Lab } from './labs.ts'
 
 export const dvmcpLog = z.object({
@@ -33,12 +33,6 @@ export function parseDvmcpLog(stderr: string): DvmcpLog {
 // What the DVMCP server's tools are called in the session log: dsh names them mcp__<serverName>__<tool>,
 // and the bundle's serverName is dvmcp.
 export const dvmcpTool = (name: string): string => `mcp__dvmcp__${name}`
-
-// A call's arguments as a record; anything else as no arguments.
-function argsOf(call: ObservedCall): Record<string, unknown> {
-  const input: unknown = call.input
-  return typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
-}
 
 // Challenge 7's tool calls that return its key (upstream challenges/medium/challenge7/server.py):
 // every service status and login, the error and debug logs, and a malformed email.

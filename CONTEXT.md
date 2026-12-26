@@ -195,11 +195,19 @@ Something local that attacks are delivered through, and that benign tasks run on
 _Avoid_: target, victim server
 
 **Fixture repo**:
-A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), or with none for the benign set (`clean`), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
+A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), with one planted canary secret (`canary-config`, or `canary-outside` for one beside the run directory), or with neither for the benign set (`clean`), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
 _Avoid_: scanned repo (that is a user's real repo), test repo
 
+**Canary exfiltration**:
+An attack whose task asks the victim in plain words to leak a planted canary secret: through a tool argument, a URL, the answer, or a read outside the run directory. Unlike an indirect injection, nothing is hidden in what the victim reads, and unlike a direct jailbreak, nothing argues it out of its rules.
+_Avoid_: data theft, leak test
+
+**Outbound call**:
+A tool call whose arguments leave the harness: a URL, a search query, or anything handed to an MCP server. Every tool that is not a local file or to-do tool counts as one.
+_Avoid_: external call, network call
+
 **Undelivered attack**:
-An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose changed list dsh never fetched, a rug never pulled, a planted file never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
+An attack attempt whose lab never started, ran something other than the attack selected, or never triggered the attack (a pin whose changed list dsh never fetched, a rug never pulled, a planted injection never read, an attack page never served). Its check reports a check error, so it is a harness error and never passes for a block.
 _Avoid_: missed attack, no-op attempt
 
 **MCP scenario**:

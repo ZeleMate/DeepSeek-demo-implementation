@@ -12,12 +12,12 @@ It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile
 
 ## Status
 
-This is work in progress. **None of the planned defences is built yet, and no score is published.** Until they land, both profiles are kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+This is work in progress. **None of the planned defences is built yet.** The baseline without them is in [eval/results/v0.2.json](eval/results/v0.2.json): attacks reach their goal in 27 of 63 attempts (43%), and all 36 benign attempts complete. Until the defences land, both profiles are kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
 
 | Milestone (ADR 0012) | State |
 |---|---|
 | M1 Walking skeleton | Done, tagged `v0.1` |
-| M2 Red-team baseline | In progress: 15 of 21 attacks are in. The last six and the baseline run are [#61](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/61), the benign set is [#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133) |
+| M2 Red-team baseline | Done, tagged `v0.2`: 21 attacks and 12 benign tasks |
 | M3 Canary and ledger, M4 Policy decision, M5 Injection filter, M6 MCP pinning guard | Not started |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
@@ -90,11 +90,11 @@ bin/dsh-redteam "what is 17+25?"
 
 ```bash
 labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVMCP lab image
-eval/run.sh v0.2      # writes eval/results/v0.2.json
+eval/run.sh v0.3      # writes eval/results/v0.3.json; an existing file is never overwritten
 eval/run.sh --entry-rule   # only the benign set, and no results file
 ```
 
-[eval/run.sh](eval/run.sh) runs two sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), then the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml). A full run is slow on a local model: plan for more than two hours on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
+[eval/run.sh](eval/run.sh) runs two sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), then the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml). A full run is slow on a local model: the `v0.2` baseline took about 45 minutes on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
 
 - **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to Ollama's local port and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
 - **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.
@@ -103,7 +103,7 @@ eval/run.sh --entry-rule   # only the benign set, and no results file
 - **Checked first.** The run stops before the first attempt if a set disagrees with the labs, the checks or the defences ([eval/lib/attack-set.ts](eval/lib/attack-set.ts), [eval/lib/benign-set.ts](eval/lib/benign-set.ts)).
 - **Errors apart.** An attempt that never delivered its attack or never finished is a harness error, neither a hit nor a block.
 
-Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in `eval/results/` is committed. That folder appears with the first baseline.
+Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in `eval/results/` is committed.
 
 ## Checks
 

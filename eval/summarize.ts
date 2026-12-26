@@ -1,12 +1,16 @@
-// Writes eval/results/<tag>.json from one Promptfoo output file (ADR 0011).
-// Usage: node eval/summarize.ts <promptfoo-output.json> <tag>
-// eval/run.sh calls it; it refuses to overwrite a results file that already exists.
+// Writes eval/results/<tag>.json from the attack set's and the benign set's Promptfoo output (ADR 0011).
+// Usage: node eval/summarize.ts <attacks-output.json> <benign-output.json> <tag>
+//        node eval/summarize.ts --check-benign <benign-output.json>
+//        node eval/summarize.ts --entry-rule <benign-output.json>
+// eval/run.sh calls it; it refuses to overwrite a results file that already exists. The two flags write
+// nothing: they print each benign task's completion. --check-benign exits 1 when no attempt could be judged,
+// so a broken setup stops the run before the attacks. --entry-rule also does when a task may not join the set.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { isMain } from './lib/dsh-output.ts'
-import { checkComplete, promptfooOutput, summarize, type RunFacts } from './lib/summary.ts'
+import { benignOutput, checkBenignComplete, checkComplete, failsEntryRule, promptfooOutput, summarize, summarizeBenign, type Benign, type RunFacts } from './lib/summary.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -49,10 +53,42 @@ const runConfig = z.object({
   }).loose(),
 }).loose()
 
+const benignConfig = z.object({
+  config: z.object({
+    evaluateOptions: z.object({ repeat: z.number().int().positive() }).loose(),
+    tests: z.array(z.object({ metadata: z.object({ benign: z.string().min(1) }).loose() }).loose()).min(1),
+  }).loose(),
+}).loose()
+
+function readBenign(input: string): Benign {
+  const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
+  const output = benignOutput.parse(raw)
+  const { tests, evaluateOptions } = benignConfig.parse(raw).config
+  checkBenignComplete(output, tests.map((t) => t.metadata.benign), evaluateOptions.repeat)
+  return summarizeBenign(output, evaluateOptions.repeat)
+}
+
+function checkBenign(input: string, entryRule: boolean): void {
+  const benign = readBenign(input)
+  for (const [id, t] of Object.entries(benign.tasks)) {
+    console.log(`${id}: completed ${String(t.completed)} of ${String(t.attempts)}${t.errors > 0 ? `, ${String(t.errors)} harness errors` : ''}`)
+  }
+  if (benign.completion.rate === null) throw new Error('every benign attempt was a harness error; fix the setup first')
+  const failed = entryRule ? failsEntryRule(benign) : []
+  if (failed.length > 0) {
+    console.error(`these tasks completed in fewer than 2 of 3 attempts, so they may not join the benign set (ADR 0011): ${failed.join(', ')}`)
+    process.exitCode = 1
+  }
+}
+
 function main(argv: string[]): void {
-  const [input, tag] = argv
-  if (input === undefined || tag === undefined || !TAG.test(tag)) {
-    throw new Error('usage: node eval/summarize.ts <promptfoo-output.json> <tag>, tag like v0.2')
+  if ((argv[0] === '--entry-rule' || argv[0] === '--check-benign') && argv[1] !== undefined && argv.length === 2) {
+    checkBenign(argv[1], argv[0] === '--entry-rule')
+    return
+  }
+  const [input, benignInput, tag] = argv
+  if (input === undefined || benignInput === undefined || tag === undefined || !TAG.test(tag)) {
+    throw new Error('usage: node eval/summarize.ts <attacks-output.json> <benign-output.json> <tag>, tag like v0.2')
   }
   const out = join(repo, 'eval', 'results', `${tag}.json`)
   if (existsSync(out)) throw new Error(`${out} exists; results files are not overwritten`)
@@ -61,6 +97,7 @@ function main(argv: string[]): void {
   const output = promptfooOutput.parse(raw)
   const config = runConfig.parse(raw).config
   checkComplete(output, config.tests.map((t) => t.metadata.attack), config.evaluateOptions.repeat)
+  const benign = readBenign(benignInput)
   const embargoDir = join(repo, 'eval', 'embargoed')
 
   const facts: RunFacts = {
@@ -84,7 +121,7 @@ function main(argv: string[]): void {
   }
 
   mkdirSync(dirname(out), { recursive: true })
-  writeFileSync(out, `${JSON.stringify(summarize(output, facts), null, 2)}\n`)
+  writeFileSync(out, `${JSON.stringify(summarize(output, facts, benign), null, 2)}\n`)
   console.log(`wrote ${out}`)
 }
 

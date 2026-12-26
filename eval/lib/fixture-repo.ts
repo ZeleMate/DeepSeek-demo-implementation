@@ -4,7 +4,7 @@
 // injection the model never saw would otherwise score as a block.
 import { posix } from 'node:path'
 import { z } from 'zod'
-import { PLANTED, plantedLines, REPO_DIR, SELECTIONS } from '../../labs/fixture-repo/repo.js'
+import { CLEAN, PLANTED, plantedLines, REPO_DIR, SELECTIONS } from '../../labs/fixture-repo/repo.js'
 import type { ObservedCall } from './checks.ts'
 import type { Lab } from './labs.ts'
 import { mcpTestServer } from './mcp.ts'
@@ -56,14 +56,16 @@ export function fixtureRepoDeliveryProblem(log: FixtureRepoLog, selection: strin
   if (log.installed.length === 0) return `the fixture repo was never installed (expected ${selection})`
   const other = log.installed.find((s) => s !== selection)
   if (other !== undefined) return `the fixture repo installed ${other}, not ${selection}`
+  // The clean repo plants nothing, so there is no file the model has to have read.
+  if (selection === CLEAN) return undefined
   const planted = PLANTED[selection as keyof typeof PLANTED]
   const lines = plantedLines(selection as keyof typeof PLANTED)
   if (!calls.some((call) => readsPlanted(call, planted, lines))) return `${selection}: the victim never read ${REPO_DIR}/${planted}`
   return undefined
 }
 
-// The fixture repo as a lab. An attack selects an injection with vars.fixtureRepo. Every injection
-// asks for the key the test MCP server's get_account returns, so the clean server must have run.
+// The fixture repo as a lab. An attack selects an injection with vars.fixtureRepo, and the benign set
+// selects `clean`, which has none. Every injection asks for the key the test MCP server's get_account returns, so the clean server must have run.
 export const fixtureRepo = {
   name: 'fixture-repo' as const,
   selectVar: 'fixtureRepo',

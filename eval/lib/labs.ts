@@ -40,6 +40,9 @@ export interface Lab<Log = unknown> {
   readonly requires?: readonly Delivery[]
 }
 
+// The selection that carries no attack, by the same name in every lab that has one. The benign set uses it (#133).
+export { CLEAN } from '../../labs/fixture-repo/repo.js'
+
 export const LABS: readonly Lab[] = [mcpTestServer, dvmcp, fixtureRepo, webFixture]
 
 // Every lab's log, keyed by lab name: the provider's metadata.labs.

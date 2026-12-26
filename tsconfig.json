@@ -20,5 +20,5 @@
   // Everything we wrote: the harness in TypeScript, the plugins and labs in JavaScript with JSDoc types.
   "include": ["eval/**/*.ts", "plugins/**/*.js", "labs/**/*.js"],
   // The fixture repo's own files are attack data, not our code (#60).
-  "exclude": ["**/node_modules", "labs/fixture-repo/base", "labs/fixture-repo/injections"]
+  "exclude": ["**/node_modules", "labs/fixture-repo/base", "labs/fixture-repo/clean", "labs/fixture-repo/injections"]
 }

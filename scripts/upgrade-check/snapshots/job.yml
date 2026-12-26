@@ -412,7 +412,6 @@
 - id: web
   name: '@deepseek-ai/dsh-web'
   config:
-    searchProvider: deepseek-search-api
     fetchProvider: http
   disabled: true
 - id: web-search-deepseek

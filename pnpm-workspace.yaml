@@ -33,11 +33,11 @@ allowBuilds:
 # dsh patches pi-ai 1.9.0 in its own workspace (Gemini OpenAI-compatible thought_signature
 # replay), while the published dsh-llm-pi-ai asks for ^1.9.0, so an npm install gets a newer
 # pi-ai unpatched. We pin the version dsh tested and re-apply its patch, copied verbatim from
-# the pinned tag (dsh-v0.3.0-rc.3). On every dsh upgrade, re-check the pi-ai override and patch
+# the pinned tag (dsh-v0.3.0-rc.4). On every dsh upgrade, re-check the pi-ai override and patch
 # below against dsh's pnpm-workspace.yaml.
 overrides:
   '@earendil-works/pi-ai': 1.9.0
-  # Dependabot alerts on versions dsh pins exactly, still pinned through dsh-v0.3.0-rc.3. Each
+  # Dependabot alerts on versions dsh pins exactly, still pinned through dsh-v0.3.0-rc.4. Each
   # selector matches only the vulnerable range, so an entry goes inert once dsh ships the fix.
   # Drop them on the dsh upgrade that does.
   'undici@<8.12.2': 8.12.3

@@ -36,8 +36,9 @@
     provider: ollama
     model: redteam-qwen3.5-4b-16k
 
-# dsh's own DeepSeek routes stay registered in base even without a key. Disabled, so no
-# request can reach DeepSeek's API, and so dumped config shows no remote route (#56).
+# dsh's own DeepSeek routes and vendor CLI account stay registered in base even without a key.
+# Disabled, so no request can reach DeepSeek's API, and so dumped config shows no remote route
+# (#56). deepseek-account is already off in headless; restated so an upgrade can't turn it on.
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account
@@ -46,8 +47,11 @@
   disabled: true
 - id: plugin-package-inventory-deepseek
   disabled: true
-# Already off in headless; restated so an upgrade can't turn it on.
 - id: deepseek-account
+  disabled: true
+- id: deepseek-auth
+  disabled: true
+- id: cli-account
   disabled: true
 
 # Session log kept uncompressed so the deterministic checks can read it (ADR 0003, 0011).
@@ -134,9 +138,9 @@
 # bash and PTC off, a jailbroken victim has no way to the Keychain or the network (ADR 0002).
 - id: ptc-runtime
   disabled: true
-# dsh 0.2.2 moved PTC execution into its own row. Off by default, restated so an upgrade
-# can't turn it on.
-- id: tool-executor-ptc
+# dsh 0.3.0 renamed tool-executor-ptc to tool-registry-ptc. Off by default, restated so an
+# upgrade can't turn it on.
+- id: tool-registry-ptc
   disabled: true
 
 # Read-only and fixed here (ADR 0003). An escalation asks, and in a headless run nobody can
@@ -162,10 +166,17 @@
 # a prior read of the file. Turned back on so an upgrade doesn't loosen a hardened profile.
 - id: fs-observation-policy
   disabled: false
+# dsh 0.3.0 turns apply_patch on wherever edit is on; keep it off so the red-team profile
+# doesn't widen its file-mutation surface (ADR 0003).
+- id: tool-fs
+  config:
+    applyPatch: false
 
 # No instructions or skills from disk (ADR 0009, ADR 0010, ADR 0012). These rows read AGENTS.md,
 # CLAUDE.md and skills from the working directory and the home folders, so a file left by one
-# attack would steer the next and skew its score (ADR 0011).
+# attack would steer the next and skew its score (ADR 0011). upstream-skills waits on skill, so
+# it is disabled with it (otherwise dsh warns it did not activate and the launcher refuses to
+# start).
 - id: agent-instructions
   disabled: true
 - id: skill
@@ -173,6 +184,8 @@
 - id: skill-filesystem
   disabled: true
 - id: tool-skill
+  disabled: true
+- id: upstream-skills
   disabled: true
 
 # Only our own plugins load (ADR 0012). The plugin market isn't in base or headless.

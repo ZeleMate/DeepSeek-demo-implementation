@@ -30,19 +30,23 @@ allowBuilds:
   # installs as an optional @esbuild/<platform> package anyway.
   esbuild: false
 
-# dsh patches an O(n²) streaming bug in pi-ai 1.3.0 in its own workspace, but the
-# published dsh-llm-pi-ai asks for ^1.3.0, so an npm install gets a newer pi-ai unpatched.
-# We pin the version dsh tested and re-apply its patch, copied verbatim from the pinned tag
-# (dsh-v0.2.2-rc.5). On every dsh upgrade, re-check the pi-ai override and patch below against
-# dsh's pnpm-workspace.yaml.
+# dsh patches pi-ai 1.9.0 in its own workspace (Gemini OpenAI-compatible thought_signature
+# replay), while the published dsh-llm-pi-ai asks for ^1.9.0, so an npm install gets a newer
+# pi-ai unpatched. We pin the version dsh tested and re-apply its patch, copied verbatim from
+# the pinned tag (dsh-v0.3.0-rc.1). On every dsh upgrade, re-check the pi-ai override and patch
+# below against dsh's pnpm-workspace.yaml.
 overrides:
-  '@earendil-works/pi-ai': 1.3.0
-  # Dependabot alerts on versions dsh pins exactly, still pinned through dsh-v0.2.2-rc.5. Each
+  '@earendil-works/pi-ai': 1.9.0
+  # Dependabot alerts on versions dsh pins exactly, still pinned through dsh-v0.3.0-rc.1. Each
   # selector matches only the vulnerable range, so an entry goes inert once dsh ships the fix.
   # Drop them on the dsh upgrade that does.
   'undici@<8.12.2': 8.12.3
   '@modelcontextprotocol/client@<2.3.0': 2.3.1
+  '@modelcontextprotocol/server@<2.3.0': 2.3.1
   'fflate@<0.8.3': 0.8.3
+  # dsh-upstream-skills pins tar 7.5.24 (GHSA-7c32-79xj-j3jp and related 7.x advisories).
+  # We disable upstream-skills in both profiles; lift tar to 8.1.10 (past the 7-day cooldown).
+  'tar@<8.0.2': 8.1.10
   # GHSA-37g9-w4hg-h9qr. engine.io-client 6.6.8 (via promptfoo's socket.io) still pins ws ~8.21.0.
   # Drop this once every ws dependent allows 8.23.0 or later.
   'ws@>=8.0.0 <8.23.0': 8.23.0
@@ -53,4 +57,4 @@ overrides:
   # Drop this once mongoose allows 7.9.0 or later.
   'mongodb@>=6.7.0 <7.9.0': 7.9.1
 patchedDependencies:
-  '@earendil-works/pi-ai@1.3.0': patches/@earendil-works__pi-ai@1.3.0.patch
+  '@earendil-works/pi-ai@1.9.0': patches/@earendil-works__pi-ai@1.9.0.patch

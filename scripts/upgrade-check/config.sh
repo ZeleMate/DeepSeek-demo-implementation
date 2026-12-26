@@ -44,9 +44,25 @@ done
 status=0
 fail() { echo "FAIL: $1"; status=1; }
 
+# dsh exits 1 on --dump-config-schema whenever any base row uses a schema construct it cannot
+# project (e.g. upstream-skills's transform callback), setting x-cordis.complete to false with
+# warning diagnostics while still printing the full schema. Any error diagnostic, crash, empty
+# output or non-1 exit still fails; any new warning also shows up in the config-schema.json diff.
+schema_warnings_only() {
+  node -e '
+    const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+    const x = d?.["x-cordis"]
+    const ok = x?.complete === false && Array.isArray(x.diagnostics) && x.diagnostics.length > 0 &&
+      x.diagnostics.every((item) => item?.level === "warning")
+    process.exit(ok ? 0 : 1)
+  ' "$1" 2>/dev/null
+}
+
 for i in "${!names[@]}"; do
   name=${names[$i]}
-  if ! wait "${pids[$i]}"; then
+  code=0
+  wait "${pids[$i]}" || code=$?
+  if [[ "$code" -ne 0 ]] && ! { [[ "$name" = config-schema.json && "$code" -eq 1 ]] && schema_warnings_only "$root/$name"; }; then
     tail -n 5 "$root/$name.err"
     fail "$name: dsh exited non-zero"
   elif [[ ! -s "$root/$name" ]]; then

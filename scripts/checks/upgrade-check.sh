@@ -70,7 +70,9 @@ session_id=
 mode=smoke
 while [ "$#" -gt 0 ]; do
   case $1 in
-    --dump-config-schema) cat "$fixtures/config-schema.json"; exit 0 ;;
+    --dump-config-schema)
+      cat "$fixtures/config-schema.json"
+      exit "${STUB_SCHEMA_EXIT:-0}" ;;
     --dump-config) cat "$fixtures/job.yml"; exit 0 ;;
     --permission-mode) mode=permission ;;
     */inactive-row.patch.yml) mode=inactive ;;
@@ -206,6 +208,24 @@ expect_fail "a profile with no snapshot" "cp bin/dsh-redteam bin/dsh-lab" \
   "lab.yml has no snapshot (run 'pnpm check:config --update' and review the file)"
 expect_fail "a config dump fails" "printf '#!/bin/sh\nexit 1\n' >bin/dsh-redteam" "redteam.yml: dsh exited non-zero"
 expect_fail "an empty config dump" ": >fixtures/redteam.yml" "redteam.yml: dsh printed nothing"
+# --dump-config-schema exits 1 when a base row has an unprojectable transform warning; config.sh
+# accepts that only when x-cordis reports warning-only diagnostics on exit 1.
+warn_schema='{"x-cordis":{"complete":false,"diagnostics":[{"level":"warning","path":"/60","message":"transform"}]}}'
+err_schema='{"x-cordis":{"complete":false,"diagnostics":[{"level":"error","path":"/60","message":"failed"}]}}'
+cases=$((cases + 1))
+run "printf '%s\n' '$warn_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" STUB_SCHEMA_EXIT=1
+if [[ "$code" -ne 0 ]] || ! grep -q '^upgrade check passed$' <<<"$out"; then
+  fail "schema exit 1 with warning-only diagnostics did not pass: $out"
+fi
+expect_fail "schema exit 1 with error diagnostic" \
+  "printf '%s\n' '$err_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" \
+  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
+expect_fail "schema exit 2 with warning-only diagnostics" \
+  "printf '%s\n' '$warn_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" \
+  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=2
+expect_fail "schema exit 1 with non-JSON output" \
+  "echo 'not json' >fixtures/config-schema.json" \
+  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
 expect_fail "config.sh fails silently" "printf '#!/bin/sh\nexit 3\n' >scripts/upgrade-check/config.sh" "config.sh exited 3"
 
 # Every FAIL line rows.sh prints reaches the summary, and a silent non-zero exit still fails.

@@ -17,7 +17,6 @@ const DIFFERENT: Record<string, string> = {
   'agent-default-model': 'the same split',
   'tool-fs': 'no file tools in the job profile until the read allowlist (M4, ADR 0003)',
   'tool-fs-search': 'the same',
-  'tool-working-directory': 'the same: its cd tells a remote model which directories exist',
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',

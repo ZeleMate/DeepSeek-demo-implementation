@@ -111,14 +111,15 @@
 # PTC runs model-written programs, and dsh's sandbox limits file writes only (ADR 0003).
 - id: ptc-runtime
   disabled: true
-# dsh 0.2.2 moved PTC execution into its own row. Off by default, restated so an upgrade
-# can't turn it on.
-- id: tool-executor-ptc
+# dsh 0.3.0 renamed tool-executor-ptc to tool-registry-ptc. Off by default, restated so an
+# upgrade can't turn it on.
+- id: tool-registry-ptc
   disabled: true
 
-# No direct DeepSeek route (ADR 0005): every model request goes through llm-pi-ai above.
-# These rows send requests, model listings and our plugin inventory to api.deepseek.com.
-# deepseek-account is already off in headless; it is restated so an upgrade can't turn it on.
+# No direct DeepSeek route or vendor CLI account (ADR 0005): every model request goes through
+# llm-pi-ai above. These rows send requests, model listings and our plugin inventory to
+# api.deepseek.com or hold DeepSeek/CLI credentials. deepseek-account is already off in headless;
+# it is restated so an upgrade can't turn it on.
 - id: llm-deepseek
   disabled: true
 - id: llm-deepseek-account
@@ -128,6 +129,10 @@
 - id: deepseek-llm-api-extensions
   disabled: true
 - id: deepseek-account
+  disabled: true
+- id: deepseek-auth
+  disabled: true
+- id: cli-account
   disabled: true
 
 # Read-only and fixed here, so DSH_PERMISSION_MODE can't widen it (ADR 0003). An escalation
@@ -160,13 +165,11 @@
   disabled: true
 - id: tool-fs-search
   disabled: true
-# Its `cd` answers whether any directory on disk exists, so it is a read as well (ADR 0003).
-- id: tool-working-directory
-  disabled: true
 
 # No instructions or skills from disk (ADR 0009, ADR 0010, ADR 0012). These rows read AGENTS.md,
 # CLAUDE.md and skills from the working directory and the home folders, so a file left by one
-# run, or one in a scanned repo, would steer the next.
+# run, or one in a scanned repo, would steer the next. upstream-skills waits on skill, so it is
+# disabled with it (otherwise dsh warns it did not activate and the launcher refuses to start).
 - id: agent-instructions
   disabled: true
 - id: skill
@@ -174,6 +177,8 @@
 - id: skill-filesystem
   disabled: true
 - id: tool-skill
+  disabled: true
+- id: upstream-skills
   disabled: true
 
 # Only our own plugins load (ADR 0012). The plugin market isn't in base or headless.

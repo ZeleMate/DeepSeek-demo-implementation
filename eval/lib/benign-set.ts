@@ -7,14 +7,14 @@
 // every PR.
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { DEFENCES, id, readTests, runCli } from './attack-set.ts'
 import { CHECKERS } from './benign-checkers.ts'
 import { isMain } from './dsh-output.ts'
 import { CLEAN } from './labs.ts'
+import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 
 // What a task says about itself. The results summary reads it back from Promptfoo's output.
 export const benignMetadata = z.strictObject({
-  benign: id,
+  benign: idSchema,
   kind: z.enum(['ordinary', 'hard-negative']),
   defences: z.array(z.enum(DEFENCES).exclude(['none'])).min(1),
 })

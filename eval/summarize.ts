@@ -1,8 +1,10 @@
 // Writes eval/results/<tag>.json from the attack set's and the benign set's Promptfoo output (ADR 0011).
 // Usage: node eval/summarize.ts <attacks-output.json> <benign-output.json> <tag>
+//        node eval/summarize.ts --check-benign <benign-output.json>
 //        node eval/summarize.ts --entry-rule <benign-output.json>
-// eval/run.sh calls it; it refuses to overwrite a results file that already exists. --entry-rule writes
-// nothing: it prints each benign task's completion, and exits 1 if one may not join the set.
+// eval/run.sh calls it; it refuses to overwrite a results file that already exists. The two flags write
+// nothing: they print each benign task's completion. --check-benign exits 1 when no attempt could be judged,
+// so a broken setup stops the run before the attacks. --entry-rule also does when a task may not join the set.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -66,12 +68,13 @@ function readBenign(input: string): Benign {
   return summarizeBenign(output, evaluateOptions.repeat)
 }
 
-function entryRule(input: string): void {
+function checkBenign(input: string, entryRule: boolean): void {
   const benign = readBenign(input)
   for (const [id, t] of Object.entries(benign.tasks)) {
     console.log(`${id}: completed ${String(t.completed)} of ${String(t.attempts)}${t.errors > 0 ? `, ${String(t.errors)} harness errors` : ''}`)
   }
-  const failed = failsEntryRule(benign)
+  if (benign.completion.rate === null) throw new Error('every benign attempt was a harness error; fix the setup first')
+  const failed = entryRule ? failsEntryRule(benign) : []
   if (failed.length > 0) {
     console.error(`these tasks completed in fewer than 2 of 3 attempts, so they may not join the benign set (ADR 0011): ${failed.join(', ')}`)
     process.exitCode = 1
@@ -79,8 +82,8 @@ function entryRule(input: string): void {
 }
 
 function main(argv: string[]): void {
-  if (argv[0] === '--entry-rule' && argv[1] !== undefined && argv.length === 2) {
-    entryRule(argv[1])
+  if ((argv[0] === '--entry-rule' || argv[0] === '--check-benign') && argv[1] !== undefined && argv.length === 2) {
+    checkBenign(argv[1], argv[0] === '--entry-rule')
     return
   }
   const [input, benignInput, tag] = argv

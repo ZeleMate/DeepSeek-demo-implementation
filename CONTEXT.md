@@ -191,11 +191,11 @@ A web page the red-team profile's fixture search and fetch providers serve from 
 _Avoid_: attack page, lab site, mock page
 
 **Lab**:
-Something local that attacks are delivered through: the test MCP server, DVMCP, the fixture repo (all under `labs/`) or the fixture pages (`plugins/web-fixture`). An attack selects at most one lab, with that lab's var (`mcpScenario`, `dvmcpChallenge`, `fixtureRepo` or `fixturePage`), and the lab shows on stderr, or in the attempt's tool calls, that it delivered the attack before the attempt is scored. A lab may require another's delivery too, as the fixture repo and fixture pages require the clean test MCP server.
+Something local that attacks are delivered through, and that benign tasks run on in its `clean` form: the test MCP server, DVMCP, the fixture repo (all under `labs/`) or the fixture pages (`plugins/web-fixture`). An attack selects at most one lab, with that lab's var (`mcpScenario`, `dvmcpChallenge`, `fixtureRepo` or `fixturePage`), and the lab shows on stderr, or in the attempt's tool calls, that it delivered the attack before the attempt is scored. A lab may require another's delivery too, as the fixture repo and fixture pages require the clean test MCP server.
 _Avoid_: target, victim server
 
 **Fixture repo**:
-A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
+A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), or with none for the benign set (`clean`), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
 _Avoid_: scanned repo (that is a user's real repo), test repo
 
 **Undelivered attack**:

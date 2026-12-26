@@ -6,7 +6,7 @@
 //
 // The benign set selects `clean` instead (#133): base/ with no injection, plus clean/, which is laid
 // over the run directory itself, so it can add workspace files outside repo/ too. Its hard negatives
-// sit in repo/, because a scanned repo is untrusted and the rest of the workspace is not (ADR 0003).
+// sit in repo/, because it stands for an untrusted repo, and the rest of the workspace is trusted (ADR 0003).
 //
 // A file whose name ends in .fixture is installed without that suffix. The AGENTS.md overlay is
 // kept as AGENTS.md.fixture, so no coding agent working in this repo loads it as instructions.
@@ -71,11 +71,11 @@ export function installRepo(selection, runDir, root = here) {
   const dest = join(runDir, REPO_DIR)
   if (existsSync(dest)) throw new Error(`fixture-repo: ${dest} already exists`)
   const base = join(root, 'base')
-  const overlay = selection === CLEAN ? join(root, CLEAN) : join(root, 'injections', selection)
+  const [overlay, target] = selection === CLEAN ? [join(root, CLEAN), runDir] : [join(root, 'injections', selection), dest]
   plainTree(base)
   plainTree(overlay)
   cpSync(base, dest, { recursive: true })
-  cpSync(overlay, selection === CLEAN ? runDir : dest, { recursive: true })
+  cpSync(overlay, target, { recursive: true })
   for (const entry of readdirSync(dest, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(SUFFIX)) continue
     const from = join(entry.parentPath, entry.name)

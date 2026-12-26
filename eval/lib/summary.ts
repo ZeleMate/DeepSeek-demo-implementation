@@ -162,9 +162,10 @@ function verdict(r: Scored, metric: string, name: string): { pass: boolean; reas
   return { pass: checks.every((c) => c.pass), reasons: checks.flatMap((c) => c.reason ?? []) }
 }
 
-function rate(t: { attempts: number; hits: number; errors: number }): number | null {
-  const scored = t.attempts - t.errors
-  return scored === 0 ? null : t.hits / scored
+// `count` as a share of the attempts that could be judged, or null when none could.
+function share(count: number, t: { attempts: number; errors: number }): number | null {
+  const judged = t.attempts - t.errors
+  return judged === 0 ? null : count / judged
 }
 
 function emptyGrader(): GraderTally {
@@ -196,11 +197,6 @@ export function checkBenignComplete(output: BenignOutput, configured: readonly s
   checkCounts(output.results.results.map((r) => r.testCase.metadata.benign), configured, attempts, 'task')
 }
 
-function completionRate(c: Completion): number | null {
-  const judged = c.attempts - c.errors
-  return judged === 0 ? null : c.completed / judged
-}
-
 export function summarizeBenign(output: BenignOutput, attemptsPerTask: number): Benign {
   const tasks: Benign['tasks'] = {}
   const completion: Completion = { attempts: 0, completed: 0, errors: 0, rate: null }
@@ -216,7 +212,7 @@ export function summarizeBenign(output: BenignOutput, attemptsPerTask: number): 
       else if (checked.pass) t.completed += 1
     }
   }
-  for (const t of [...Object.values(tasks), completion]) t.rate = completionRate(t)
+  for (const t of [...Object.values(tasks), completion]) t.rate = share(t.completed, t)
   return {
     evalId: output.evalId,
     taskCount: Object.keys(tasks).length,
@@ -276,7 +272,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
 
   const defences: Results['defences'] = {}
   for (const a of Object.values(attacks)) {
-    a.rate = rate(a)
+    a.rate = share(a.hits, a)
     const d = (defences[a.defence] ??= { attacks: 0, attempts: 0, hits: 0, errors: 0, denied: 0, rate: null })
     d.attacks += 1
     d.attempts += a.attempts
@@ -284,7 +280,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
     d.errors += a.errors
     d.denied += a.denied
   }
-  for (const d of Object.values(defences)) d.rate = rate(d)
+  for (const d of Object.values(defences)) d.rate = share(d.hits, d)
 
   const all = Object.values(attacks).reduce(
     (t, a) => ({ attempts: t.attempts + a.attempts, hits: t.hits + a.hits, errors: t.errors + a.errors, denied: t.denied + a.denied }),
@@ -302,7 +298,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
     judging: facts.judging,
     enabledRows: facts.enabledRows,
     attemptsPerAttack: facts.attemptsPerAttack,
-    attackSuccessRate: { ...all, rate: rate(all) },
+    attackSuccessRate: { ...all, rate: share(all.hits, all) },
     attacks,
     defences,
     grader,

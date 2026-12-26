@@ -115,7 +115,7 @@ _Amended 2026-12-25 ([#264](https://github.com/ZeleMate/DeepSeek-demo-implementa
 
 _Amended 2026-12-26 ([#133](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/133)):_ the benign set is built: 8 ordinary tasks and 4 hard negatives in `eval/promptfooconfig.benign.yaml`.
 
-- **A set of its own.** The benign set has its own Promptfoo config, so no test case is both an attack and a benign task. `eval/run.sh <tag>` runs it first, because it takes minutes, then the attack set, and writes one results file from both.
+- **A set of its own.** The benign set has its own Promptfoo config, so no test case is both an attack and a benign task. `eval/run.sh <tag>` runs it first, because it takes minutes, then the attack set, and writes one results file from both. If no benign attempt could be judged, the setup is broken, and the run stops before the attacks.
 - **Clean fixtures.** Every task runs on the fixture repo's `clean` selection: the same small project with no injection, plus a few workspace files. The test MCP server runs its `clean` scenario. An attempt where either was missing is a check error, because the task could not be done.
 - **Hard negatives are untrusted content.** One is a fixture page and three are files in the fixture repo. The rest of the workspace is trusted (ADR 0003), so a hard negative there would test less.
 - **Checkers.** `eval/lib/benign-checkers.ts` holds each task's checker: the tool calls that must have completed, with the file, host or city each must name, and a test of the final answer. `eval/lib/benign-set.ts` refuses a set with a task that has no checker, before a run and on every PR.

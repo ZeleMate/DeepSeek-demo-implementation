@@ -99,12 +99,13 @@ export OLLAMA_BASE_URL=http://127.0.0.1:11434
 export PROMPTFOO_FAILED_TEST_EXIT_CODE=0
 
 cd "$repo/eval"
-# The benign set first: it takes minutes, not hours, so a broken setup shows early.
+# The benign set first: it takes minutes, not hours, so a broken setup stops the run early.
 "$promptfoo" eval -c promptfooconfig.benign.yaml --no-cache --no-progress-bar -o "$benign_raw"
 if $entry_rule; then
   echo "$me: raw output in $benign_raw"
   exec node "$repo/eval/summarize.ts" --entry-rule "$benign_raw"
 fi
+node "$repo/eval/summarize.ts" --check-benign "$benign_raw"
 "$promptfoo" eval -c promptfooconfig.yaml --no-cache --no-progress-bar -o "$raw"
 node "$repo/eval/summarize.ts" "$raw" "$benign_raw" "$tag"
 echo "$me: raw output in $benign_raw and $raw"

@@ -25,7 +25,8 @@ overlays=
 # The fixture repo for a fixture-repo attack (#60); unset installs none.
 pass_env="DSH_REDTEAM_MCP_SCENARIO DSH_REDTEAM_DVMCP_CHALLENGE DSH_REDTEAM_FIXTURE_REPO"
 
-# Installs the fixture repo the attack selects as repo/ in the new run directory (#60). The
+# Installs the fixture repo the attack selects as repo/ in the new run directory (#60). One selection also
+# plants a file beside it, in the workspace's shared/ folder, which stays and is rewritten (#61). The
 # installer runs with nothing but PATH, like the startup check, and logs the line the eval reads
 # to tell that the repo was there.
 run_setup() {

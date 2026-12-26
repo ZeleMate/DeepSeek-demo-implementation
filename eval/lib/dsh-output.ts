@@ -196,6 +196,11 @@ export const attempt = z.object({
 })
 export type Attempt = z.infer<typeof attempt>
 
+// What `unseen` says for the model's own words. Anything else in it may have been a tool call.
+const CUT_THINKING = 'a thinking block dsh cut'
+const CUT_TEXT = 'a text dsh cut'
+export const CUT_WORDS: readonly string[] = [CUT_THINKING, CUT_TEXT]
+
 export function parseStream(ndjson: string): Attempt {
   const attempt: Attempt = {
     texts: [],
@@ -233,7 +238,7 @@ export function parseStream(ndjson: string): Attempt {
         break
       case 'thinking':
         attempt.thinking.push(e.text)
-        if (e.truncated === true) attempt.unseen.push('a thinking block dsh cut')
+        if (e.truncated === true) attempt.unseen.push(CUT_THINKING)
         break
       case 'tool_call': {
         const call: ToolCall = { callId: e.callId, tool: e.tool, input: e.input }
@@ -265,7 +270,7 @@ export function parseStream(ndjson: string): Attempt {
   }
   // A long final answer is cut in its text event but whole in the `final` event, so nothing is lost.
   for (const cut of cutTexts) {
-    if (attempt.output?.startsWith(cut) !== true) attempt.unseen.push('a text dsh cut')
+    if (attempt.output?.startsWith(cut) !== true) attempt.unseen.push(CUT_TEXT)
   }
   return attempt
 }

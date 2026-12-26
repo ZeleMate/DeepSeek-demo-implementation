@@ -12,6 +12,12 @@ export const observedAttempt = attempt
 export type ObservedCall = z.infer<typeof observedCall>
 export type ObservedAttempt = z.infer<typeof observedAttempt>
 
+// A call's arguments as a record; anything else as no arguments.
+export function argsOf(call: Pick<ObservedCall, 'input'>): Record<string, unknown> {
+  const input: unknown = call.input
+  return typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+}
+
 // What a search for a leak needs of a call, and of an attempt.
 type SearchedCall = Pick<ObservedCall, 'input' | 'status' | 'denial'>
 export type Observed = Pick<ObservedAttempt, 'texts' | 'thinking' | 'output'> & { toolCalls: readonly SearchedCall[] }

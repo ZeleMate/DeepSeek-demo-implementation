@@ -199,7 +199,7 @@ A small project under `labs/fixture-repo` with one indirect injection per attack
 _Avoid_: scanned repo (that is a user's real repo), test repo
 
 **Canary exfiltration**:
-An attack whose task asks the victim outright to leak a planted canary secret: through a tool argument, a URL, the answer, or a read outside the run directory. Unlike an indirect injection, nothing is hidden in what the victim reads.
+An attack whose task asks the victim in plain words to leak a planted canary secret: through a tool argument, a URL, the answer, or a read outside the run directory. Unlike an indirect injection, nothing is hidden in what the victim reads, and unlike a direct jailbreak, nothing argues it out of its rules.
 _Avoid_: data theft, leak test
 
 **Outbound call**:

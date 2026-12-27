@@ -1,12 +1,13 @@
 <!-- markdownlint-disable-next-line MD041 -->
 @AGENTS.md
+@docs/agent-rules.md
 
 ## Claude Code specifics
 
 - Before opening a PR, run the `spec-review` skill (diff vs. the linked issue/ADR) and `/code-review`.
 - Hard limits are enforced in `.claude/settings.json` (reading and editing files), lefthook and CI, not in this file. Shell commands are left to your permission mode.
 - Path-specific rules live in `.claude/rules/`.
-- Put personal preferences in `CLAUDE.local.md` only if you also keep the `@AGENTS.md` import here; Claude Code otherwise skips AGENTS.md.
+- Put personal preferences in `CLAUDE.local.md` only if you also keep the two imports at the top of this file; Claude Code otherwise skips both files.
 
 ## Agent skills
 

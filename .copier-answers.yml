@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier. Do not edit by hand; run `copier update`.
-_commit: v3.0.1
+_commit: v3.1.0
 _src_path: gh:ZeleMate/repo-template
 agentic: true
 ai_reviewers:
@@ -16,5 +16,6 @@ license: MIT
 project_name: DeepSeek demo implementation
 project_slug: deepseek-demo-implementation
 quality_platform: none
+quiet: false
 repo_name: DeepSeek-demo-implementation
 visibility: public

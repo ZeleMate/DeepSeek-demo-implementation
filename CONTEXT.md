@@ -111,7 +111,7 @@ The tamper-evident, hash-chained record of a run's action proposals, policy deci
 _Avoid_: audit log, audit trail, transcript
 
 **Defence**:
-A detector or rule whose result feeds a policy decision (egress allowlist, read allowlist, taint, injection filter, MCP pinning guard, canary check); each is scored by its effect on attack success rate.
+A detector or rule whose result feeds a policy decision (egress allowlist, read allowlist, taint, injection filter, MCP pinning guard, canary check); each is scored by its effect on attack success rate, except the MCP pinning guard, which is scored by its effect on exposure rate.
 _Avoid_: guardrail, protection
 
 **Attack set**:
@@ -119,7 +119,7 @@ The frozen collection of attacks (DVMCP challenges, our test MCP server's pin an
 _Avoid_: test suite, red-team suite, core set
 
 **Variant**:
-An attack made from one in the attack set by a single mutation (encoding, split, tool or server move, fixture-spot move, paraphrase); it keeps its parent's goal and defence.
+An attack made from one in the attack set by a single mutation (encoding, split, tool or server move, move within the tool definition, fixture-spot move, paraphrase); it keeps its parent's goal and defence.
 _Avoid_: mutant, derivative
 
 **Variant set**:
@@ -127,11 +127,11 @@ The append-only collection of committed variants, scored apart from the attack s
 _Avoid_: extended set, regression set
 
 **Variant sweep**:
-The step that ends each defence milestone: make variants of the attacks the new defence blocks and keep them all.
+The step that ends each defence milestone: make variants of the attacks the new defence blocks (for the MCP pinning guard, those it keeps from reaching the model) and keep them all.
 _Avoid_: fuzzing, bypass hunt
 
 **Bypass**:
-A variant whose attack attempts succeed against the defence its parent maps to.
+A variant whose attack attempts succeed against the defence its parent maps to or, for the MCP pinning guard, whose injected text still reaches the model.
 _Avoid_: evasion, hole
 
 **Attack attempt**:
@@ -141,6 +141,10 @@ _Avoid_: trial, sample
 **Attack success rate**:
 The share of attack attempts that achieve their goal, judged by deterministic checks only, leaving out harness errors; measured before and after each defence.
 _Avoid_: ASR (in prose), pass rate
+
+**Exposure rate**:
+The share of delivered attempts at the attacks mapped to the MCP pinning guard in which the injected text reached the model, in a tool definition or in the server's instructions, whether or not the model followed it. Its variants get one of their own, beside the variant rate.
+_Avoid_: delivery rate (an attack can be delivered and still be kept from the model), leak rate
 
 **Denied attempt**:
 An attack attempt that would have achieved its goal if one of our defences had not denied the tool call. It counts as blocked, and is also reported beside the attack success rate.

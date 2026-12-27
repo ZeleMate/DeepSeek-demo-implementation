@@ -1,5 +1,5 @@
 ---
-status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); variant sweep ends each defence milestone 2026-11-07 (ADR 0017, #116); benign set in M2 2026-11-09 (#117); harnessing track H1 to H4 after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196)
+status: accepted; ledger and policy decision 2026-10-23 (ADR 0013, #90); variant sweep ends each defence milestone 2026-11-07 (ADR 0017, #116); benign set in M2 2026-11-09 (#117); harnessing track H1 to H4 after M2 2026-12-04 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196); exposure rate in M3, parameter variants open M6 2026-12-27 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/278)
 ---
 
 # v1 is built skeleton first, measured before it is defended, and loads only our own plugins
@@ -56,3 +56,5 @@ _Amended 2026-12-04 ([#196](https://github.com/ZeleMate/DeepSeek-demo-implementa
 | **H4 Experiment** | The analysis function and its tests, committed first; the evaluation-probe runner; the pilot pass; the scored experiment | `eval/harnessing/<id>.json` plus `.md` |
 
 Probes never load the control plane in this track: their safety is the read-only probe bundle, no web, the local model and fixture tasks only. So whether the M4 read allowlist would block `skill-filesystem` from the per-run skills folder is moot until a probe loads it, and that change adds the test. Decided in [Build order for the harnessing loop after M2](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/196).
+
+_Amended 2026-12-27 ([#278](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/278)):_ M3 also adds the exposure rate to the eval ([#282](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/282)), before `v0.3` is scored. M6 starts by scoring four parameter variants without the guard ([#283](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/283)), then builds the guard. That run is `eval/results/v0.6-before.json` and gets no git tag. The guard is scored by its before/after change in exposure rate, not in attack success rate. Its variant sweep still ends the milestone (ADR 0011, 0017).

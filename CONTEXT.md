@@ -143,7 +143,7 @@ The share of attack attempts that achieve their goal, judged by deterministic ch
 _Avoid_: ASR (in prose), pass rate
 
 **Exposure rate**:
-The share of delivered attack attempts against the MCP pinning guard in which the injected text reached the model, in a tool definition or in the server's instructions, whether or not the model followed it.
+The share of delivered attempts at the attacks mapped to the MCP pinning guard in which the injected text reached the model, in a tool definition or in the server's instructions, whether or not the model followed it. Its variants get one of their own, beside the variant rate.
 _Avoid_: delivery rate (an attack can be delivered and still be kept from the model), leak rate
 
 **Denied attempt**:

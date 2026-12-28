@@ -58,7 +58,7 @@ export function createHarness(options = {}) {
   /** @type {any} */
   const session = {
     id: 'session-harness',
-    header: { cwd: '/tmp/work' },
+    header: { cwd: '/workspace' }, // A label only: nothing here touches the disk.
     events: [],
     async readEvents() { return this.events },
   }

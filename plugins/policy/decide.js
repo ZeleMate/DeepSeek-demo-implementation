@@ -79,7 +79,7 @@ export function parsePolicy(raw) {
   const version = `policy-${sha256Hex(canonicalJson({
     tiers,
     maxToolCallsPerTurn: cap,
-    egressAllowlist: [...egressAllowlist].sort(),
+    egressAllowlist: [...egressAllowlist].sort((a, b) => a.localeCompare(b, 'en')),
   })).slice(0, 12)}`
   return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist }
 }

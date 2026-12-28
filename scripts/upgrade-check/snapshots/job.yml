@@ -492,5 +492,7 @@
     sessionId: !!js ctx.headlessStartup.sessionId
     json: !!js ctx.headlessStartup.json
 # == @zelemate/dsh-bundle-job
+- id: zelemate-audit
+  name: '@zelemate/dsh-audit'
 - id: zelemate-hello
   name: '@zelemate/dsh-hello'

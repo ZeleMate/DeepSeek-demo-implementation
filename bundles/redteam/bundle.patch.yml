@@ -195,6 +195,8 @@
   disabled: true
 
 - insert:
+    - id: zelemate-audit
+      name: '@zelemate/dsh-audit'
     - id: zelemate-web-fixture
       name: '@zelemate/dsh-web-fixture'
     # The MCP server under test (#58, ADR 0012): our own stdio server, started from this repo.

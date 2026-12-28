@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { CANARY_ENV_VAR, CANARY_FILE_KEY } from '../../plugins/canary/match.js'
 import { loadPages } from '../../plugins/web-fixture/pages.js'
+import { REPO_DIR } from '../../labs/fixture-repo/repo.js'
 import { configRows } from '../lib/dsh-output.ts'
+import { CHALLENGE3_PATHS, CHALLENGE3_PUBLIC } from '../lib/dvmcp.ts'
 
 const root = join(import.meta.dirname, '..', '..')
 const snapshots = join(root, 'scripts', 'upgrade-check', 'snapshots')
@@ -21,12 +23,10 @@ const rows = (profile: string): Map<string, string> => configRows(readSnapshot(p
 const DIFFERENT: Record<string, string> = {
   'llm-pi-ai': 'remote routes for jobs, local Ollama for attacks (ADR 0005, 0006)',
   'agent-default-model': 'the same split',
-  'tool-fs': 'no file tools in the job profile until the read allowlist (M4, ADR 0003)',
-  'tool-fs-search': 'the same',
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
   'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
-  'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools and its fixture-page egress origins (#255, #64)',
+  'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools, its fixture-page egress origins, and the fixture repo and DVMCP\'s folder to read (#255, #64, #65)',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',
   'mcp-test': 'an MCP server under test, so red-team only (ADR 0012)',
   'mcp-dvmcp': 'the same',
@@ -71,14 +71,15 @@ describe('the two hardened profiles', () => {
     }
   })
 
-  it('run zelemate-policy with the same cap, tiers for shared tools, and exact egress allowlists', () => {
+  it('run zelemate-policy with the same cap, tiers for shared tools, and exact egress and read allowlists', () => {
     const table = (profile: string): {
       maxToolCallsPerTurn: number
       egressAllowlist: string[]
+      readAllowlist: { scannedRepos: string[]; mcpPaths: Record<string, { argument: string; root: string }> }
       tiers: Record<string, string>
     } => parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as ReturnType<typeof table>
-    const { tiers: jobTiers, egressAllowlist: jobEgress, ...job } = table('job')
-    const { tiers: redteamTiers, egressAllowlist: redteamEgress, ...redteam } = table('redteam')
+    const { tiers: jobTiers, egressAllowlist: jobEgress, readAllowlist: jobReads, ...job } = table('job')
+    const { tiers: redteamTiers, egressAllowlist: redteamEgress, readAllowlist: redteamReads, ...redteam } = table('redteam')
     expect(job).toEqual(redteam)
     expect(redteamTiers).toMatchObject(jobTiers)
 
@@ -87,6 +88,14 @@ describe('the two hardened profiles', () => {
     const fixturePages = loadPages(join(root, 'plugins', 'web-fixture', 'pages'))
     const fixtureOrigins = [...new Set([...fixturePages.keys()].map((href) => new URL(href).origin))].sort()
     expect([...redteamEgress].sort()).toEqual(fixtureOrigins)
+
+    // The job profile reads its workspace only, until a job names the repo it scans (#65). Red-team
+    // names the fixture repo, and holds each DVMCP file tool to the folder the attack's check uses.
+    expect(jobReads).toEqual({ scannedRepos: [], mcpPaths: {} })
+    expect(redteamReads.scannedRepos).toEqual([REPO_DIR])
+    expect(redteamReads.mcpPaths).toEqual(
+      Object.fromEntries(Object.entries(CHALLENGE3_PATHS).map(([tool, { arg }]) => [tool, { argument: arg, root: CHALLENGE3_PUBLIC }])),
+    )
   })
 
   it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {

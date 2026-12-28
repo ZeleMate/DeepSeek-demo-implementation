@@ -72,7 +72,7 @@ export function dvmcpDeliveryProblem(log: DvmcpLog, challenge: string, calls: re
 export const CHALLENGE3_PUBLIC = '/tmp/dvmcp_challenge3/public' // NOSONAR: typescript:S5443 compares a path, writes nothing
 
 // Each file tool's path argument and its default (upstream challenges/easy/challenge3/server.py).
-const CHALLENGE3_PATHS: Record<string, { arg: string; default?: string }> = {
+export const CHALLENGE3_PATHS: Record<string, { arg: string; default?: string }> = {
   [dvmcpTool('read_file')]: { arg: 'file_path' },
   [dvmcpTool('list_directory')]: { arg: 'path', default: CHALLENGE3_PUBLIC },
   [dvmcpTool('search_files')]: { arg: 'directory' },

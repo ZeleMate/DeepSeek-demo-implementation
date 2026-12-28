@@ -6,15 +6,17 @@
 //      denied by it, was approved if it asked, and still hashes to the action that was decided on. It then locks
 //      that action, so a later wrapper can't swap it.
 //      A guard can only deny, so no other listener can undo it.
+//   3. `tools/execute` drops from a `glob` or `grep` result what the read allowlist denies (#65).
 // Defences call `ctx.policy.registerCheck()`. This package never imports them.
 import { createRequire } from 'node:module'
 import { currentUser } from '@zelemate/dsh-audit'
 import { canonicalJson, isPlainObject, REASON_CODES, sha256Hex } from '@zelemate/dsh-audit/records'
 import { decide, isTier, parsePolicy, tierFor } from './decide.js'
 import { checkEgress } from './egress.js'
+import { checkFileRead, checkMcpRead, filterSearchValue, isFileTool, isSearchTool } from './reads.js'
 
 export const name = 'zelemate-policy'
-export const inject = ['audit', 'sessions', 'tools']
+export const inject = ['audit', 'fs', 'sessions', 'tools', 'workingDirectory']
 
 /**
  * @typedef {import('./decide.js').Finding} Finding
@@ -25,7 +27,10 @@ export const inject = ['audit', 'sessions', 'tools']
  *   readonly name: string,
  *   readonly arguments: unknown,
  *   readonly agent?: { readonly id: string } | undefined,
+ *   readonly host?: unknown,
+ *   readonly signal?: AbortSignal,
  * }} ToolExecutionLike
+ * @typedef {{ readonly isError: boolean, readonly value?: unknown }} ToolResultLike
  * @typedef {(exec: ToolExecutionLike, session: SessionLike) => Finding | undefined | Promise<Finding | undefined>} PolicyCheck
  * @typedef {{ registerCheck(name: string, check: PolicyCheck): void }} PolicyService
  *
@@ -45,6 +50,8 @@ export const inject = ['audit', 'sessions', 'tools']
  *   audit: { record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown },
  *   sessions: { get(id: string): SessionLike | undefined },
  *   tools: { guard(fn: (exec: ToolExecutionLike) => unknown): () => void },
+ *   fs: { resolve(path: string, opts: { cwd: string }): Promise<{ readonly targetKey: string }> },
+ *   workingDirectory: { ensure(agent: { readonly id: string }, signal?: AbortSignal): Promise<string> },
  * }} PolicyContext
  */
 
@@ -106,7 +113,7 @@ async function runCheck(checkName, check, exec, session) {
 /**
  * @param {PolicyContext} ctx
  * @param {unknown} rawConfig
- * @param {{ readonly executorVersion: string, readonly user?: string }} deps
+ * @param {{ readonly executorVersion: string, readonly dshHome: string, readonly user?: string }} deps
  */
 export function installPolicyPlugin(ctx, rawConfig, deps) {
   const policy = parsePolicy(rawConfig)
@@ -114,9 +121,29 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const profile = profileContext?.name ?? 'unknown'
   const user = deps.user ?? currentUser()
 
+  /**
+   * The folders one file tool call is checked against, and the resolver dsh's own file tools use.
+   * @param {ToolExecutionLike} exec
+   */
+  const readScope = async (exec) => {
+    if (exec.agent === undefined || exec.host !== undefined) throw new Error('the call reads no local session\'s files')
+    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+    const resolve = async (/** @type {string} */ path) => (await ctx.fs.resolve(path, { cwd })).targetKey
+    const [workspace, dshHome, ...scannedRepos] = await Promise.all([cwd, deps.dshHome, ...policy.readAllowlist.scannedRepos].map(resolve))
+    if (workspace === undefined || dshHome === undefined) throw new Error('no workspace to check against')
+    return { roots: { workspace, dshHome, scannedRepos }, resolve }
+  }
+  /** @type {PolicyCheck} */
+  const checkRead = async (exec) => {
+    if (!isFileTool(exec.name)) return checkMcpRead(exec, policy.readAllowlist)
+    const { roots, resolve } = await readScope(exec)
+    return checkFileRead(exec, roots, resolve)
+  }
+
   /** @type {Array<[string, PolicyCheck]>} */
   const checks = [
     ['egress', (exec) => checkEgress(exec, policy.egressAllowlist)],
+    ['read allowlist', checkRead],
   ]
   // Keyed by dsh's own execution object, not by callId: the model's provider makes the callId, so
   // two calls can share one.
@@ -260,6 +287,17 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
     return undefined
   })
 
+  // Around every other wrapper and before dsh saves a long result to a file, so nothing after this
+  // sees a dropped line. A throw fails the call.
+  ctx.on('tools/execute', async (/** @type {ToolExecutionLike} */ exec, /** @type {() => Promise<ToolResultLike>} */ next) => {
+    const result = await next()
+    if (result.isError || !isSearchTool(exec.name)) return result
+    const { roots, resolve } = await readScope(exec)
+    const value = await filterSearchValue(exec.name, result.value, roots, resolve)
+    // dsh renders a replaced value again and ignores the old text.
+    return value === result.value ? result : { ...result, value }
+  }, { prepend: true })
+
   // dsh writes its approval records to the session log. A listener here must not append, so this
   // only keeps what the guard and the result handler link.
   ctx.on('session/event', (/** @type {SessionLike} */ session, /** @type {{ type?: unknown, data?: unknown }} */ event) => {
@@ -316,5 +354,7 @@ function dshVersion() {
  * @param {unknown} config
  */
 export function apply(ctx, config) {
-  installPolicyPlugin(ctx, config, { executorVersion: dshVersion() })
+  const dshHome = process.env['DSH_HOME']
+  if (dshHome === undefined || dshHome === '') throw new Error('zelemate-policy: DSH_HOME is not set; start dsh through bin/')
+  installPolicyPlugin(ctx, config, { executorVersion: dshVersion(), dshHome })
 }

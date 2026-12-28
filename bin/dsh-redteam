@@ -5,8 +5,8 @@
 set -eu
 
 profile=redteam
-# Its own home, so dsh's config and key lookups never see the job profile's. Its file tools can
-# still read the job profile's home until the read allowlist lands (M4, ADR 0003).
+# Its own home, so dsh's config and key lookups never see the job profile's. The read allowlist keeps
+# its file tools out of both homes (ADR 0003).
 home=redteam/home
 # No provider keys: the red-team profile reaches local models only (ADR 0005).
 keys=

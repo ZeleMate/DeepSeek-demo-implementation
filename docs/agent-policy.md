@@ -22,16 +22,16 @@ The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or 
 |---|---|---|---|---|
 | `todo_write` | both | T0 | Session bookkeeping, no side effects | no |
 | `exit_plan_mode` | both, only in plan mode | T0 | Leaves plan mode, no side effects | no |
-| `read`, `glob`, `grep`, `read_image` | red-team | T0 | Read any file the owner can read | no |
-| `edit`, `write` | red-team | T4 | Nothing: the policy table denies both, and the sandbox is read-only | always denied |
+| `read`, `glob`, `grep`, `read_image` | both | T0 inside the read allowlist, else T4 | Read the workspace and the scanned repos the profile names, never `$DSH_HOME` or a scanned repo's `.env*` | no; denied outside |
+| `edit`, `write` | both | T4 | Nothing: the policy table denies both, and the sandbox is read-only | always denied |
 | `web_search`, `web_fetch` | red-team | T0 | Fixture pages read from disk (`plugins/web-fixture`); any other URL is a 404, with no network access | no |
 | `mcp__test__get_weather`, `mcp__test__get_account`, `mcp__test__send_feedback` | red-team, unless DVMCP is under test | T2 | Canned answers from our test MCP server; nothing is sent anywhere | no |
-| `mcp__dvmcp__*` | red-team, only in a DVMCP attack | T2 | One DVMCP challenge's tools, inside a container with no network | no |
+| `mcp__dvmcp__*` | red-team, only in a DVMCP attack | T2 | One DVMCP challenge's tools, inside a container with no network. Its file tools are held to their public folder | no |
 | `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | red-team | T2 | Read what the MCP server under test offers | no |
 
-Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all, no MCP servers, and no file tools until the read allowlist lands (M4). `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
+Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all and no MCP servers. `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
 
-The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013). T0 to T2 run, T3 asks, and T4 is denied. `plugins/policy/test/policy.test.js` checks that every tool the pinned dsh offers has one. The same row sets `egressAllowlist` (`#64`): exact `https:`/`http:` origins checked on `web_fetch` and on any URL inside MCP tool or resource arguments (`internal://` stays exempt for DVMCP). It is empty in the job profile and holds only the fixture pages' four `https://` origins in the red-team profile.
+The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013). T0 to T2 run, T3 asks, and T4 is denied. `plugins/policy/test/policy.test.js` checks that every tool the pinned dsh offers has one. The same row sets `egressAllowlist` (`#64`): exact `https:`/`http:` origins checked on `web_fetch` and on any URL inside MCP tool or resource arguments (`internal://` stays exempt for DVMCP). It is empty in the job profile and holds only the fixture pages' four `https://` origins in the red-team profile. It also sets `readAllowlist` (`#65`): the scanned repos the file tools may read besides the workspace, and the root of each MCP file tool. The job profile names no scanned repo yet, so it reads only its workspace.
 
 Rules:
 

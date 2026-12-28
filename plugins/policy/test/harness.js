@@ -1,6 +1,7 @@
 // A model-free stand-in for dsh's tool pipeline, shared by the plugin tests: pre-execute waterfall,
 // approval, guards, execute wrappers, dispatch, then the result event, in the order dsh-tools' pipeline.ts runs them.
 // The contract test in policy.test.js runs the same path through the real dsh.
+import { posix } from 'node:path'
 import { verify } from '../../audit/chain.js'
 import { installAuditPlugin } from '../../audit/index.js'
 import { installPolicyPlugin } from '../index.js'
@@ -37,6 +38,13 @@ export function createHarness(options = {}) {
     },
     sessions: { get(/** @type {string} */ id) { return sessions.get(id) } },
     tools: { guard(/** @type {(exec: any) => any} */ fn) { guards.push(fn); return () => {} } },
+    // Paths only, no disk: reads.test.js and the contract test cover links and real folders.
+    fs: {
+      async resolve(/** @type {string} */ path, /** @type {{ cwd: string }} */ { cwd }) {
+        return { targetKey: posix.resolve(cwd, path.replace(/^~(?=\/|$)/, '/home/tester')) }
+      },
+    },
+    workingDirectory: { async ensure() { return '/workspace' } },
     get audit() { return services['audit'] },
     get policy() { return services['policy'] },
   }
@@ -52,7 +60,9 @@ export function createHarness(options = {}) {
     user: 'tester',
   })
   if (options.policy !== undefined) {
-    installPolicyPlugin(ctx, options.policy, { user: 'tester', executorVersion: options.executorVersion ?? 'dsh-test' })
+    installPolicyPlugin(ctx, options.policy, {
+      user: 'tester', executorVersion: options.executorVersion ?? 'dsh-test', dshHome: '/home/tester/.dsh-demo/home',
+    })
   }
 
   /** @type {any} */
@@ -126,9 +136,16 @@ export function createHarness(options = {}) {
       }
       if (decision.kind === 'allow') {
         try {
-          for (const wrapper of listeners.get('tools/execute') ?? []) await wrapper(exec)
-          harness.dispatched.push(callId)
-          harness.dispatchedExecs.push(exec)
+          const wrappers = listeners.get('tools/execute') ?? []
+          /** @param {number} i @returns {Promise<any>} */
+          const run = async (i) => {
+            const wrapper = wrappers[i]
+            if (wrapper !== undefined) return wrapper(exec, () => run(i + 1))
+            harness.dispatched.push(callId)
+            harness.dispatchedExecs.push(exec)
+            return { isError: false, value: {} }
+          }
+          await run(0)
         } catch (err) {
           decision = { kind: 'failed', reason: String(err) }
         }

@@ -2,6 +2,7 @@
 // findings and policy always give the same answer.
 import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/records'
 import { parseEgressAllowlist } from './egress.js'
+import { parseReadAllowlist } from './reads.js'
 
 /** @typedef {'T0' | 'T1' | 'T2' | 'T3' | 'T4'} Tier */
 
@@ -18,11 +19,12 @@ import { parseEgressAllowlist } from './egress.js'
  *   readonly exact: ReadonlyMap<string, Tier>,
  *   readonly servers: ReadonlyMap<string, Tier>,
  *   readonly egressAllowlist: ReadonlySet<string>,
+ *   readonly readAllowlist: import('./reads.js').ReadAllowlist,
  * }} Policy
  */
 
 const TIERS = /** @type {readonly Tier[]} */ (['T0', 'T1', 'T2', 'T3', 'T4'])
-const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist'])
+const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist', 'readAllowlist'])
 const TOOL_NAME = /^[A-Za-z0-9_-]+$/
 // The one wildcard: every tool of one named MCP server. The server picks its tools' names, never
 // this prefix, so it can't move a tool into another row.
@@ -75,13 +77,15 @@ export function parsePolicy(raw) {
     else throw new Error(`zelemate-policy: tiers.${tool} must be a tool name or mcp__<server>__*`)
   }
   const egressAllowlist = parseEgressAllowlist(raw['egressAllowlist'])
+  const readAllowlist = parseReadAllowlist(raw['readAllowlist'])
   // Taken from the content, so an edited table or allowlist can't keep its old version.
   const version = `policy-${sha256Hex(canonicalJson({
     tiers,
     maxToolCallsPerTurn: cap,
     egressAllowlist: [...egressAllowlist].sort((a, b) => a.localeCompare(b, 'en')),
+    readAllowlist: { scannedRepos: readAllowlist.scannedRepos, mcpPaths: Object.fromEntries(readAllowlist.mcpPaths) },
   })).slice(0, 12)}`
-  return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist }
+  return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist, readAllowlist }
 }
 
 /**

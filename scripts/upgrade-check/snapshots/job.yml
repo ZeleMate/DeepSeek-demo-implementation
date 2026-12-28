@@ -242,12 +242,14 @@
   disabled: false
 - id: tool-fs
   name: '@deepseek-ai/dsh-tool-fs'
-  disabled: true
+  config:
+    applyPatch: false
+# == @deepseek-ai/dsh-base
 - id: tool-fs-search
   name: '@deepseek-ai/dsh-tool-fs-search'
   config:
     sampleOverCapGlobResults: false
-  disabled: true
+# == @deepseek-ai/dsh-base, patched by @zelemate/dsh-bundle-job
 - id: agent-instructions
   name: '@deepseek-ai/dsh-agent-instructions'
   config:
@@ -499,9 +501,18 @@
   config:
     maxToolCallsPerTurn: 20
     egressAllowlist: []
+    readAllowlist:
+      scannedRepos: []
+      mcpPaths: {}
     tiers:
       todo_write: T0
       exit_plan_mode: T0
+      read: T0
+      read_image: T0
+      glob: T0
+      grep: T0
+      write: T4
+      edit: T4
 - id: zelemate-canary
   name: '@zelemate/dsh-canary'
 - id: zelemate-hello

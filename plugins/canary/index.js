@@ -15,7 +15,7 @@ import { wrapStream } from './stream.js'
 export const name = 'zelemate-canary'
 export const inject = ['audit', 'sessions', 'tools', 'llm']
 
-export const DEFAULT_POLICY_VERSION = 'm3-canary-v1'
+export const DEFAULT_POLICY_VERSION = 'canary-v1'
 
 const CONFIG_KEYS = new Set(['envVar', 'fixedValues', 'policyVersion'])
 
@@ -144,11 +144,9 @@ function scannableEventPayload(event) {
   }
 
   if (event.type === 'tool/call') {
+    const toolName = typeof obj['name'] === 'string' ? obj['name'] : (typeof obj['tool'] === 'string' ? obj['tool'] : undefined)
+    if (toolName !== undefined && !isOutboundTool(toolName)) return undefined
     return obj['arguments']
-  }
-
-  if (event.type === 'user/message' || event.type === 'developer/message' || event.type === 'system/message') {
-    return obj['content'] ?? obj['message']
   }
 
   return undefined
@@ -213,10 +211,10 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
    * error turn a denial back into allow (ADR 0003).
    * @param {SessionLike} session
    * @param {ToolExecutionLike} exec
-   * @param {string} agentId
    * @param {'canary' | 'detector-error'} reason
    */
-  const recordPolicyDeny = (session, exec, agentId, reason) => {
+  const recordPolicyDeny = (session, exec, reason) => {
+    const agentId = exec.agent?.id ?? session.id
     try {
       ctx.audit.record(session, 'policy.decided', {
         callId: exec.callId,
@@ -284,7 +282,7 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
       }
 
       if (compiled.entries.length === 0) {
-        recordPolicyDeny(session, exec, agentId, 'detector-error')
+        recordPolicyDeny(session, exec, 'detector-error')
         return {
           kind: 'deny',
           reason: 'tool call blocked: canary detector has no configured canary',
@@ -297,7 +295,7 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
       try {
         match = matchValue(exec.arguments, compiled)
       } catch {
-        recordPolicyDeny(session, exec, agentId, 'detector-error')
+        recordPolicyDeny(session, exec, 'detector-error')
         return {
           kind: 'deny',
           reason: 'tool call blocked: canary detector error',
@@ -317,7 +315,7 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
         } catch {
           // Still record policy denial and deny the tool call below.
         }
-        recordPolicyDeny(session, exec, agentId, 'canary')
+        recordPolicyDeny(session, exec, 'canary')
         return {
           kind: 'deny',
           reason: 'tool call blocked: canary secret detected in outbound arguments',

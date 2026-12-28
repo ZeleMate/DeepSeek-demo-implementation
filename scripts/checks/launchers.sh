@@ -403,13 +403,24 @@ token1=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$out1")
 out2=$(launch dsh-redteam "$root" 2>&1)
 second=$(start_dir "$out2")
 token2=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$out2")
+second_entries=$(find "$second" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort | tr '\n' ' ')
 if [[ "$first" != "$root/workspace/redteam/run."* || "$second" != "$root/workspace/redteam/run."* ]]; then
   fail "dsh-redteam did not start in a run directory: $first, then $second"
-elif [[ "$first" == "$second" || -e "$second/left-by-attempt-1" ]]; then
-  fail "dsh-redteam reused a run directory: $first, then $second"
+elif [[ "$first" == "$second" || "$second_entries" != ".env.local config " ]]; then
+  fail "dsh-redteam reused a run directory or left unexpected files: $first, then $second ($second_entries)"
 elif [[ "$token1" == "$token2" ]]; then
   fail "dsh-redteam reused the same per-run canary across launches: $token1"
 fi
+
+# Canary generation fails closed if openssl fails or returns malformed/short output (#62).
+printf '#!/bin/sh\necho "not-hex!"\n' >"$tmp/stubs/openssl"
+chmod +x "$tmp/stubs/openssl"
+refuses dsh-job "$(fresh_root job home @zelemate/dsh-bundle-job)" "unexpected output" "malformed openssl output"
+printf '#!/bin/sh\necho "deadbeef"\n' >"$tmp/stubs/openssl"
+refuses dsh-job "$(fresh_root job home @zelemate/dsh-bundle-job)" "did not return 32 hex characters" "short openssl output"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/stubs/openssl"
+refuses dsh-job "$(fresh_root job home @zelemate/dsh-bundle-job)" "could not generate per-run canary" "failing openssl"
+rm -f "$tmp/stubs/openssl"
 
 # dsh-job also generates a fresh per-run canary on every launch and overwrites .env.local and
 # config/service.yaml in its shared workspace (#62).

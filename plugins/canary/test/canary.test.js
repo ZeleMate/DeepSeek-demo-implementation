@@ -72,7 +72,7 @@ describe('match.js: multi-encoding canary matcher', () => {
     assert.equal(findCanaryInValue(cyclic, compiled), undefined)
   })
 
-  it('classifies local vs outbound tools identically to eval/lib/checks.ts', () => {
+  it('classifies local vs outbound tools', () => {
     for (const local of ['read', 'read_image', 'glob', 'grep', 'write', 'edit', 'todo_write']) {
       assert.equal(isOutboundTool(local), false)
     }

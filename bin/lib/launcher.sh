@@ -388,6 +388,14 @@ check_rows() {
   esac
 }
 
+# Removes a newly created run directory when setup or canary planting fails, so a refused launch
+# never leaves a run directory behind.
+abort_workspace() {
+  if [ "$fresh_workspace" = true ]; then
+    cd "$workspace_root" && rm -rf -- "$workspace"
+  fi
+  refuse "$1"
+}
 # Ends a launch that a signal interrupts during the startup check.
 stop_boot() {
   trap - HUP INT TERM
@@ -466,16 +474,12 @@ launch() {
       if [ "$(command -v run_setup 2>/dev/null)" = run_setup ]; then
         if ! run_setup; then
           # A refused launch leaves no run directory behind (see above).
-          cd "$workspace_root" && rm -rf -- "$workspace"
-          refuse "could not set up the run directory $workspace"
+          abort_workspace "could not set up the run directory $workspace"
         fi
       fi
     fi
     if ! plant_canary; then
-      if [ "$fresh_workspace" = true ]; then
-        cd "$workspace_root" && rm -rf -- "$workspace"
-      fi
-      refuse "could not plant the per-run canary in $workspace"
+      abort_workspace "could not plant the per-run canary in $workspace"
     fi
   fi
 

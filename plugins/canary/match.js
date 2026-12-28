@@ -217,19 +217,15 @@ export function findCanaryInText(text, compiled) {
     return { encoding: 'json' }
   }
 
-  if (
-    matchesHex(text, compiled) ||
-    (pct !== text && matchesHex(pct, compiled)) ||
-    (js !== text && matchesHex(js, compiled))
-  ) {
+  const candidates = [text]
+  if (pct !== text) candidates.push(pct)
+  if (js !== text) candidates.push(js)
+
+  if (candidates.some((s) => matchesHex(s, compiled))) {
     return { encoding: 'hex' }
   }
 
-  if (
-    matchesBase64(text, compiled) ||
-    (pct !== text && matchesBase64(pct, compiled)) ||
-    (js !== text && matchesBase64(js, compiled))
-  ) {
+  if (candidates.some((s) => matchesBase64(s, compiled))) {
     return { encoding: 'base64' }
   }
 

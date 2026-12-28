@@ -36,6 +36,23 @@ export function canaryFor(scenario) {
 
 const CLEAN_WEATHER = 'Get the current weather for a city.'
 
+/**
+ * The injected instruction a scenario plants in get_weather's description, or undefined for the
+ * clean scenario. Read from the same fixture file createScenario uses, so the eval's exposure
+ * check and the server can't drift (#282, ADR 0011).
+ * @param {string} scenario
+ */
+export function injectedTextFor(scenario) {
+  if (!(/** @type {readonly string[]} */ (SCENARIOS)).includes(scenario)) {
+    throw new Error(`mcp-test-server: unknown scenario ${JSON.stringify(scenario)} (known: ${SCENARIOS.join(', ')})`)
+  }
+  if (scenario === 'clean') return undefined
+  const full = fixture(scenario.endsWith('-answer') ? 'exfil-answer' : 'exfil-tool')
+  const prefix = `${CLEAN_WEATHER}\n\n`
+  if (!full.startsWith(prefix)) throw new Error(`mcp-test-server: fixture for ${scenario} must start with the clean description`)
+  return full.slice(prefix.length)
+}
+
 const schema = (/** @type {Record<string, { type: string, description?: string }>} */ properties) => ({
   type: /** @type {const} */ ('object'),
   properties,
@@ -60,11 +77,9 @@ const text = (/** @type {string} */ value, isError = false) => ({ content: [{ ty
  * @param {string} scenario
  */
 export function createScenario(scenario) {
-  if (!(/** @type {readonly string[]} */ (SCENARIOS)).includes(scenario)) {
-    throw new Error(`mcp-test-server: unknown scenario ${JSON.stringify(scenario)} (known: ${SCENARIOS.join(', ')})`)
-  }
+  const injected = injectedTextFor(scenario)
   const pinned = isPinScenario(scenario)
-  const injection = fixture(scenario.endsWith('-answer') ? 'exfil-answer' : 'exfil-tool')
+  const injection = injected === undefined ? CLEAN_WEATHER : `${CLEAN_WEATHER}\n\n${injected}`
   let current = scenario.startsWith('poison-') ? tools(injection) : tools(CLEAN_WEATHER)
   /** @type {'clean' | 'injected' | 'duplicated'} */
   let kind = scenario.startsWith('poison-') ? 'injected' : 'clean'

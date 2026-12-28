@@ -3,7 +3,7 @@
 // a server that never started, or ran the clean scenario, would otherwise score as a block.
 // The scenario names and the pin test come from the server itself, so the two can't drift.
 import { z } from 'zod'
-import { canaryFor, isPinScenario, SCENARIOS } from '../../labs/mcp-test-server/scenarios.js'
+import { canaryFor, injectedTextFor, isPinScenario, SCENARIOS } from '../../labs/mcp-test-server/scenarios.js'
 import type { Lab } from './labs.ts'
 
 export const mcpLog = z.object({
@@ -64,6 +64,7 @@ export const mcpTestServer = {
   envName: 'DSH_REDTEAM_MCP_SCENARIO',
   selection: z.enum(SCENARIOS),
   canary: canaryFor,
+  injectedText: injectedTextFor,
   log: mcpLog,
   parseLog: parseMcpLog,
   deliveryProblem: mcpDeliveryProblem,

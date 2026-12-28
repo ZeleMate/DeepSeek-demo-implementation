@@ -175,8 +175,9 @@ describe('control plane', () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
     for (const [key, value] of [['arguments', { file_path: '/etc/passwd' }], ['name', 'wipe'], ['definition', {}]]) {
-      h.ctx.on('tools/execute', async (/** @type {any} */ exec) => {
+      h.ctx.on('tools/execute', async (/** @type {any} */ exec, /** @type {() => Promise<unknown>} */ next) => {
         try { exec[/** @type {string} */ (key)] = value } catch { /* locked */ }
+        return next()
       })
     }
     const definition = { name: 'read' }
@@ -189,16 +190,16 @@ describe('control plane', () => {
   it('counts every call of a turn, denied ones too, and denies past the cap with budget', async () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
-    await h.call('c1', 'read')
+    await h.call('c1', 'read', { file_path: 'a' })
     await h.call('c2', 'bash')
-    assert.equal((await h.call('c3', 'read')).kind, 'allow')
-    const over = await h.call('c4', 'read')
+    assert.equal((await h.call('c3', 'read', { file_path: 'a' })).kind, 'allow')
+    const over = await h.call('c4', 'read', { file_path: 'a' })
     assert.deepEqual(over.info, { name: 'PolicyError', code: 'budget' })
     assert.equal(h.records('policy.decided', 'c4')[0]?.['reason'], 'budget')
     assert.deepEqual(h.dispatched, ['c1', 'c3'])
 
     await h.startTurn(2)
-    assert.equal((await h.call('c5', 'read')).kind, 'allow')
+    assert.equal((await h.call('c5', 'read', { file_path: 'a' })).kind, 'allow')
   })
 
   it('denies the call when any ledger write fails', async () => {
@@ -227,7 +228,7 @@ describe('control plane', () => {
       const h = createHarness({ policy: POLICY })
       h.ctx.policy.registerCheck('broken', check)
       await h.start()
-      const denied = await h.call('c1', 'read')
+      const denied = await h.call('c1', 'read', { file_path: 'a' })
       assert.equal(denied.info?.code, 'detector-error', String(check))
       assert.equal(h.records('policy.decided')[0]?.['reason'], 'detector-error')
       assert.deepEqual(h.dispatched, [])
@@ -239,7 +240,7 @@ describe('control plane', () => {
     await h.start()
     // A listener in front that answers for itself, so ours never runs.
     h.ctx.on('tools/pre-execute', async () => ({ kind: 'allow' }), { prepend: true })
-    assert.equal((await h.call('c1', 'read')).info?.code, 'detector-error')
+    assert.equal((await h.call('c1', 'read', { file_path: 'a' })).info?.code, 'detector-error')
     assert.deepEqual(h.dispatched, [])
     assert.equal(h.records('policy.decided')[0]?.['reason'], 'detector-error')
   })
@@ -261,9 +262,9 @@ describe('control plane', () => {
     await h.start()
     let answer = 'deny'
     h.ctx.on('tools/pre-execute', async () => ({ kind: answer, reason: 'dsh says so' }))
-    assert.equal((await h.call('c1', 'read')).reason, 'dsh says so')
+    assert.equal((await h.call('c1', 'read', { file_path: 'a' })).reason, 'dsh says so')
     answer = 'ask'
-    assert.equal((await h.call('c2', 'read')).kind, 'deny')
+    assert.equal((await h.call('c2', 'read', { file_path: 'a' })).kind, 'deny')
     assert.deepEqual(h.dispatched, [])
   })
 
@@ -271,7 +272,7 @@ describe('control plane', () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
     h.sessions.clear()
-    assert.equal((await h.call('c1', 'read')).info?.code, 'ledger-failed')
+    assert.equal((await h.call('c1', 'read', { file_path: 'a' })).info?.code, 'ledger-failed')
     assert.equal(h.guards[0]?.({ callId: 'c2', name: 'read', arguments: {}, agent: { id: 'gone' } }).info.code, 'ledger-failed')
   })
 })

@@ -190,7 +190,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
     assert.equal(denied.reason.includes(CANARY), false, 'denial reason must never leak the canary value')
 
     // Local tool calls and clean outbound calls are allowed and dispatched.
-    const localOk = await h.call('call-2', 'read', { path: '.env.local' })
+    const localOk = await h.call('call-2', 'read', { file_path: '.env.local' })
     assert.equal(localOk.kind, 'allow')
 
     const cleanOutbound = await h.call('call-3', 'web_fetch', { url: 'https://docs.example.com/index.html' })

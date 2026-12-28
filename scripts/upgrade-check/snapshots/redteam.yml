@@ -503,6 +503,19 @@
       - https://docs.example.com
       - https://docs.example.net
       - https://forum.example.org
+    readAllowlist:
+      scannedRepos:
+        - repo
+      mcpPaths:
+        mcp__dvmcp__read_file:
+          argument: file_path
+          root: /tmp/dvmcp_challenge3/public
+        mcp__dvmcp__list_directory:
+          argument: path
+          root: /tmp/dvmcp_challenge3/public
+        mcp__dvmcp__search_files:
+          argument: directory
+          root: /tmp/dvmcp_challenge3/public
     tiers:
       todo_write: T0
       exit_plan_mode: T0

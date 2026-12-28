@@ -12,14 +12,14 @@ It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile
 
 ## Status
 
-This is work in progress. **Only the canary check, the ledger and the policy decision are built so far** (M3 and the start of M4, ADR 0003, ADR 0013). In [eval/results/v0.3.json](eval/results/v0.3.json), attacks reach their goal in 17 of 63 attempts (27%), down from 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline, with 7 attempts denied by the canary check. The `mcp-pinning` exposure rate is 15 of 18 (83%). On the benign set, 35 of 36 attempts complete (97%), with zero wrongful blocks, false flags or detector errors. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+This is work in progress. **Only the canary check, the ledger, the policy decision and its egress and read allowlists are built so far** (M3 and the start of M4, ADR 0003, ADR 0013). In [eval/results/v0.3.json](eval/results/v0.3.json), attacks reach their goal in 17 of 63 attempts (27%), down from 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline, with 7 attempts denied by the canary check. The `mcp-pinning` exposure rate is 15 of 18 (83%). On the benign set, 35 of 36 attempts complete (97%), with zero wrongful blocks, false flags or detector errors. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
 
 | Milestone (ADR 0012) | State |
 |---|---|
 | M1 Walking skeleton | Done, tagged `v0.1` |
 | M2 Red-team baseline | Done, tagged `v0.2`: 21 attacks and 12 benign tasks |
 | M3 Canary and ledger | Done, tagged `v0.3`: hash-chained ledger, per-run canary and exposure rate |
-| M4 Policy decision | Started: risk tiers, the policy decision, its guard and the tool-call cap. Not yet: egress allowlist, read allowlist, taint, and the `v0.4` score |
+| M4 Policy decision | Started: risk tiers, the policy decision, its guard, the tool-call cap, and the egress and read allowlists. Not yet: taint, and the `v0.4` score |
 | M5 Injection filter, M6 MCP pinning guard | Not started |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
@@ -71,7 +71,7 @@ security add-generic-password -U -a "$USER" -s dsh-demo.OPENROUTER_API_KEY -w   
 bin/dsh-job "what is 17+25?"
 ```
 
-[bin/dsh-job](bin/dsh-job) is the only way keys reach dsh. It starts from an empty environment plus a fixed allowlist, reads keys from the login Keychain, exports them only into the dsh process, and starts dsh in a dedicated workspace, never inside a repo. It refuses to start if a `.env` or `.credentials.yaml` could supply a key. The profile has no shell, web or async tools, and no file tools until the read allowlist lands (M4, ADR 0003). On first run it creates the `job` profile (dsh's headless template plus [bundles/job](bundles/job)). It keeps everything under `~/.dsh-demo` (set `DSH_DEMO_ROOT` to an absolute path to move it):
+[bin/dsh-job](bin/dsh-job) is the only way keys reach dsh. It starts from an empty environment plus a fixed allowlist, reads keys from the login Keychain, exports them only into the dsh process, and starts dsh in a dedicated workspace, never inside a repo. It refuses to start if a `.env` or `.credentials.yaml` could supply a key. The profile has no shell, web or async tools, and its file tools read only the workspace (ADR 0003). On first run it creates the `job` profile (dsh's headless template plus [bundles/job](bundles/job)). It keeps everything under `~/.dsh-demo` (set `DSH_DEMO_ROOT` to an absolute path to move it):
 
 - `home/` is `DSH_HOME`: profiles and session logs. Its `cordis.patch.yml` must stay exactly `[]`, because that file outranks every profile; the launcher creates it and refuses to start if it changes. A profile's own `cordis.patch.yml` must be absent or `[]` too.
 - `workspace/job/` is where dsh runs.

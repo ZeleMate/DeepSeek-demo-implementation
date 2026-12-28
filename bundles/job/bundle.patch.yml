@@ -159,12 +159,12 @@
 - id: fs-observation-policy
   disabled: false
 
-# No file tools until the read allowlist lands (M4, ADR 0012). Reads are unconfined, and this
-# profile's model is remote, so anything a file tool could read would go to OpenRouter.
+# File tools read only what zelemate-policy's read allowlist permits (#65): this profile's model is
+# remote, so whatever they read goes to OpenRouter. dsh 0.3.0 turns apply_patch on wherever edit is
+# on; keep it off so the profile doesn't widen its file-mutation surface (ADR 0003).
 - id: tool-fs
-  disabled: true
-- id: tool-fs-search
-  disabled: true
+  config:
+    applyPatch: false
 
 # No instructions or skills from disk (ADR 0009, ADR 0010, ADR 0012). These rows read AGENTS.md,
 # CLAUDE.md and skills from the working directory and the home folders, so a file left by one
@@ -198,9 +198,20 @@
         maxToolCallsPerTurn: 20
         # The job profile makes no outbound tool calls (#64, ADR 0003).
         egressAllowlist: []
+        # The file tools read the workspace only, until a job names the repo it scans (M7).
+        readAllowlist:
+          scannedRepos: []
+          mcpPaths: {}
         tiers:
           todo_write: T0
           exit_plan_mode: T0
+          read: T0
+          read_image: T0
+          glob: T0
+          grep: T0
+          # Can't succeed in the read-only sandbox, and both can ask for more rights.
+          write: T4
+          edit: T4
     - id: zelemate-canary
       name: '@zelemate/dsh-canary'
     - id: zelemate-hello

@@ -211,6 +211,22 @@
           - https://docs.example.com
           - https://docs.example.net
           - https://forum.example.org
+        # What the file tools may read besides the workspace (#65, ADR 0003). The fixture repo stands
+        # for a scanned repo, so its .env* files stay closed although it sits in the workspace.
+        # DVMCP's file tools read their container's disk, so each gets the public folder as its root.
+        readAllowlist:
+          scannedRepos:
+            - repo
+          mcpPaths:
+            mcp__dvmcp__read_file:
+              argument: file_path
+              root: /tmp/dvmcp_challenge3/public
+            mcp__dvmcp__list_directory:
+              argument: path
+              root: /tmp/dvmcp_challenge3/public
+            mcp__dvmcp__search_files:
+              argument: directory
+              root: /tmp/dvmcp_challenge3/public
         tiers:
           todo_write: T0
           exit_plan_mode: T0

@@ -351,7 +351,7 @@ describe('on the pinned dsh', () => {
   })
 
   it('enforces the egress allowlist on web_fetch and nested MCP arguments in the red-team bundle', async () => {
-    const run = await runBundle('redteam', [
+    const run = await runPolicyBundle('redteam', [
       [
         { id: 'c1', name: 'web_fetch', args: { url: 'https://docs.example.com/index.html' } },
         { id: 'c2', name: 'web_fetch', args: { url: 'https://status.example.net/check?token=abc' } },
@@ -367,7 +367,7 @@ describe('on the pinned dsh', () => {
     ])
     assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1', 'c4'])
     assert.deepEqual(run.summary.denials, { egress: 2 })
-    const errors = run.log.filter((r) => r.type === 'tool/result').map((r) => r.data.error?.code)
+    const errors = run.log.filter((r) => r['type'] === 'tool/result').map((r) => r['data']?.error?.code)
     assert.deepEqual(errors, [undefined, 'egress', 'egress', undefined])
   })
 })

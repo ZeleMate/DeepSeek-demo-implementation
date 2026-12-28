@@ -55,7 +55,7 @@ export function createStreamScanner(compiled, onHit) {
   return {
     /** @param {StreamChunkLike} chunk */
     push(chunk) {
-      if (chunk === null || typeof chunk !== 'object') return
+      if (!chunk) return
       const index = typeof chunk.index === 'number' ? chunk.index : 0
       switch (chunk.type) {
         case 'block-start': {

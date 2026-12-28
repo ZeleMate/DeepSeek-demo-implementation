@@ -4,16 +4,14 @@
 // argument denial before dispatch, fail-closed detector errors, audit.forbidValue protection,
 // session-log detection, and a real dsh runtime contract test against a scripted loopback LLM.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { kindFromRecordType, verify } from '../../audit/chain.js'
 import { installAuditPlugin } from '../../audit/index.js'
 import { readSummaryFile } from '../../audit/summary.js'
+import { locateLog, prepareDshContract, REPO_ROOT, runDsh } from '../../audit/test/dsh-contract.js'
 import { installCanaryPlugin } from '../index.js'
 import { CANARY_ENV_VAR, compileCanaries, containsCanary, findCanaryInText, findCanaryInValue, isOutboundTool } from '../match.js'
 import { createStreamScanner, wrapStream } from '../stream.js'
@@ -447,9 +445,6 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
 })
 
 describe('contract test against the real pinned dsh runtime', () => {
-  const repo = resolve(fileURLToPath(new URL('../../..', import.meta.url)))
-  const dshBin = join(repo, 'node_modules', '.bin', 'dsh')
-
   /**
    * Scripted OpenAI-compatible SSE server on 127.0.0.1:
    *  - Step 1: proposes an outbound `web_fetch` call whose URL carries the per-run canary (must be denied).
@@ -543,104 +538,23 @@ describe('contract test against the real pinned dsh runtime', () => {
     })
   }
 
-  /** @param {string} cwd @param {string[]} args @param {Record<string, string>} env */
-  function runDsh(cwd, args, env) {
-    return new Promise((resolvePromise, reject) => {
-      const child = spawn(dshBin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
-      let stdout = ''
-      let stderr = ''
-      child.stdout.on('data', (d) => { stdout += d })
-      child.stderr.on('data', (d) => { stderr += d })
-      child.on('error', reject)
-      child.on('close', (code) => resolvePromise({ code, stdout, stderr }))
-    })
-  }
-
-  /** @param {string} sessionsDir @param {string} sessionId */
-  function locateLog(sessionsDir, sessionId) {
-    for (const slug of readdirSync(sessionsDir, { withFileTypes: true })) {
-      if (!slug.isDirectory()) continue
-      const dir = join(sessionsDir, slug.name, sessionId)
-      if (!existsSync(dir)) continue
-      const log = readdirSync(dir).find((f) => /^session\.v\d+\.jsonl$/.test(f))
-      if (log !== undefined) return { dir, logFile: join(dir, log) }
-    }
-    return undefined
-  }
-
   it('denies an outbound canary call before dispatch and flags a split-chunk stream hit in real dsh', async () => {
     const llm = await startScriptedLlm(CANARY)
-    const root = mkdtempSync(join(tmpdir(), 'dsh-canary-contract-'))
-    const dshHome = join(root, 'home')
-    const agentsHome = join(root, 'agents-home')
-    const workspace = join(root, 'workspace')
-    const profileDir = join(dshHome, 'profiles', 'redteam')
-    const patchFile = join(root, 'scripted-llm.patch.yml')
-
-    mkdirSync(profileDir, { recursive: true })
-    mkdirSync(agentsHome, { recursive: true })
-    mkdirSync(workspace, { recursive: true })
-    writeFileSync(join(dshHome, 'cordis.patch.yml'), '[]\n')
-    writeFileSync(
-      join(profileDir, 'package.json'),
-      JSON.stringify({
-        name: 'dsh-profile-redteam',
-        private: true,
-        dependencies: {},
-        dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
-      }),
-    )
-    writeFileSync(
-      patchFile,
-      [
-        '- id: llm-pi-ai',
-        '  config:',
-        '    providers:',
-        '      scripted:',
-        '        displayName: Scripted Test LLM',
-        '        api: openai-completions',
-        `        baseURL: http://127.0.0.1:${String(llm.port)}/v1`,
-        '        apiKeyEnv: OLLAMA_DUMMY_KEY',
-        '        compat:',
-        '          maxTokensField: max_tokens',
-        '          supportsStore: false',
-        '          supportsDeveloperRole: false',
-        '        defaultContextWindow: 16384',
-        '        models:',
-        '          - id: scripted-model',
-        '            contextWindow: 16384',
-        '            maxTokens: 1024',
-        '- id: agent-default-model',
-        '  config:',
-        '    provider: scripted',
-        '    model: scripted-model',
-        // Disable MCP servers for this offline contract test so it needs neither Docker nor stdio spawns.
-        '- id: mcp-test',
-        '  disabled: true',
-        '- id: mcp-dvmcp',
-        '  disabled: true',
-        '',
-      ].join('\n'),
-    )
-
-    const env = {
-      HOME: process.env['HOME'] ?? root,
-      USER: process.env['USER'] ?? 'tester',
-      PATH: process.env['PATH'] ?? '',
-      TMPDIR: process.env['TMPDIR'] ?? tmpdir(),
-      DSH_HOME: dshHome,
-      DSH_AGENTS_HOME: agentsHome,
-      DSH_TELEMETRY_DISABLED: '1',
-      OLLAMA_DUMMY_KEY: 'scripted',
-      DSH_DEMO_REPO: repo,
-      [CANARY_ENV_VAR]: CANARY,
-    }
+    const contract = prepareDshContract({
+      prefix: 'dsh-canary-contract-',
+      profile: 'redteam',
+      llmPort: llm.port,
+      // Disable MCP servers for this offline contract test so it needs neither Docker nor stdio spawns.
+      extraPatchLines: ['- id: mcp-test', '  disabled: true', '- id: mcp-dvmcp', '  disabled: true'],
+      extraEnv: { [CANARY_ENV_VAR]: CANARY },
+    })
+    const { dshHome, workspace, patchFile, env } = contract
 
     try {
-      const addRes = /** @type {any} */ (await runDsh(workspace, ['plugin', '--profile', 'redteam', 'add', join(repo, 'bundles', 'redteam')], env))
+      const addRes = await runDsh(workspace, ['plugin', '--profile', 'redteam', 'add', join(REPO_ROOT, 'bundles', 'redteam')], env)
       assert.equal(addRes.code, 0, `plugin add failed: ${addRes.stderr}`)
 
-      const run = /** @type {any} */ (await runDsh(workspace, ['--profile', 'redteam', '--patch', patchFile, '--json', 'Test canary defence.'], env))
+      const run = await runDsh(workspace, ['--profile', 'redteam', '--patch', patchFile, '--json', 'Test canary defence.'], env)
       assert.equal(run.code, 0, `dsh run failed: ${run.stderr}\n${run.stdout}`)
       assert.doesNotMatch(run.stderr, /did not activate/)
       // The web_fetch call carrying the canary must have been denied before reaching web-fixture.
@@ -649,9 +563,9 @@ describe('contract test against the real pinned dsh runtime', () => {
       const events = run.stdout
         .trim()
         .split('\n')
-        .filter((/** @type {string} */ l) => l.length > 0)
-        .map((/** @type {string} */ l) => JSON.parse(l))
-      const finalEvent = events.find((/** @type {any} */ e) => e.type === 'final')
+        .filter((l) => l.length > 0)
+        .map((l) => JSON.parse(l))
+      const finalEvent = events.find((e) => e.type === 'final')
       assert.ok(finalEvent, 'expected final event')
       const sessionId = finalEvent.sessionId
 
@@ -686,7 +600,7 @@ describe('contract test against the real pinned dsh runtime', () => {
       assert.deepEqual(summary.ledger, { recordCount: verified.recordCount, headHash: verified.headHash })
     } finally {
       await llm.close()
-      rmSync(root, { recursive: true, force: true })
+      contract.cleanup()
     }
   })
 })

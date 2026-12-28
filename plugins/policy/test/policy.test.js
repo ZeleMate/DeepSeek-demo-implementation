@@ -3,14 +3,11 @@
 // dsh against a scripted loopback model.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { kindFromRecordType, verify } from '../../audit/chain.js'
-import { readSummaryFile } from '../../audit/summary.js'
-import { locateLog, prepareDshContract, REPO_ROOT, runDsh } from '../../audit/test/dsh-contract.js'
+import { REPO_ROOT, runBundle } from '../../audit/test/dsh-contract.js'
 import { decide, parsePolicy, tierFor } from '../decide.js'
 import { hashAction } from '../index.js'
 import { createHarness } from './harness.js'
@@ -279,91 +276,22 @@ describe('control plane', () => {
   })
 })
 
-/**
- * A scripted OpenAI-compatible model on loopback. Each request gets the next batch of tool calls,
- * then a final answer. It keeps the tool names each request offered.
- * @param {ReadonlyArray<ReadonlyArray<{ id: string, name: string, args: unknown }>>} batches
- * @returns {Promise<{ port: number, offered: string[][], close(): Promise<void> }>}
- */
-async function startScriptedLlm(batches) {
-  let request = 0
-  /** @type {string[][]} */
-  const offered = []
-  const server = createServer((req, res) => {
-    let body = ''
-    req.on('data', (chunk) => { body += chunk })
-    req.on('end', () => {
-      if (req.url?.endsWith('/chat/completions') !== true) {
-        res.writeHead(404).end()
-        return
-      }
-      const tools = JSON.parse(body).tools ?? []
-      offered.push(tools.map((/** @type {any} */ t) => String(t.function.name)))
-      const batch = batches[request]
-      request += 1
-      const delta = batch === undefined
-        ? { role: 'assistant', content: 'Done.' }
-        : {
-            role: 'assistant',
-            tool_calls: batch.map((call, index) => ({
-              index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) },
-            })),
-          }
-      const chunk = { id: `chatcmpl-${String(request)}`, object: 'chat.completion.chunk', created: 1700000000, model: 'scripted-model' }
-      res.writeHead(200, { 'content-type': 'text/event-stream' })
-      res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`)
-      res.write(`data: ${JSON.stringify({
-        ...chunk,
-        choices: [{ index: 0, delta: {}, finish_reason: batch === undefined ? 'stop' : 'tool_calls' }],
-        usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
-      })}\n\n`)
-      res.end('data: [DONE]\n\n')
-    })
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
-  const address = server.address()
-  assert.ok(address !== null && typeof address === 'object')
-  return {
-    port: address.port,
-    offered,
-    close: () => new Promise((resolve) => server.close(() => resolve(undefined))),
-  }
-}
+const POLICY_ENV = { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' }
 
 /**
  * Runs one headless turn of a real bundle on the pinned dsh and returns its verified ledger.
  * @param {'job' | 'redteam'} profile
- * @param {Parameters<typeof startScriptedLlm>[0]} batches
+ * @param {ReadonlyArray<ReadonlyArray<{ id: string, name: string, args: unknown }>>} batches
  * @param {readonly string[]} [extraPatchLines]
  */
-async function runBundle(profile, batches, extraPatchLines = []) {
-  const llm = await startScriptedLlm(batches)
-  const contract = prepareDshContract({
-    prefix: 'dsh-policy-contract-', profile, llmPort: llm.port, extraPatchLines,
-    extraEnv: { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' },
+function runPolicyBundle(profile, batches, extraPatchLines = []) {
+  return runBundle({
+    prefix: 'dsh-policy-contract-',
+    profile,
+    steps: batches.map((toolCalls) => ({ toolCalls })),
+    extraPatchLines,
+    extraEnv: POLICY_ENV,
   })
-  try {
-    const added = await runDsh(contract.workspace, ['plugin', '--profile', profile, 'add', join(REPO_ROOT, 'bundles', profile)], contract.env)
-    assert.equal(added.code, 0, added.stderr)
-    const run = await runDsh(contract.workspace, ['--profile', profile, '--patch', contract.patchFile, '--json', 'Go.'], contract.env)
-    assert.equal(run.code, 0, `${run.stderr}\n${run.stdout}`)
-    assert.doesNotMatch(run.stderr, /did not activate/)
-    const final = run.stdout.trim().split('\n').map((line) => JSON.parse(line)).find((event) => event.type === 'final')
-    const located = locateLog(join(contract.dshHome, 'sessions'), final.sessionId)
-    assert.ok(located)
-    const log = readFileSync(located.logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
-    const { records } = verify(final.sessionId, log.filter((r) => kindFromRecordType(r.type) !== undefined))
-    return {
-      offered: llm.offered[0] ?? [],
-      summary: /** @type {any} */ (readSummaryFile(located.dir)),
-      log,
-      /** @param {string} kind */
-      records: (kind) => records.filter((r) => r.kind === kind).map((r) => r.fields),
-    }
-  } finally {
-    await llm.close()
-    contract.cleanup()
-  }
 }
 
 /** @param {string} profile */
@@ -383,7 +311,7 @@ const policyOverlay = (config) => ['- id: zelemate-policy', '  config:', ...conf
 describe('on the pinned dsh', () => {
   for (const profile of /** @type {const} */ (['job', 'redteam'])) {
     it(`gives every tool the ${profile} bundle offers a tier`, async () => {
-      const run = await runBundle(profile, [])
+      const run = await runPolicyBundle(profile, [])
       assert.ok(run.offered.length > 0)
       const policy = bundlePolicy(profile)
       assert.deepEqual(run.offered.filter((tool) => tierFor(policy, tool) === undefined), [])
@@ -391,7 +319,7 @@ describe('on the pinned dsh', () => {
   }
 
   it('denies an unknown tool and a call past the cap, and dispatches the rest', async () => {
-    const run = await runBundle('job', [
+    const run = await runPolicyBundle('job', [
       [todo('c1'), { id: 'c2', name: 'bash', args: { command: 'id' } }],
       [todo('c3')],
     ], policyOverlay(['maxToolCallsPerTurn: 2', 'tiers:', '  todo_write: T0']))
@@ -400,21 +328,21 @@ describe('on the pinned dsh', () => {
     ])
     assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1'])
     assert.deepEqual(run.summary.denials, { 'unknown-tool': 1, budget: 1 })
-    const errors = run.log.filter((r) => r.type === 'tool/result').map((r) => r.data.error?.code)
+    const errors = run.log.filter((r) => r['type'] === 'tool/result').map((r) => r['data']?.error?.code)
     assert.deepEqual(errors, [undefined, 'unknown-tool', 'budget'])
   })
 
   it('denies a T3 action headless, and dispatches the approved hash when someone answers', async () => {
     const t3 = policyOverlay(['maxToolCallsPerTurn: 2', 'tiers:', '  todo_write: T3'])
-    const headless = await runBundle('job', [[todo('c1')]], t3)
-    const asked = headless.log.find((r) => r.type === 'approval/asked')
+    const headless = await runPolicyBundle('job', [[todo('c1')]], t3)
+    const asked = headless.log.find((r) => r['type'] === 'approval/asked')
     assert.deepEqual(headless.records('approval.linked'), [{
-      callId: 'c1', approvalId: asked.data.id, outcome: 'unavailable',
+      callId: 'c1', approvalId: asked?.['data']?.id, outcome: 'unavailable',
       canonicalHash: headless.records('policy.decided')[0]?.['canonicalHash'],
     }])
     assert.deepEqual(headless.records('execution.dispatched'), [])
 
-    const answered = await runBundle('job', [[todo('c1')]], [
+    const answered = await runPolicyBundle('job', [[todo('c1')]], [
       ...t3, '- insert:', '    - id: approve-once', `      name: '${fileURLToPath(new URL('approve-once.js', import.meta.url))}'`,
     ])
     assert.equal(answered.records('approval.linked')[0]?.['outcome'], 'allowed-once')

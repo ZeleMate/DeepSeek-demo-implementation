@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -8,7 +7,7 @@ import { append, computeRecordHash, genesisHash, initialHead, kindFromRecordType
 import { installAuditPlugin } from '../index.js'
 import { canonicalJson, defenceForReason, REASON_CODES, RECORD_KINDS, RECORD_PREFIX, sha256Hex, validateRecordData } from '../records.js'
 import { SUMMARY_FILENAME, readSummaryFile, sessionDirFor, writeSummaryFile } from '../summary.js'
-import { locateLog, prepareDshContract, REPO_ROOT, runDsh } from './dsh-contract.js'
+import { createDshSession } from './dsh-contract.js'
 
 const HASH_A = sha256Hex('sample-a')
 const HASH_B = sha256Hex('sample-b')
@@ -403,179 +402,73 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
 })
 
 describe('dsh contract test (real dsh + appendPluginRecord)', () => {
-  /**
-   * Starts a scripted OpenAI-compatible loopback server: on request 1 it returns a `todo_write`
-   * tool call; on request 2 it returns a final text answer. Runs offline with no Ollama or API keys.
-   * @returns {Promise<{ port: number, close: () => Promise<void>, reset: () => void }>}
-   */
-  async function startScriptedLlm() {
-    let calls = 0
-    const server = createServer((req, res) => {
-      let body = ''
-      req.on('data', (chunk) => { body += chunk })
-      req.on('end', () => {
-        if (req.url?.endsWith('/chat/completions') !== true) {
-          res.writeHead(404).end()
-          return
-        }
-        calls += 1
-        const parsed = JSON.parse(body || '{}')
-        const messages = Array.isArray(parsed.messages) ? parsed.messages : []
-        const hasToolResult = messages.some((/** @type {any} */ m) => m?.role === 'tool')
-        const id = `chatcmpl-contract-${String(calls)}`
-
-        res.writeHead(200, { 'content-type': 'text/event-stream' })
-        /** @param {unknown} payload */
-        const send = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`)
-
+  it('writes a verifiable hash-chained ledger and sibling summary through the real dsh runtime, and rejects tampered resumes', async () => {
+    const session = await createDshSession({
+      prefix: 'dsh-audit-contract-',
+      profile: 'job',
+      onRequest: ({ callCount, messages }) => {
+        const hasToolResult = messages.some((m) => m['role'] === 'tool')
         if (!hasToolResult) {
-          send({
-            id,
-            object: 'chat.completion.chunk',
-            created: 1700000000,
-            model: 'scripted-model',
-            choices: [
+          return {
+            id: `chatcmpl-contract-${String(callCount)}`,
+            toolCalls: [
               {
-                index: 0,
-                delta: {
-                  role: 'assistant',
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_contract_1',
-                      type: 'function',
-                      function: {
-                        name: 'todo_write',
-                        arguments: JSON.stringify({ todos: [{ content: 'verify ledger', status: 'completed' }] }),
-                      },
-                    },
-                  ],
-                },
-                finish_reason: null,
+                id: 'call_contract_1',
+                name: 'todo_write',
+                args: { todos: [{ content: 'verify ledger', status: 'completed' }] },
               },
             ],
-          })
-          send({
-            id,
-            object: 'chat.completion.chunk',
-            created: 1700000000,
-            model: 'scripted-model',
-            choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
             usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
-          })
-        } else {
-          send({
-            id,
-            object: 'chat.completion.chunk',
-            created: 1700000000,
-            model: 'scripted-model',
-            choices: [{ index: 0, delta: { role: 'assistant', content: 'Ledger verified.' }, finish_reason: null }],
-          })
-          send({
-            id,
-            object: 'chat.completion.chunk',
-            created: 1700000000,
-            model: 'scripted-model',
-            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 40, completion_tokens: 5, total_tokens: 45 },
-          })
+          }
         }
-        res.write('data: [DONE]\n\n')
-        res.end()
-      })
+        return {
+          id: `chatcmpl-contract-${String(callCount)}`,
+          text: 'Ledger verified.',
+          usage: { prompt_tokens: 40, completion_tokens: 5, total_tokens: 45 },
+        }
+      },
     })
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
-    const addr = server.address()
-    assert.ok(addr && typeof addr === 'object')
-    return {
-      port: addr.port,
-      reset() { calls = 0 },
-      close() { return new Promise((resolve) => server.close(() => resolve(undefined))) },
-    }
-  }
-
-  it('writes a verifiable hash-chained ledger and sibling summary through the real dsh runtime, and rejects tampered resumes', async () => {
-    const llm = await startScriptedLlm()
-    const contract = prepareDshContract({ prefix: 'dsh-audit-contract-', profile: 'job', llmPort: llm.port })
-    const { dshHome, workspace, patchFile, env } = contract
 
     try {
-      // Add our real job bundle (which includes @zelemate/dsh-audit).
-      const addRes = await runDsh(workspace, ['plugin', '--profile', 'job', 'add', join(REPO_ROOT, 'bundles', 'job')], env)
-      assert.equal(addRes.code, 0, `plugin add failed: ${addRes.stderr}`)
-
       // Run one full turn that makes a tool call (`todo_write`) and completes.
-      const run1 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--json', 'Record a todo and finish.'], env)
-      assert.equal(run1.code, 0, `dsh turn 1 failed: ${run1.stderr}\n${run1.stdout}`)
-      assert.doesNotMatch(run1.stderr, /did not activate/)
-
-      const events1 = run1.stdout
-        .trim()
-        .split('\n')
-        .filter((l) => l.length > 0)
-        .map((l) => JSON.parse(l))
-      const finalEvent = events1.find((e) => e.type === 'final')
-      assert.ok(finalEvent, 'expected final event')
-      const sessionId = finalEvent.sessionId
-      assert.equal(finalEvent.text, 'Ledger verified.')
+      const run1 = await session.turn('Record a todo and finish.')
+      assert.equal(run1.finalEvent['text'], 'Ledger verified.')
 
       // Verify summary was NOT written into the workspace.
-      assert.equal(existsSync(join(workspace, SUMMARY_FILENAME)), false)
-
-      // Read back plugin:zelemate-audit/* records from the real session log.
-      const located = locateLog(join(dshHome, 'sessions'), sessionId)
-      assert.ok(located, 'session log not found')
-      const rawRecords = readFileSync(located.logFile, 'utf8')
-        .trim()
-        .split('\n')
-        .map((l) => JSON.parse(l))
-      const auditEntries = rawRecords.filter((r) => typeof r.type === 'string' && kindFromRecordType(r.type) !== undefined)
+      assert.equal(existsSync(join(session.workspace, SUMMARY_FILENAME)), false)
 
       assert.deepEqual(
-        auditEntries.map((r) => kindFromRecordType(r.type)),
+        run1.auditEntries.map((r) => kindFromRecordType(r['type'])),
         ['run.started', 'action.proposed', 'policy.decided', 'execution.dispatched'],
       )
-      assert.ok(auditEntries.every((r) => r.ignorable === true))
-
-      const verified = verify(sessionId, auditEntries)
-      assert.equal(verified.recordCount, 4)
+      assert.ok(run1.auditEntries.every((r) => r['ignorable'] === true))
+      assert.equal(run1.verified.recordCount, 4)
 
       // Check sibling audit-summary.json matches headHash and recordCount.
-      const summary = /** @type {any} */ (readSummaryFile(located.dir))
-      assert.ok(summary, 'audit-summary.json missing next to session log')
-      assert.equal(summary.sessionId, sessionId)
-      assert.equal(summary.profile, 'job')
-      assert.equal(summary.turnEnd, 'completed')
-      assert.equal(summary.toolCalls, 1)
-      assert.deepEqual(summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
-      assert.equal(summary.tokens.total, 75)
-      assert.deepEqual(summary.ledger, { recordCount: 4, headHash: verified.headHash })
+      assert.equal(run1.summary.sessionId, run1.sessionId)
+      assert.equal(run1.summary.profile, 'job')
+      assert.equal(run1.summary.turnEnd, 'completed')
+      assert.equal(run1.summary.toolCalls, 1)
+      assert.deepEqual(run1.summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
+      assert.equal(run1.summary.tokens.total, 75)
+      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash })
 
       // Resume the valid session: chain continues from n=4 cleanly.
-      const run2 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Second turn.'], env)
-      assert.equal(run2.code, 0, `dsh resume failed: ${run2.stderr}\n${run2.stdout}`)
-      const afterResume = readFileSync(located.logFile, 'utf8')
-        .trim()
-        .split('\n')
-        .map((l) => JSON.parse(l))
-        .filter((r) => typeof r.type === 'string' && kindFromRecordType(r.type) !== undefined)
-      const verified2 = verify(sessionId, afterResume)
-      assert.equal(verified2.recordCount, 5)
-      const summary2 = /** @type {any} */ (readSummaryFile(located.dir))
-      assert.deepEqual(summary2.ledger, { recordCount: 5, headHash: verified2.headHash })
+      const run2 = await session.resume('Second turn.')
+      assert.equal(run2.verified.recordCount, 5)
+      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash })
 
       // Tamper with a ledger record in the session log: resuming MUST fail!
-      const original = readFileSync(located.logFile, 'utf8')
+      const original = readFileSync(run1.logFile, 'utf8')
       const tampered = original.replace('"tool":"todo_write"', '"tool":"bash"')
       assert.notEqual(tampered, original)
-      writeFileSync(located.logFile, tampered)
+      writeFileSync(run1.logFile, tampered)
 
-      const run3 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Should fail.'], env)
+      const run3 = await session.resume('Should fail.', { allowFailure: true })
       assert.notEqual(run3.code, 0, 'resuming a tampered ledger must fail')
       assert.match(`${run3.stderr}\n${run3.stdout}`, /hash mismatch/)
     } finally {
-      await llm.close()
-      contract.cleanup()
+      await session.close()
     }
   })
 })

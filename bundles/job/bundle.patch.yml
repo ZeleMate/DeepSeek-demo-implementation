@@ -196,6 +196,8 @@
       name: '@zelemate/dsh-policy'
       config:
         maxToolCallsPerTurn: 20
+        # The job profile makes no outbound tool calls (#64, ADR 0003).
+        egressAllowlist: []
         tiers:
           todo_write: T0
           exit_plan_mode: T0

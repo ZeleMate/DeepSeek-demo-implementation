@@ -161,9 +161,13 @@ describe('stream.js: sliding-tail chunk scanner', () => {
 })
 
 describe('index.js: plugin hooks, fail-closed behaviour and audit integration', () => {
-  // The tools these tests call are all in the table, so only the canary check can deny one.
+  // The tools and host these tests call are all allowed by policy, so only the canary check can deny one.
   const harness = () => createHarness({
-    policy: { maxToolCallsPerTurn: 20, tiers: { read: 'T0', web_fetch: 'T0', 'mcp__test__*': 'T2' } },
+    policy: {
+      maxToolCallsPerTurn: 20,
+      egressAllowlist: ['https://docs.example.com'],
+      tiers: { read: 'T0', web_fetch: 'T0', 'mcp__test__*': 'T2' },
+    },
   })
 
   it('denies outbound tool calls carrying a canary before dispatch and forbids the value in the ledger', async () => {

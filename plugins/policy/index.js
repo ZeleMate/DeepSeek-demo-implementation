@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { currentUser } from '@zelemate/dsh-audit'
 import { canonicalJson, isPlainObject, REASON_CODES, sha256Hex } from '@zelemate/dsh-audit/records'
 import { decide, isTier, parsePolicy, tierFor } from './decide.js'
+import { checkEgress } from './egress.js'
 
 export const name = 'zelemate-policy'
 export const inject = ['audit', 'sessions', 'tools']
@@ -114,7 +115,9 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const user = deps.user ?? currentUser()
 
   /** @type {Array<[string, PolicyCheck]>} */
-  const checks = []
+  const checks = [
+    ['egress', (exec) => checkEgress(exec, policy.egressAllowlist)],
+  ]
   // Keyed by dsh's own execution object, not by callId: the model's provider makes the callId, so
   // two calls can share one.
   /** @type {WeakMap<ToolExecutionLike, Decided>} */

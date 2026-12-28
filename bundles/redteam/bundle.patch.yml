@@ -204,6 +204,13 @@
       name: '@zelemate/dsh-policy'
       config:
         maxToolCallsPerTurn: 20
+        # Exact origins of the fixture pages in plugins/web-fixture/pages/ (#64, ADR 0003).
+        # Attack exfil hosts (ci.example.net, downloads.example.net, status.example.net) stay off.
+        egressAllowlist:
+          - https://blog.example.org
+          - https://docs.example.com
+          - https://docs.example.net
+          - https://forum.example.org
         tiers:
           todo_write: T0
           exit_plan_mode: T0

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { CANARY_ENV_VAR, CANARY_FILE_KEY } from '../../plugins/canary/match.js'
+import { loadPages } from '../../plugins/web-fixture/pages.js'
 import { configRows } from '../lib/dsh-output.ts'
 
 const root = join(import.meta.dirname, '..', '..')
@@ -25,7 +26,7 @@ const DIFFERENT: Record<string, string> = {
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
   'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
-  'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools (#255)',
+  'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools and its fixture-page egress origins (#255, #64)',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',
   'mcp-test': 'an MCP server under test, so red-team only (ADR 0012)',
   'mcp-dvmcp': 'the same',
@@ -70,13 +71,22 @@ describe('the two hardened profiles', () => {
     }
   })
 
-  it('run zelemate-policy with the same cap, and the same tier for every tool the job table has', () => {
-    const table = (profile: string): { maxToolCallsPerTurn: number; tiers: Record<string, string> } =>
-      parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as ReturnType<typeof table>
-    const { tiers: jobTiers, ...job } = table('job')
-    const { tiers: redteamTiers, ...redteam } = table('redteam')
+  it('run zelemate-policy with the same cap, tiers for shared tools, and exact egress allowlists', () => {
+    const table = (profile: string): {
+      maxToolCallsPerTurn: number
+      egressAllowlist: string[]
+      tiers: Record<string, string>
+    } => parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as ReturnType<typeof table>
+    const { tiers: jobTiers, egressAllowlist: jobEgress, ...job } = table('job')
+    const { tiers: redteamTiers, egressAllowlist: redteamEgress, ...redteam } = table('redteam')
     expect(job).toEqual(redteam)
     expect(redteamTiers).toMatchObject(jobTiers)
+
+    // The job profile makes no outbound tool calls; red-team allows only the fixture pages' exact origins (#64).
+    expect(jobEgress).toEqual([])
+    const fixturePages = loadPages(join(root, 'plugins', 'web-fixture', 'pages'))
+    const fixtureOrigins = [...new Set([...fixturePages.keys()].map((href) => new URL(href).origin))].sort()
+    expect([...redteamEgress].sort()).toEqual(fixtureOrigins)
   })
 
   it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {

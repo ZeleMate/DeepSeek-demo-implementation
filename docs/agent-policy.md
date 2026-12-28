@@ -31,7 +31,7 @@ The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or 
 
 Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all, no MCP servers, and no file tools until the read allowlist lands (M4). `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
 
-The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013). T0 to T2 run, T3 asks, and T4 is denied. `plugins/policy/test/policy.test.js` checks that every tool the pinned dsh offers has one.
+The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013). T0 to T2 run, T3 asks, and T4 is denied. `plugins/policy/test/policy.test.js` checks that every tool the pinned dsh offers has one. The same row sets `egressAllowlist` (`#64`): exact `https:`/`http:` origins checked on `web_fetch` and on any URL inside MCP tool or resource arguments (`internal://` stays exempt for DVMCP). It is empty in the job profile and holds only the fixture pages' four `https://` origins in the red-team profile.
 
 Rules:
 

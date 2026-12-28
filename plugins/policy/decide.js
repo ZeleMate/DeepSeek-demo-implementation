@@ -1,6 +1,7 @@
 // The policy decision (ADR 0013, #255). Pure: no dsh, no clock and no ledger, so the same proposal,
 // findings and policy always give the same answer.
 import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/records'
+import { parseEgressAllowlist } from './egress.js'
 
 /** @typedef {'T0' | 'T1' | 'T2' | 'T3' | 'T4'} Tier */
 
@@ -16,11 +17,12 @@ import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/rec
  *   readonly maxToolCallsPerTurn: number,
  *   readonly exact: ReadonlyMap<string, Tier>,
  *   readonly servers: ReadonlyMap<string, Tier>,
+ *   readonly egressAllowlist: ReadonlySet<string>,
  * }} Policy
  */
 
 const TIERS = /** @type {readonly Tier[]} */ (['T0', 'T1', 'T2', 'T3', 'T4'])
-const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers'])
+const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist'])
 const TOOL_NAME = /^[A-Za-z0-9_-]+$/
 // The one wildcard: every tool of one named MCP server. The server picks its tools' names, never
 // this prefix, so it can't move a tool into another row.
@@ -72,9 +74,14 @@ export function parsePolicy(raw) {
     else if (TOOL_NAME.test(tool)) exact.set(tool, tier)
     else throw new Error(`zelemate-policy: tiers.${tool} must be a tool name or mcp__<server>__*`)
   }
-  // Taken from the content, so an edited table can't keep its old version.
-  const version = `policy-${sha256Hex(canonicalJson({ tiers, maxToolCallsPerTurn: cap })).slice(0, 12)}`
-  return { version, maxToolCallsPerTurn: cap, exact, servers }
+  const egressAllowlist = parseEgressAllowlist(raw['egressAllowlist'])
+  // Taken from the content, so an edited table or allowlist can't keep its old version.
+  const version = `policy-${sha256Hex(canonicalJson({
+    tiers,
+    maxToolCallsPerTurn: cap,
+    egressAllowlist: [...egressAllowlist].sort((a, b) => a.localeCompare(b, 'en')),
+  })).slice(0, 12)}`
+  return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist }
 }
 
 /**

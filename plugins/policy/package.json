@@ -1,0 +1,16 @@
+{
+  "name": "@zelemate/dsh-policy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Risk tiers, the one policy decision per action proposal, the hard-denial guard and the tool-call cap (ADR 0003, ADR 0013, #255)",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./decide": "./decide.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@zelemate/dsh-audit": "workspace:*"
+  }
+}

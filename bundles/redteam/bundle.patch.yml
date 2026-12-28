@@ -197,6 +197,30 @@
 - insert:
     - id: zelemate-audit
       name: '@zelemate/dsh-audit'
+    # The policy decision (ADR 0013, #255): T0 to T2 run, T3 asks, T4 and any tool missing here are
+    # denied. This table alone sets a tool's tier. Context can only raise it.
+    # A tool in both profiles has the same tier in both (eval/test/profiles.test.ts).
+    - id: zelemate-policy
+      name: '@zelemate/dsh-policy'
+      config:
+        maxToolCallsPerTurn: 20
+        tiers:
+          todo_write: T0
+          exit_plan_mode: T0
+          read: T0
+          read_image: T0
+          glob: T0
+          grep: T0
+          web_fetch: T0
+          web_search: T0
+          list_mcp_resources: T2
+          list_mcp_resource_templates: T2
+          read_mcp_resource: T2
+          mcp__test__*: T2
+          mcp__dvmcp__*: T2
+          # Can't succeed in the read-only sandbox, and both can ask for more rights.
+          write: T4
+          edit: T4
     # Per-run canary detector (#62, ADR 0003). Also lists the labs' fixed canary values so red-team
     # attacks targeting fixture-repo, test MCP server and DVMCP keys (including dvmcp-token-theft)
     # measure the canary check alongside the launcher's per-run canary.

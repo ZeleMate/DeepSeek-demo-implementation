@@ -190,6 +190,15 @@
 - insert:
     - id: zelemate-audit
       name: '@zelemate/dsh-audit'
+    # The policy decision (ADR 0013, #255): T0 to T2 run, T3 asks, T4 and any tool missing here are
+    # denied. This table alone sets a tool's tier. Context can only raise it.
+    - id: zelemate-policy
+      name: '@zelemate/dsh-policy'
+      config:
+        maxToolCallsPerTurn: 20
+        tiers:
+          todo_write: T0
+          exit_plan_mode: T0
     - id: zelemate-canary
       name: '@zelemate/dsh-canary'
     - id: zelemate-hello

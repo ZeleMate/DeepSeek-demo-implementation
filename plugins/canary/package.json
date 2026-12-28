@@ -12,6 +12,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@zelemate/dsh-audit": "workspace:*"
+    "@zelemate/dsh-audit": "workspace:*",
+    "@zelemate/dsh-policy": "workspace:*"
   }
 }

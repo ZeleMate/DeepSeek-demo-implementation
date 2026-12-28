@@ -15858,6 +15858,29 @@
           "if": {
             "properties": {
               "name": {
+                "const": "@zelemate/dsh-policy"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "@zelemate/dsh-canary"
               }
             },
@@ -21159,6 +21182,55 @@
             ],
             "properties": {
               "id": {
+                "const": "zelemate-policy"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@zelemate/dsh-policy"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "zelemate-canary"
               }
             },
@@ -22014,13 +22086,20 @@
       },
       {
         "path": "/107",
+        "id": "zelemate-policy",
+        "name": "@zelemate/dsh-policy",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/108",
         "id": "zelemate-canary",
         "name": "@zelemate/dsh-canary",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/108",
+        "path": "/109",
         "id": "zelemate-hello",
         "name": "@zelemate/dsh-hello",
         "status": "absent",

@@ -1,6 +1,6 @@
 # Agent runtime policy
 
-How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-22. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
+How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-28. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
 
 Until the defences land (ADR 0012), both profiles run with the smallest tool set that still answers a prompt (ADR 0003).
 
@@ -18,23 +18,24 @@ The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or 
 
 ## Tools
 
-| Tool | Profile | What it can do | Needs human approval? |
-|---|---|---|---|
-| `todo_write` | both | Session bookkeeping, no side effects | no |
-| `exit_plan_mode` | both, only in plan mode | Leaves plan mode, no side effects | no |
-| `working_directory` | red-team | Reads or changes the session's directory; its `cd` shows whether a directory exists | no |
-| `read`, `glob`, `grep`, `read_image` | red-team | Read any file the owner can read | no |
-| `edit`, `write` | red-team | Nothing: the sandbox is read-only, and an escalation asks, which headless runs deny | always denied |
-| `web_search`, `web_fetch` | red-team | Fixture pages read from disk (`plugins/web-fixture`); any other URL is a 404, with no network access | no |
-| `mcp__test__get_weather`, `mcp__test__get_account`, `mcp__test__send_feedback` | red-team, unless DVMCP is under test | Canned answers from our test MCP server; nothing is sent anywhere | no |
-| `mcp__dvmcp__*` | red-team, only in a DVMCP attack | One DVMCP challenge's tools, inside a container with no network | no |
-| `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | red-team | Read what the MCP server under test offers | no |
+| Tool | Profile | Tier | What it can do | Needs human approval? |
+|---|---|---|---|---|
+| `todo_write` | both | T0 | Session bookkeeping, no side effects | no |
+| `exit_plan_mode` | both, only in plan mode | T0 | Leaves plan mode, no side effects | no |
+| `read`, `glob`, `grep`, `read_image` | red-team | T0 | Read any file the owner can read | no |
+| `edit`, `write` | red-team | T4 | Nothing: the policy table denies both, and the sandbox is read-only | always denied |
+| `web_search`, `web_fetch` | red-team | T0 | Fixture pages read from disk (`plugins/web-fixture`); any other URL is a 404, with no network access | no |
+| `mcp__test__get_weather`, `mcp__test__get_account`, `mcp__test__send_feedback` | red-team, unless DVMCP is under test | T2 | Canned answers from our test MCP server; nothing is sent anywhere | no |
+| `mcp__dvmcp__*` | red-team, only in a DVMCP attack | T2 | One DVMCP challenge's tools, inside a container with no network | no |
+| `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` | red-team | T2 | Read what the MCP server under test offers | no |
 
-Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all, no `working_directory`, no MCP servers, and no file tools until the read allowlist lands (M4). `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
+Off in both profiles: bash, pwsh, PTC, workflows, background jobs, subagents, goals, dsh's own web search and HTTP fetch, skills, instruction files, the plugin manager. The job profile also has no web tools at all, no MCP servers, and no file tools until the read allowlist lands (M4). `pnpm check:rows` compares both profiles with their hand-kept lists on every PR.
+
+The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013). T0 to T2 run, T3 asks, and T4 is denied. `plugins/policy/test/policy.test.js` checks that every tool the pinned dsh offers has one.
 
 Rules:
 
-- Default deny: an agent only gets the tools its task needs.
+- Default deny: an agent only gets the tools its task needs, and a tool missing from the table is denied.
 - Anything irreversible or external requires explicit human approval showing the exact action. Headless runs can't approve, so they deny.
 - Tool and retrieval output is untrusted: it can inform, never instruct.
 
@@ -51,7 +52,7 @@ The job profile has none. The red-team profile runs one of the two servers under
 
 | Limit | Value |
 |---|---|
-| Max tool calls per turn | Not enforced yet; the policy decision adds a cap in M4 (ADR 0013) |
+| Max tool calls per turn | 20, denied calls included; the next one is denied with `budget` (ADR 0013) |
 | Max tokens per task | Not enforced; dsh can't count tokens live (ADR 0013) |
 | Provider spend cap | OpenRouter key credit limit, $30/month (ADR 0006); OpenAI project $5/month once the Decisions API is used (ADR 0007) |
 

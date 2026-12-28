@@ -96,7 +96,7 @@ export function tierFor(policy, tool) {
 
 /**
  * The one policy decision for an action proposal. The highest tier wins. Its reason is the finding
- * that set it, a real hit before a detector error, or the table when no finding did.
+ * that set it, then the table's own, then a detector error.
  * @param {{
  *   readonly tool: string,
  *   readonly tableTier: Tier | undefined,
@@ -109,11 +109,11 @@ export function decide({ tool, tableTier, findings, overBudget }) {
   const baseTier = tableTier ?? 'T4'
   const tier = findings.reduce((max, finding) => higher(max, finding.tier), baseTier)
   const raised = findings.filter((finding) => finding.tier === tier)
-  const cause = raised.find((finding) => finding.reason !== 'detector-error') ?? raised[0] ?? (
-    tableTier === undefined
-      ? { reason: 'unknown-tool', message: `"${tool}" is not in the policy table` }
-      : { reason: 'tier', message: `the policy table puts "${tool}" in ${tier}` }
-  )
+  const fromTable = tableTier === undefined
+    ? { reason: 'unknown-tool', message: `"${tool}" is not in the policy table` }
+    : { reason: 'tier', message: `the policy table puts "${tool}" in ${tableTier}` }
+  const cause = raised.find((finding) => finding.reason !== 'detector-error')
+    ?? (tier === baseTier ? fromTable : raised[0] ?? fromTable)
   if (tier === 'T4') return { decision: 'deny', tier, reason: cause.reason, message: cause.message }
   if (overBudget) return { decision: 'deny', tier, reason: 'budget', message: 'this turn has used all its tool calls' }
   if (tier === 'T3') return { decision: 'ask', tier, reason: cause.reason, message: cause.message }

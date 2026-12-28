@@ -1,5 +1,5 @@
 // A model-free stand-in for dsh's tool pipeline, shared by the plugin tests: pre-execute waterfall,
-// approval, guards, dispatch, then the result event, in the order dsh-tools' pipeline.ts runs them.
+// approval, guards, execute wrappers, dispatch, then the result event, in the order dsh-tools' pipeline.ts runs them.
 // The contract test in policy.test.js runs the same path through the real dsh.
 import { verify } from '../../audit/chain.js'
 import { installAuditPlugin } from '../../audit/index.js'
@@ -74,6 +74,8 @@ export function createHarness(options = {}) {
     approvalOutcome: 'unavailable',
     /** @type {string[]} */
     dispatched: [],
+    /** The call as its tool body would get it. @type {any[]} */
+    dispatchedExecs: [],
     /** @param {string} event @param {...any} args */
     async emit(event, ...args) {
       for (const fn of listeners.get(event) ?? []) await fn(...args)
@@ -122,7 +124,15 @@ export function createHarness(options = {}) {
           }
         }
       }
-      if (decision.kind === 'allow') harness.dispatched.push(callId)
+      if (decision.kind === 'allow') {
+        try {
+          for (const wrapper of listeners.get('tools/execute') ?? []) await wrapper(exec)
+          harness.dispatched.push(callId)
+          harness.dispatchedExecs.push(exec)
+        } catch (err) {
+          decision = { kind: 'failed', reason: String(err) }
+        }
+      }
       await harness.emit('tools/result', Object.freeze(exec), {})
       return decision
     },

@@ -3,7 +3,8 @@
 //   1. `tools/pre-execute` records the proposal, asks every registered defence for a finding, and
 //      answers allow, deny or ask from the bundle's risk-tier table.
 //   2. `ctx.tools.guard` runs last. It dispatches only a call that has a policy decision, is not
-//      denied by it, was approved if it asked, and still hashes to the action that was decided on.
+//      denied by it, was approved if it asked, and still hashes to the action that was decided on. It then locks
+//      that action, so a later wrapper can't swap it.
 //      A guard can only deny, so no other listener can undo it.
 // Defences call `ctx.policy.registerCheck()`. This package never imports them.
 import { createRequire } from 'node:module'
@@ -61,6 +62,17 @@ export function hashAction(action) {
  */
 function denial(code, message) {
   return { reason: `tool call blocked: ${message}`, info: { name: 'PolicyError', code } }
+}
+
+/**
+ * Makes the hashed action final. dsh freezes the arguments' value, but until the result is in, a
+ * later `tools/execute` wrapper could still replace the property. dsh itself only sets `signal`.
+ * @param {ToolExecutionLike} exec
+ */
+function lockAction(exec) {
+  for (const key of ['name', 'arguments', 'definition']) {
+    if (key in exec) Object.defineProperty(exec, key, { writable: false, configurable: false })
+  }
 }
 
 /** @param {unknown} err */
@@ -237,6 +249,7 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
       })
       if (canonicalHash !== decided.canonicalHash) return denyUndecided('it changed after the policy decision')
       linkApproval(session, exec, decided)
+      lockAction(exec)
       ctx.audit.record(session, 'execution.dispatched', { callId: exec.callId, tool: exec.name, canonicalHash })
     } catch (err) {
       return denial('ledger-failed', `ledger write failed: ${detail(err)}`)

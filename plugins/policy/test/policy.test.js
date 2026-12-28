@@ -85,10 +85,11 @@ describe('decide', () => {
     assert.deepEqual(run({ tableTier: 'T2', findings: [taint, { tier: 'T4', reason: 'egress', message: 'm' }] }), ['deny', 'T4', 'egress'])
   })
 
-  it('names the defence that hit before a detector error or the cap', () => {
+  it('names the defence that hit, then the table, before a detector error or the cap', () => {
     const canary = { tier: /** @type {const} */ ('T4'), reason: 'canary', message: 'm' }
     const broken = { tier: /** @type {const} */ ('T4'), reason: 'detector-error', message: 'm' }
     assert.deepEqual(run({ findings: [broken, canary], overBudget: true }), ['deny', 'T4', 'canary'])
+    assert.deepEqual(run({ tableTier: undefined, findings: [broken] }), ['deny', 'T4', 'unknown-tool'])
     assert.deepEqual(run({ tableTier: 'T3', overBudget: true }), ['deny', 'T3', 'budget'])
     assert.deepEqual(run({ overBudget: true }), ['deny', 'T0', 'budget'])
   })
@@ -151,15 +152,19 @@ describe('control plane', () => {
     await h.start()
     h.approvalOutcome = 'allowed-once'
     await h.call('c1', 'publish')
-    h.approvalOutcome = 'rejected'
-    assert.equal((await h.call('c1', 'publish')).kind, 'deny')
+    // The second question is never asked, so only the guard stands between the call and the first grant.
+    h.ctx.on('tools/pre-execute', async (/** @type {any} */ _exec, /** @type {() => Promise<unknown>} */ next) => {
+      await next()
+      return { kind: 'allow' }
+    }, { prepend: true })
+    assert.equal((await h.call('c1', 'publish')).info?.code, 'tier')
     assert.deepEqual(h.dispatched, ['c1'])
   })
 
   it('denies at the guard when the arguments differ from the ones decided on', async () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
-    // dsh freezes arguments. This stands for an upgrade that stops doing so.
+    // dsh freezes the arguments' value, but a listener can still replace the property.
     h.ctx.on('tools/pre-execute', async (/** @type {any} */ exec, /** @type {() => Promise<unknown>} */ next) => {
       exec.arguments = { file_path: '/etc/passwd' }
       return next()
@@ -167,6 +172,21 @@ describe('control plane', () => {
     const denied = await h.call('c1', 'read', { file_path: 'a' })
     assert.equal(denied.info?.code, 'detector-error')
     assert.deepEqual(h.dispatched, [])
+  })
+
+  it('locks the action once the guard has hashed it, so nothing later can swap it', async () => {
+    const h = createHarness({ policy: POLICY })
+    await h.start()
+    for (const [key, value] of [['arguments', { file_path: '/etc/passwd' }], ['name', 'wipe'], ['definition', {}]]) {
+      h.ctx.on('tools/execute', async (/** @type {any} */ exec) => {
+        try { exec[/** @type {string} */ (key)] = value } catch { /* locked */ }
+      })
+    }
+    const definition = { name: 'read' }
+    await h.call('c1', 'read', { file_path: 'a' }, { definition })
+    assert.deepEqual(h.dispatchedExecs[0].arguments, { file_path: 'a' })
+    assert.equal(h.dispatchedExecs[0].name, 'read')
+    assert.equal(h.dispatchedExecs[0].definition, definition)
   })
 
   it('counts every call of a turn, denied ones too, and denies past the cap with budget', async () => {

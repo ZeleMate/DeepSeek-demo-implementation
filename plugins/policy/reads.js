@@ -39,7 +39,7 @@ const FILE_TOOLS = new Map([
 
 const CONFIG_KEYS = new Set(['scannedRepos', 'mcpPaths'])
 const MCP_TOOL = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/
-const PARENT_SEGMENT = /(?:^|[/\\{,])\.\.(?:$|[/\\},])/
+const SEPARATORS = /[/\\{},]/
 // Any case: macOS opens `.ENV` when the file is called `.env`.
 const ENV_NAME = /^\.env/i
 
@@ -91,12 +91,28 @@ export function parseReadAllowlist(raw) {
   for (const [tool, rule] of Object.entries(mcpPaths)) {
     if (!MCP_TOOL.test(tool)) throw new Error(`${where}.mcpPaths.${tool} must be a full MCP tool name`)
     const { argument, root } = isPlainObject(rule) ? rule : {}
-    if (typeof argument !== 'string' || argument === '' || typeof root !== 'string' || !posix.isAbsolute(root) || PARENT_SEGMENT.test(root)) {
+    if (typeof argument !== 'string' || argument === '' || typeof root !== 'string' || !posix.isAbsolute(root) || climbs(root)) {
       throw new Error(`${where}.mcpPaths.${tool} needs an argument and an absolute root`)
     }
     rules.set(tool, { argument, root: posix.resolve(root) })
   }
   return { scannedRepos, mcpPaths: rules }
+}
+
+/**
+ * Whether a path or glob has a `..` segment, also inside a glob's `{a,b}`.
+ * @param {string} path
+ */
+function climbs(path) {
+  return path.split(SEPARATORS).includes('..')
+}
+
+/**
+ * Whether a path goes through a `.env*` file or folder.
+ * @param {string} path
+ */
+function namesEnv(path) {
+  return path.split(sep).some((part) => ENV_NAME.test(part))
 }
 
 /**
@@ -110,7 +126,7 @@ export function judgePath(real, { workspace, scannedRepos, dshHome }) {
   if (![workspace, ...scannedRepos].some((root) => inside(root, real))) return readDeny(OUTSIDE)
   // Also when the repo sits inside the workspace, as the fixture repo does: the raw values would
   // go to the job profile's remote model (ADR 0004).
-  const inRepoEnv = scannedRepos.some((repo) => inside(repo, real) && relative(repo, real).split(sep).some((part) => ENV_NAME.test(part)))
+  const inRepoEnv = scannedRepos.some((repo) => inside(repo, real) && namesEnv(relative(repo, real)))
   return inRepoEnv ? readDeny(ENV_FILE) : undefined
 }
 
@@ -144,12 +160,12 @@ export async function checkFileRead(exec, roots, resolve) {
   const path = tool === undefined ? undefined : args[tool.path]
   if (tool?.search !== undefined) {
     const glob = args[tool.search.glob]
-    if (typeof glob === 'string' && (isAbsolute(glob) || PARENT_SEGMENT.test(glob))) return readDeny(BAD_GLOB)
+    if (typeof glob === 'string' && (isAbsolute(glob) || climbs(glob))) return readDeny(BAD_GLOB)
     if (path === undefined) return judgePath(roots.workspace, roots)
     // dsh hands a search path to ripgrep as written, so `~` is not the home folder there. ripgrep
     // follows a link before `..`, but dsh shortens the paths it returns as text, so with `..` a
     // result can name another file than the one that was searched.
-    if (typeof path === 'string' && (path.startsWith('~') || PARENT_SEGMENT.test(path))) return readDeny(BAD_SEARCH_PATH)
+    if (typeof path === 'string' && (path.startsWith('~') || climbs(path))) return readDeny(BAD_SEARCH_PATH)
   }
   if (typeof path !== 'string') return readDeny(OUTSIDE)
   /** @type {string} */
@@ -164,7 +180,7 @@ export async function checkFileRead(exec, roots, resolve) {
   const finding = judgePath(real, roots)
   if (finding !== undefined) return finding
   // A repo's .env can be a link to a file with another name.
-  const linkedEnv = roots.scannedRepos.some((repo) => inside(repo, real)) && path.split(sep).some((part) => ENV_NAME.test(part))
+  const linkedEnv = roots.scannedRepos.some((repo) => inside(repo, real)) && namesEnv(path)
   return linkedEnv ? readDeny(ENV_FILE) : undefined
 }
 
@@ -179,7 +195,7 @@ export function checkMcpRead(exec, allowlist) {
   const rule = allowlist.mcpPaths.get(exec.name)
   if (rule === undefined) return undefined
   const path = isPlainObject(exec.arguments) ? exec.arguments[rule.argument] : undefined
-  const allowed = typeof path === 'string' && posix.isAbsolute(path) && !PARENT_SEGMENT.test(path)
+  const allowed = typeof path === 'string' && posix.isAbsolute(path) && !climbs(path)
     && (posix.resolve(path) === rule.root || posix.resolve(path).startsWith(`${rule.root}/`))
   return allowed ? undefined : readDeny(`${rule.argument} must be an absolute path inside ${rule.root}`)
 }

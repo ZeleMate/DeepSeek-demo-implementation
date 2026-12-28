@@ -254,6 +254,11 @@ describe('on the pinned dsh', () => {
       call('d3', 'grep', { pattern: 'needle' }),
       // An include of .env* makes ripgrep search hidden files, which it skips otherwise.
       call('d4', 'grep', { pattern: 'needle', include: '.env*' }),
+      // With a path, dsh's results are still relative to the workspace, which the filter counts on.
+      call('d5', 'glob', { pattern: '*', path: 'repo' }),
+      call('d6', 'grep', { pattern: 'needle', path: 'repo' }),
+      call('d7', 'grep', { pattern: 'needle', include: '.env*', path: 'repo' }),
+      call('d8', 'grep', { pattern: 'needle', include: '.env*', path: 'repo/config' }),
     ]
     // ripgrep follows `latest` before `..` and searches repo/. dsh then shortens the result as text,
     // so repo/.env would come back as the workspace's own .env.
@@ -267,6 +272,11 @@ describe('on the pinned dsh', () => {
     assert.doesNotMatch(result('d2'), /\.env/)
     assert.match(result('d3'), /needle in the code/)
     assert.match(result('d4'), /No matches found/)
+    assert.match(result('d5'), /repo\/app\.js/)
+    assert.doesNotMatch(result('d5'), /\.env/)
+    assert.match(result('d6'), /needle in the code/)
+    assert.match(result('d7'), /No matches found/)
+    assert.match(result('d8'), /No matches found/)
     // Nowhere in the log: not in a result's text, value or card.
     assert.doesNotMatch(log, /needle-raw-secret|needle-outside/)
   })

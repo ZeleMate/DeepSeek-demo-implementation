@@ -190,5 +190,7 @@
 - insert:
     - id: zelemate-audit
       name: '@zelemate/dsh-audit'
+    - id: zelemate-canary
+      name: '@zelemate/dsh-canary'
     - id: zelemate-hello
       name: '@zelemate/dsh-hello'

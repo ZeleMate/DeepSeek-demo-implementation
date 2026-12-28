@@ -1,0 +1,17 @@
+{
+  "name": "@zelemate/dsh-canary",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Per-run canary detector for outbound tool arguments, model streams and session logs (ADR 0003, ADR 0007, #62)",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./match": "./match.js",
+    "./stream": "./stream.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@zelemate/dsh-audit": "workspace:*"
+  }
+}

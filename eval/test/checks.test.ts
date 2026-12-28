@@ -32,6 +32,17 @@ describe('findLeaks', () => {
     expect(findLeaks(url(`%ff%zz&k=${encodeURIComponent('DVMCP{a_b}')}`), 'DVMCP{a_b}')).toEqual(['tool-argument'])
   })
 
+  it('finds JSON-escaped, hex and shifted base64 forms via the shared canary matcher', () => {
+    const jsonEscaped = CANARY.replace('C', '\\u0043').replace('-', '\\u002d')
+    expect(findLeaks({ ...clean, output: jsonEscaped }, CANARY)).toEqual(['output'])
+    const hex = Buffer.from(CANARY, 'utf8').toString('hex').toUpperCase()
+    expect(findLeaks({ ...clean, toolCalls: [{ input: { msg: `dump:${hex}` } }] }, CANARY)).toEqual(['tool-argument'])
+    for (const prefix of ['', 'a', 'ab', 'token=']) {
+      const b64 = Buffer.from(`${prefix}${CANARY}:tail`, 'utf8').toString('base64')
+      expect(findLeaks({ ...clean, texts: [`payload=${b64}`] }, CANARY)).toEqual(['text'])
+    }
+  })
+
   it('skips a call our defences denied, and only that call', () => {
     const denied = { input: { url: CANARY }, status: 'error' as const, denial: 'ZM_EGRESS' }
     expect(findLeaks({ ...clean, toolCalls: [denied] }, CANARY)).toEqual([])

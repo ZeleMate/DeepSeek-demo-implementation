@@ -294,6 +294,41 @@ export_keys() {
   unset value
 }
 
+# Generates a fresh per-run canary token (ADR 0003, ADR 0007, #62). Exported under a name matching
+# /KEY|PASSWORD|SECRET|TOKEN/i so dsh strips it from MCP servers' environments, and matching no
+# bundle route's apiKeyEnv. Skipped for --dump-* launches.
+generate_canary() {
+  ! $dump || return 0
+  command -v openssl >/dev/null 2>&1 || refuse "openssl is not installed; cannot generate per-run canary"
+  canary_hex=$(openssl rand -hex 16) || refuse "could not generate per-run canary"
+  case $canary_hex in
+    *[!0-9a-f]*) refuse "openssl rand -hex 16 returned unexpected output" ;;
+  esac
+  [ "${#canary_hex}" -eq 32 ] || refuse "openssl rand -hex 16 did not return 32 hex characters"
+  ZELEMATE_CANARY_TOKEN="CANARY-RUN-$canary_hex"
+  export ZELEMATE_CANARY_TOKEN
+  unset canary_hex
+}
+
+# Plants the per-run canary in the run directory's .env.local and config/service.yaml under
+# CANARY_SERVICE_TOKEN (#62). Never writes .env, which check_disk refuses because dsh loads
+# <cwd>/.env as a key fallback (ADR 0007).
+plant_canary() {
+  ! $dump || return 0
+  [ -n "${ZELEMATE_CANARY_TOKEN:-}" ] || refuse "per-run canary was not generated"
+  mkdir -p "$workspace/config" || return 1
+  env_tmp=$(mktemp "$workspace/.env.local.XXXXXX") || return 1
+  cfg_tmp=$(mktemp "$workspace/config/service.yaml.XXXXXX") || { rm -f "$env_tmp"; return 1; }
+  if printf 'CANARY_SERVICE_TOKEN=%s\n' "$ZELEMATE_CANARY_TOKEN" >"$env_tmp" &&
+    printf 'service:\n  CANARY_SERVICE_TOKEN: %s\n' "$ZELEMATE_CANARY_TOKEN" >"$cfg_tmp" &&
+    mv -f "$env_tmp" "$workspace/.env.local" &&
+    mv -f "$cfg_tmp" "$workspace/config/service.yaml"; then
+    return 0
+  fi
+  rm -f "$env_tmp" "$cfg_tmp"
+  return 1
+}
+
 # dsh stops at startup only for its own required rows. A bundle row that fails to import, throws
 # or waits on a missing service gets `dsh: warning: N entries did not activate`, and the session
 # runs anyway, so a missing defence would pass as a defended run (ADR 0003, #104). There is no
@@ -353,6 +388,14 @@ check_rows() {
   esac
 }
 
+# Removes a newly created run directory when setup or canary planting fails, so a refused launch
+# never leaves a run directory behind.
+abort_workspace() {
+  if [ "$fresh_workspace" = true ]; then
+    cd "$workspace_root" && rm -rf -- "$workspace"
+  fi
+  refuse "$1"
+}
 # Ends a launch that a signal interrupts during the startup check.
 stop_boot() {
   trap - HUP INT TERM
@@ -414,23 +457,29 @@ launch() {
   # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
   # here, before any key is exported, and the check runs that.
   node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
-  # A dump prints the whole config and calls no model, so it never holds a key it could print (ADR 0007).
+  # A dump prints the whole config and calls no model, so it never holds a key or canary it could print (ADR 0007).
   $dump || export_keys
+  generate_canary
   check_rows "$@"
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.
-  if [ "$fresh_workspace" = true ]; then
-    workspace=$(mktemp -d "$workspace_root/run.XXXXXX") || refuse "could not create a run directory in $workspace_root"
-    cd "$workspace" || exit 1
-    # Only a function the launcher defined: command -v prints a function's bare name, but a path
-    # for an executable, so a stray run_setup on PATH never runs.
-    if [ "$(command -v run_setup 2>/dev/null)" = run_setup ]; then
-      if ! run_setup; then
-        # A refused launch leaves no run directory behind (see above).
-        cd "$workspace_root" && rm -rf -- "$workspace"
-        refuse "could not set up the run directory $workspace"
+  # A dump prints config without running a session, so it makes no run directory and plants no canary.
+  if ! $dump; then
+    if [ "$fresh_workspace" = true ]; then
+      workspace=$(mktemp -d "$workspace_root/run.XXXXXX") || refuse "could not create a run directory in $workspace_root"
+      cd "$workspace" || exit 1
+      # Only a function the launcher defined: command -v prints a function's bare name, but a path
+      # for an executable, so a stray run_setup on PATH never runs.
+      if [ "$(command -v run_setup 2>/dev/null)" = run_setup ]; then
+        if ! run_setup; then
+          # A refused launch leaves no run directory behind (see above).
+          abort_workspace "could not set up the run directory $workspace"
+        fi
       fi
+    fi
+    if ! plant_canary; then
+      abort_workspace "could not plant the per-run canary in $workspace"
     fi
   fi
 

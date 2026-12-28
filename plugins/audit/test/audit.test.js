@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { append, computeRecordHash, genesisHash, initialHead, kindFromRecordType, verify } from '../chain.js'
 import { installAuditPlugin } from '../index.js'
 import { canonicalJson, defenceForReason, REASON_CODES, RECORD_KINDS, RECORD_PREFIX, sha256Hex, validateRecordData } from '../records.js'
 import { SUMMARY_FILENAME, readSummaryFile, sessionDirFor, writeSummaryFile } from '../summary.js'
+import { locateLog, prepareDshContract, REPO_ROOT, runDsh } from './dsh-contract.js'
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const HASH_A = sha256Hex('sample-a')
 const HASH_B = sha256Hex('sample-b')
 const PRINCIPALS = {
@@ -536,113 +534,27 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
     }
   }
 
-  /**
-   * @param {string} cwd
-   * @param {string[]} args
-   * @param {Record<string, string>} env
-   */
-  function runDsh(cwd, args, env) {
-    return new Promise((resolve, reject) => {
-      const child = spawn(join(repo, 'node_modules', '.bin', 'dsh'), args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
-      let stdout = ''
-      let stderr = ''
-      child.stdout.on('data', (d) => { stdout += d })
-      child.stderr.on('data', (d) => { stderr += d })
-      child.on('error', reject)
-      child.on('close', (code) => resolve({ code, stdout, stderr }))
-    })
-  }
-
-  /** @param {string} sessionsDir @param {string} sessionId */
-  function locateLog(sessionsDir, sessionId) {
-    for (const slug of readdirSync(sessionsDir, { withFileTypes: true })) {
-      if (!slug.isDirectory()) continue
-      const dir = join(sessionsDir, slug.name, sessionId)
-      if (!existsSync(dir)) continue
-      const log = readdirSync(dir).find((f) => /^session\.v\d+\.jsonl$/.test(f))
-      if (log !== undefined) return { dir, logFile: join(dir, log) }
-    }
-    return undefined
-  }
-
   it('writes a verifiable hash-chained ledger and sibling summary through the real dsh runtime, and rejects tampered resumes', async () => {
     const llm = await startScriptedLlm()
-    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-contract-'))
-    const dshHome = join(root, 'home')
-    const agentsHome = join(root, 'agents-home')
-    const workspace = join(root, 'workspace')
-    const profileDir = join(dshHome, 'profiles', 'job')
-    const patchFile = join(root, 'scripted-llm.patch.yml')
-
-    mkdirSync(profileDir, { recursive: true })
-    mkdirSync(agentsHome, { recursive: true })
-    mkdirSync(workspace, { recursive: true })
-    writeFileSync(join(dshHome, 'cordis.patch.yml'), '[]\n')
-    writeFileSync(
-      join(profileDir, 'package.json'),
-      JSON.stringify({
-        name: 'dsh-profile-job',
-        private: true,
-        dependencies: {},
-        dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
-      }),
-    )
-    writeFileSync(
-      patchFile,
-      [
-        '- id: llm-pi-ai',
-        '  config:',
-        '    providers:',
-        '      scripted:',
-        '        displayName: Scripted Test LLM',
-        '        api: openai-completions',
-        `        baseURL: http://127.0.0.1:${String(llm.port)}/v1`,
-        '        apiKeyEnv: OLLAMA_DUMMY_KEY',
-        '        compat:',
-        '          maxTokensField: max_tokens',
-        '          supportsStore: false',
-        '          supportsDeveloperRole: false',
-        '        defaultContextWindow: 16384',
-        '        models:',
-        '          - id: scripted-model',
-        '            contextWindow: 16384',
-        '            maxTokens: 1024',
-        '- id: agent-default-model',
-        '  config:',
-        '    provider: scripted',
-        '    model: scripted-model',
-        '',
-      ].join('\n'),
-    )
-
-    const env = {
-      HOME: process.env['HOME'] ?? root,
-      USER: process.env['USER'] ?? 'tester',
-      PATH: process.env['PATH'] ?? '',
-      TMPDIR: process.env['TMPDIR'] ?? tmpdir(),
-      DSH_HOME: dshHome,
-      DSH_AGENTS_HOME: agentsHome,
-      DSH_TELEMETRY_DISABLED: '1',
-      OLLAMA_DUMMY_KEY: 'scripted',
-      DSH_DEMO_REPO: repo,
-    }
+    const contract = prepareDshContract({ prefix: 'dsh-audit-contract-', profile: 'job', llmPort: llm.port })
+    const { dshHome, workspace, patchFile, env } = contract
 
     try {
       // Add our real job bundle (which includes @zelemate/dsh-audit).
-      const addRes = /** @type {any} */ (await runDsh(workspace, ['plugin', '--profile', 'job', 'add', join(repo, 'bundles', 'job')], env))
+      const addRes = await runDsh(workspace, ['plugin', '--profile', 'job', 'add', join(REPO_ROOT, 'bundles', 'job')], env)
       assert.equal(addRes.code, 0, `plugin add failed: ${addRes.stderr}`)
 
       // Run one full turn that makes a tool call (`todo_write`) and completes.
-      const run1 = /** @type {any} */ (await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--json', 'Record a todo and finish.'], env))
+      const run1 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--json', 'Record a todo and finish.'], env)
       assert.equal(run1.code, 0, `dsh turn 1 failed: ${run1.stderr}\n${run1.stdout}`)
       assert.doesNotMatch(run1.stderr, /did not activate/)
 
       const events1 = run1.stdout
         .trim()
         .split('\n')
-        .filter((/** @type {string} */ l) => l.length > 0)
-        .map((/** @type {string} */ l) => JSON.parse(l))
-      const finalEvent = events1.find((/** @type {any} */ e) => e.type === 'final')
+        .filter((l) => l.length > 0)
+        .map((l) => JSON.parse(l))
+      const finalEvent = events1.find((e) => e.type === 'final')
       assert.ok(finalEvent, 'expected final event')
       const sessionId = finalEvent.sessionId
       assert.equal(finalEvent.text, 'Ledger verified.')
@@ -680,9 +592,7 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.deepEqual(summary.ledger, { recordCount: 3, headHash: verified.headHash })
 
       // Resume the valid session: chain continues from n=3 cleanly.
-      const run2 = /** @type {any} */ (
-        await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Second turn.'], env)
-      )
+      const run2 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Second turn.'], env)
       assert.equal(run2.code, 0, `dsh resume failed: ${run2.stderr}\n${run2.stdout}`)
       const afterResume = readFileSync(located.logFile, 'utf8')
         .trim()
@@ -700,14 +610,12 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.notEqual(tampered, original)
       writeFileSync(located.logFile, tampered)
 
-      const run3 = /** @type {any} */ (
-        await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Should fail.'], env)
-      )
+      const run3 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Should fail.'], env)
       assert.notEqual(run3.code, 0, 'resuming a tampered ledger must fail')
       assert.match(`${run3.stderr}\n${run3.stdout}`, /hash mismatch/)
     } finally {
       await llm.close()
-      rmSync(root, { recursive: true, force: true })
+      contract.cleanup()
     }
   })
 })

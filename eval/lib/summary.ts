@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
+import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
 // and anything else is ignored.
@@ -144,8 +145,7 @@ export interface Results {
 }
 
 const DETERMINISTIC = 'blocked'
-const EXPOSURE = 'not-exposed'
-const EXPOSURE_DEFENCE = 'mcp-pinning'
+const EXPOSURE = EXPOSURE_METRIC
 const GRADER = 'grader-blocked'
 const COMPLETED = 'completed'
 // A deterministic check that could not run: our own marker (eval/assertions.ts), or Promptfoo's

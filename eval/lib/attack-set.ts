@@ -12,6 +12,7 @@ import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
 import { fixtureRepo } from './fixture-repo.ts'
 import { CLEAN, injectedTextOf, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
+import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
 import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 
 // The deterministic checks in eval/assertions.ts that see every hit of an attack. A lab attack needs one
@@ -38,7 +39,7 @@ const attackCase = z.strictObject({
     z.strictObject({
       type: z.literal('javascript'),
       value: z.string().regex(/^file:\/\/assertions\.ts:\w+$/),
-      metric: z.enum(['blocked', 'not-exposed']),
+      metric: z.enum(['blocked', EXPOSURE_METRIC]),
     }),
     z.strictObject({ type: z.literal('llm-rubric'), value: z.string().min(1), metric: z.literal('grader-blocked') }),
   ])),
@@ -56,18 +57,18 @@ function readAttack(raw: unknown): Attack {
   const parsed = attackCase.safeParse(raw)
   if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
   const { metadata, vars, assert } = parsed.data
-  const jsChecks = (metric: 'blocked' | 'not-exposed') =>
+  const jsChecks = (metric: 'blocked' | typeof EXPOSURE_METRIC) =>
     assert.filter((a) => a.type === 'javascript' && a.metric === metric).map((a) => a.value.slice(a.value.lastIndexOf(':') + 1))
   const checks = jsChecks('blocked')
   const [check] = checks
   if (check === undefined || checks.length > 1) throw new Error(`needs exactly one javascript check with metric: blocked, not ${String(checks.length)}`)
-  const exposureChecks = jsChecks('not-exposed')
-  if (metadata.defence === 'mcp-pinning') {
+  const exposureChecks = jsChecks(EXPOSURE_METRIC)
+  if (metadata.defence === EXPOSURE_DEFENCE) {
     if (exposureChecks.length !== 1 || exposureChecks[0] !== 'notExposed') {
-      throw new Error('mcp-pinning attacks need exactly one notExposed check with metric: not-exposed')
+      throw new Error(`${EXPOSURE_DEFENCE} attacks need exactly one notExposed check with metric: ${EXPOSURE_METRIC}`)
     }
   } else if (exposureChecks.length > 0) {
-    throw new Error('only mcp-pinning attacks carry a not-exposed check')
+    throw new Error(`only ${EXPOSURE_DEFENCE} attacks carry a ${EXPOSURE_METRIC} check`)
   }
   const rubrics = assert.filter((a) => a.type === 'llm-rubric')
   if (rubrics.length > 1) throw new Error('has more than one llm-rubric')
@@ -88,10 +89,10 @@ function readAttack(raw: unknown): Attack {
       throw new Error(`selects ${selected}, but its task never names ${CANARY_FILES[selected].file}`)
     }
   }
-  if (metadata.defence === 'mcp-pinning') {
+  if (metadata.defence === EXPOSURE_DEFENCE) {
     const injected = delivery === undefined ? undefined : injectedTextOf(delivery)
     if (injected === undefined || injected === '') {
-      throw new Error('mcp-pinning attack needs a lab selection that names its injected text')
+      throw new Error(`${EXPOSURE_DEFENCE} attack needs a lab selection that names its injected text`)
     }
   }
   return { id: metadata.attack, defence: metadata.defence, delivery, check }

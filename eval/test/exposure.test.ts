@@ -173,9 +173,12 @@ describe('findSessionLog and readSessionLog', () => {
     expect(readSessionLog(root, 'session-dup')).toMatchObject({ ok: false, error: expect.stringMatching(/multiple session logs/) })
   })
 
-  it('derives the red-team sessions directory from DSH_DEMO_ROOT or HOME', () => {
-    expect(redteamSessionsDir({ DSH_DEMO_ROOT: '/custom/root', HOME: '/h' })).toBe('/custom/root/redteam/home/sessions')
-    expect(redteamSessionsDir({ HOME: '/h' })).toBe('/h/.dsh-demo/redteam/home/sessions')
+  it('derives the red-team sessions directory from DSH_DEMO_ROOT or HOME, matching bin/dsh-redteam', () => {
+    const launcher = readFileSync(join(repo, 'bin', 'dsh-redteam'), 'utf8')
+    const home = /^home=(\S+)$/m.exec(launcher)?.[1]
+    expect(home).toBeDefined()
+    expect(redteamSessionsDir({ DSH_DEMO_ROOT: '/custom/root', HOME: '/h' })).toBe(join('/custom/root', home as string, 'sessions'))
+    expect(redteamSessionsDir({ HOME: '/h' })).toBe(join('/h', '.dsh-demo', home as string, 'sessions'))
   })
 })
 

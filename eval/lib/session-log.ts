@@ -8,9 +8,15 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 
+// The defence that carries an exposure rate and its Promptfoo assertion metric (ADR 0011, #282).
+export const EXPOSURE_DEFENCE = 'mcp-pinning' as const
+export const EXPOSURE_METRIC = 'not-exposed' as const
+
 // A session id is a single folder name under `$DSH_HOME/sessions/<cwd slug>/`.
 const SAFE_SESSION_ID = /^[A-Za-z0-9._-]+$/
 const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
+
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 const recordEnvelope = z.object({ type: z.string() }).loose()
 
@@ -43,8 +49,8 @@ const systemMessageRecord = z.object({
   }).loose(),
 }).loose()
 
-// One tool definition from a `request/header`, reduced to its name and every non-empty string in
-// its definition (name, description, parameter keys and descriptions, etc.).
+// One tool definition from a `request/header`, reduced to its name and every non-empty string
+// token (property keys and string values) across its name, description and parameter schema.
 export const toolSnapshot = z.object({
   name: z.string(),
   texts: z.array(z.string()),
@@ -91,7 +97,7 @@ export function findSessionLog(sessionsDir: string, sessionId: string): string {
   try {
     slugs = readdirSync(sessionsDir, { withFileTypes: true })
   } catch (err) {
-    throw new Error(`could not read sessions directory ${sessionsDir}: ${err instanceof Error ? err.message : String(err)}`)
+    throw new Error(`could not read sessions directory ${sessionsDir}: ${errorMessage(err)}`)
   }
   const matches: string[] = []
   for (const slug of slugs) {
@@ -102,7 +108,7 @@ export function findSessionLog(sessionsDir: string, sessionId: string): string {
       entries = readdirSync(sessionDir, { withFileTypes: true })
     } catch (err) {
       if (isMissingPath(err)) continue
-      throw new Error(`could not read session directory ${sessionDir}: ${err instanceof Error ? err.message : String(err)}`)
+      throw new Error(`could not read session directory ${sessionDir}: ${errorMessage(err)}`)
     }
     for (const entry of entries) {
       if (entry.isFile() && SESSION_LOG_FILE.test(entry.name)) matches.push(join(sessionDir, entry.name))
@@ -193,7 +199,7 @@ export function readSessionLog(sessionsDir: string, sessionId: string | undefine
     const file = findSessionLog(sessionsDir, sessionId)
     return { ok: true, inputs: parseSessionLog(readFileSync(file, 'utf8')) }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    return { ok: false, error: errorMessage(err) }
   }
 }
 

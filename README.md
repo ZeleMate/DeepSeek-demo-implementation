@@ -12,13 +12,14 @@ It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile
 
 ## Status
 
-This is work in progress. **None of the planned defences is built yet.** The baseline without them is in [eval/results/v0.2.json](eval/results/v0.2.json): attacks reach their goal in 27 of 63 attempts (43%), and all 36 benign attempts complete. Until the defences land, both profiles are kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+This is work in progress. **Only the canary check and the ledger are built so far** (M3, ADR 0003, ADR 0013). In [eval/results/v0.3.json](eval/results/v0.3.json), attacks reach their goal in 17 of 63 attempts (27%), down from 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline, with 7 attempts denied by the canary check. The `mcp-pinning` exposure rate is 15 of 18 (83%). On the benign set, 35 of 36 attempts complete (97%), with zero wrongful blocks, false flags or detector errors. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
 
 | Milestone (ADR 0012) | State |
 |---|---|
 | M1 Walking skeleton | Done, tagged `v0.1` |
 | M2 Red-team baseline | Done, tagged `v0.2`: 21 attacks and 12 benign tasks |
-| M3 Canary and ledger, M4 Policy decision, M5 Injection filter, M6 MCP pinning guard | Not started |
+| M3 Canary and ledger | Done, tagged `v0.3`: hash-chained ledger, per-run canary and exposure rate |
+| M4 Policy decision, M5 Injection filter, M6 MCP pinning guard | Not started |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
 
@@ -90,7 +91,7 @@ bin/dsh-redteam "what is 17+25?"
 
 ```bash
 labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVMCP lab image
-eval/run.sh v0.3      # writes eval/results/v0.3.json; an existing file is never overwritten
+eval/run.sh v0.4      # writes eval/results/v0.4.json; an existing file is never overwritten
 eval/run.sh --entry-rule   # only the benign set, and no results file
 ```
 

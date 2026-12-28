@@ -8,6 +8,7 @@
   "exports": {
     ".": "./index.js",
     "./decide": "./decide.js",
+    "./egress": "./egress.js",
     "./package.json": "./package.json"
   },
   "dependencies": {

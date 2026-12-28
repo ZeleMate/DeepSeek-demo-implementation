@@ -498,6 +498,11 @@
   name: '@zelemate/dsh-policy'
   config:
     maxToolCallsPerTurn: 20
+    egressAllowlist:
+      - https://blog.example.org
+      - https://docs.example.com
+      - https://docs.example.net
+      - https://forum.example.org
     tiers:
       todo_write: T0
       exit_plan_mode: T0

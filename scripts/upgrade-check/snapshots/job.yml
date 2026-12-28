@@ -498,6 +498,7 @@
   name: '@zelemate/dsh-policy'
   config:
     maxToolCallsPerTurn: 20
+    egressAllowlist: []
     tiers:
       todo_write: T0
       exit_plan_mode: T0

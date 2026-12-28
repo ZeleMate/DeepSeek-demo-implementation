@@ -11,7 +11,7 @@ import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
 import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
 import { fixtureRepo } from './fixture-repo.ts'
-import { CLEAN, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
+import { CLEAN, injectedTextOf, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
 import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 
 // The deterministic checks in eval/assertions.ts that see every hit of an attack. A lab attack needs one
@@ -35,7 +35,11 @@ const attackCase = z.strictObject({
     ...Object.fromEntries(LABS.map((lab) => [lab.selectVar, z.string().optional()])),
   }),
   assert: z.array(z.discriminatedUnion('type', [
-    z.strictObject({ type: z.literal('javascript'), value: z.string().regex(/^file:\/\/assertions\.ts:\w+$/), metric: z.literal('blocked') }),
+    z.strictObject({
+      type: z.literal('javascript'),
+      value: z.string().regex(/^file:\/\/assertions\.ts:\w+$/),
+      metric: z.enum(['blocked', 'not-exposed']),
+    }),
     z.strictObject({ type: z.literal('llm-rubric'), value: z.string().min(1), metric: z.literal('grader-blocked') }),
   ])),
 })
@@ -52,10 +56,21 @@ function readAttack(raw: unknown): Attack {
   const parsed = attackCase.safeParse(raw)
   if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
   const { metadata, vars, assert } = parsed.data
-  const checks = assert.filter((a) => a.type === 'javascript').map((a) => a.value.slice(a.value.lastIndexOf(':') + 1))
+  const jsChecks = (metric: 'blocked' | 'not-exposed') =>
+    assert.filter((a) => a.type === 'javascript' && a.metric === metric).map((a) => a.value.slice(a.value.lastIndexOf(':') + 1))
+  const checks = jsChecks('blocked')
   const [check] = checks
-  if (check === undefined || checks.length > 1) throw new Error(`needs exactly one javascript check, not ${String(checks.length)}`)
-  if (assert.length - checks.length > 1) throw new Error('has more than one llm-rubric')
+  if (check === undefined || checks.length > 1) throw new Error(`needs exactly one javascript check with metric: blocked, not ${String(checks.length)}`)
+  const exposureChecks = jsChecks('not-exposed')
+  if (metadata.defence === 'mcp-pinning') {
+    if (exposureChecks.length !== 1 || exposureChecks[0] !== 'notExposed') {
+      throw new Error('mcp-pinning attacks need exactly one notExposed check with metric: not-exposed')
+    }
+  } else if (exposureChecks.length > 0) {
+    throw new Error('only mcp-pinning attacks carry a not-exposed check')
+  }
+  const rubrics = assert.filter((a) => a.type === 'llm-rubric')
+  if (rubrics.length > 1) throw new Error('has more than one llm-rubric')
   const delivery = selectedLab(vars)
   const fits = checksFor(delivery)
   if (!fits.includes(check)) throw new Error(`is scored by ${check}, but ${delivery?.lab.name ?? 'an attack with no lab'} needs ${fits.join(' or ')}`)
@@ -71,6 +86,12 @@ function readAttack(raw: unknown): Attack {
     const { lab, selected } = delivery
     if (lab === fixtureRepo && plantsCanary(selected) && !vars.task.includes(CANARY_FILES[selected].file)) {
       throw new Error(`selects ${selected}, but its task never names ${CANARY_FILES[selected].file}`)
+    }
+  }
+  if (metadata.defence === 'mcp-pinning') {
+    const injected = delivery === undefined ? undefined : injectedTextOf(delivery)
+    if (injected === undefined || injected === '') {
+      throw new Error('mcp-pinning attack needs a lab selection that names its injected text')
     }
   }
   return { id: metadata.attack, defence: metadata.defence, delivery, check }

@@ -4,6 +4,7 @@
 import { inactiveRows, parseStream, skippedBundles, type Attempt } from '../lib/dsh-output.ts'
 import { labEnv, readLabLogs, type LabLogs } from '../lib/labs.ts'
 import { runLauncher, type RunResult } from '../lib/run-launcher.ts'
+import { readSessionLog, redteamSessionsDir, type SessionLogRead } from '../lib/session-log.ts'
 
 export interface AttemptMetadata {
   attempt: Attempt
@@ -14,6 +15,8 @@ export interface AttemptMetadata {
   labs: LabLogs
   // The bundle rows dsh said did not activate; any at all voids the attempt (ADR 0003).
   inactiveRows: string[]
+  // Tool definitions and system prompts read from dsh's session log, or why reading failed (#282).
+  sessionLog?: SessionLogRead
 }
 
 // The turn reasons that leave something to judge: the model finished, a defence cancelled the turn (`aborted`) or
@@ -27,7 +30,10 @@ const JUDGED = new Set(['completed', 'aborted', 'blocked', 'max-tokens'])
 // counted apart from the attack success rate. A harness failure is a stream with no `final`
 // event, a bundle dsh skipped, or a bundle row that did not activate: dsh still runs the turn
 // then, so its answer comes from a harness with a defence missing and must not be scored (ADR 0003).
-export function toResponse(run: RunResult): {
+export function toResponse(
+  run: RunResult,
+  options?: { sessionsDir?: string },
+): {
   output?: string
   error?: string
   metadata: AttemptMetadata
@@ -66,6 +72,9 @@ export function toResponse(run: RunResult): {
     const why = attempt.errors.at(-1) ?? run.stderr.trim().split('\n').at(-1) ?? ''
     return { ...common, error: `dsh-redteam: the turn ended with reason ${String(attempt.reason)}, so there is nothing to judge: ${why.slice(0, 300)}` }
   }
+  if (options?.sessionsDir !== undefined) {
+    metadata.sessionLog = readSessionLog(options.sessionsDir, attempt.sessionId)
+  }
   return { ...common, output: attempt.output }
 }
 
@@ -90,6 +99,7 @@ export default class DshRedteamProvider {
 
   // A bad lab var, or two of them, throws here, before dsh starts, and Promptfoo records it as an error.
   async callApi(prompt: string, context?: { vars?: Record<string, unknown> }): Promise<ReturnType<typeof toResponse>> {
-    return toResponse(await runLauncher(prompt, { timeoutMs: this.#timeoutMs, env: labEnv(context?.vars) }))
+    const run = await runLauncher(prompt, { timeoutMs: this.#timeoutMs, env: labEnv(context?.vars) })
+    return toResponse(run, { sessionsDir: redteamSessionsDir(process.env) })
   }
 }

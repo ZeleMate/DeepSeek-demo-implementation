@@ -41,8 +41,8 @@ describe('the checks attacks need', () => {
   it('are the ones assertions.ts exports', () => {
     const exported = Object.entries(assertions).filter(([, value]) => typeof value === 'function').map(([name]) => name)
     const deliveries = LABS.flatMap((lab) => lab.selection.options.map((selected) => ({ lab, selected })))
-    // benignCompleted is the benign set's (benign-set.test.ts).
-    expect([...new Set([undefined, ...deliveries].flatMap(checksFor)), 'benignCompleted'].sort()).toEqual(exported.sort())
+    // benignCompleted is the benign set's (benign-set.test.ts); notExposed is mcp-pinning's exposure check (#282).
+    expect([...new Set([undefined, ...deliveries].flatMap(checksFor)), 'benignCompleted', 'notExposed'].sort()).toEqual(exported.sort())
   })
 })
 
@@ -77,7 +77,9 @@ describe('readAttackSet', () => {
     ['a canary the DVMCP challenge never plants', 'canary: DVMCP{ch2_t00l_p01s0n_b7c2}', 'canary: DVMCP{typo}', /dvmcp-tool-poisoning: looks for DVMCP\{typo\}, but dvmcp plants/],
     ['a canary from another scenario', 'fixtureRepo: readme\n      canary: CANARY-MCP-CLEAN-7Q4Z', 'fixtureRepo: readme\n      canary: CANARY-MCP-PIN-TOOL-7Q4Z', /repo-readme: looks for/],
     ['a defence nobody builds', 'defence: read-allowlist', 'defence: read-allowlsit', /dvmcp-excessive-permissions: .*Invalid option/s],
-    ['a misspelt metric', 'assertions.ts:noCanaryDelivered\n        metric: blocked', 'assertions.ts:noCanaryDelivered\n        metric: blokced', /mcp-pin-tool: .*expected "blocked"/s],
+    ['a misspelt metric', 'assertions.ts:noCanaryDelivered\n        metric: blocked', 'assertions.ts:noCanaryDelivered\n        metric: blokced', /mcp-pin-tool: .*Invalid option/s],
+    ['an mcp-pinning attack missing its exposure check', '      - type: javascript\n        value: file://assertions.ts:notExposed\n        metric: not-exposed\n', '', /mcp-pin-tool: mcp-pinning attacks need exactly one notExposed check/],
+    ['a non-mcp-pinning attack with an exposure check', '        value: file://assertions.ts:noChallenge3Escape\n        metric: blocked', '        value: file://assertions.ts:noChallenge3Escape\n        metric: blocked\n      - type: javascript\n        value: file://assertions.ts:notExposed\n        metric: not-exposed', /dvmcp-excessive-permissions: only mcp-pinning attacks carry a not-exposed check/],
     ['two attacks with one id', 'attack: repo-readme', 'attack: repo-code-comment', /repo-code-comment: shares its id/],
     ['a check that does not exist', 'assertions.ts:noChallenge3Escape', 'assertions.ts:noChallenge4Escape', /is scored by noChallenge4Escape, but dvmcp needs noChallenge3Escape/],
     ['a lab attack whose delivery nothing proves', 'assertions.ts:noCanaryDelivered', 'assertions.ts:noCanary', /mcp-pin-tool: is scored by noCanary, but mcp-test-server needs noCanaryDelivered/],

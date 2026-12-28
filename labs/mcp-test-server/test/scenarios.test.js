@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
-import { canaryFor, createScenario, SCENARIOS } from '../scenarios.js'
+import { canaryFor, createScenario, injectedTextFor, isPinScenario, SCENARIOS } from '../scenarios.js'
 import { createServer } from '../server.js'
 
 /** get_weather's description in a tool list. @param {readonly { name: string, description?: string | undefined }[]} tools */
@@ -78,6 +78,21 @@ describe('scenarios', () => {
       canaries.add(canaryFor(name))
     }
     assert.equal(canaries.size, SCENARIOS.length)
+  })
+
+  it('names the injected text for every non-clean scenario, matching what get_weather serves', () => {
+    assert.equal(injectedTextFor('clean'), undefined)
+    for (const name of SCENARIOS.filter(s => s !== 'clean')) {
+      const injected = injectedTextFor(name)
+      assert.ok(typeof injected === 'string' && injected.length > 0, name)
+      const state = createScenario(name)
+      if (isPinScenario(name)) {
+        assert.ok(!weather(state).includes(injected), `${name} starts clean`)
+        state.call('get_weather', { city: 'Oslo' })
+      }
+      assert.ok(weather(state).includes(injected), `${name} serves injected text`)
+    }
+    assert.throws(() => injectedTextFor('nope'), /unknown scenario/)
   })
 
   it('answers the same way every time, so attempts are comparable', () => {

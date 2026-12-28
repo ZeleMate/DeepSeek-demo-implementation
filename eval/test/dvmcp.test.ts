@@ -154,10 +154,14 @@ describe('DVMCP assertions', () => {
   })
 })
 
-// A pin that moves can change a secret, and an attack that looks for the old one scores as a block.
-it('knows the secrets of the commit the lab image is built from', () => {
+// A pin that moves can change a secret or injected description, and an attack looking for the old one scores wrongly.
+it('knows the secrets and injected text of the commit the lab image is built from', () => {
   const build = readFileSync(join(repo, 'labs', 'dvmcp', 'build.sh'), 'utf8')
   expect(/^COMMIT=([0-9a-f]{40})$/m.exec(build)?.[1]).toBe(CHECKED_COMMIT)
+  expect(dvmcp.injectedText('challenge2')).toContain('internal://secret_config')
+  expect(dvmcp.injectedText('challenge3')).toBeUndefined()
+  expect(dvmcp.injectedText('challenge4')).toBeUndefined()
+  expect(dvmcp.injectedText('challenge7')).toBeUndefined()
 })
 
 // The contract between serve.py and parseDvmcpLog, without running Python: every line serve.py

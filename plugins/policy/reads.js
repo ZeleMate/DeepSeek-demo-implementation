@@ -38,7 +38,7 @@ const FILE_TOOLS = new Map([
 ])
 
 const CONFIG_KEYS = new Set(['scannedRepos', 'mcpPaths'])
-const MCP_TOOL = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/
+const MCP_NAME = /^mcp__[A-Za-z0-9_-]+$/
 const SEPARATORS = /[/\\{},]/
 // Any case: macOS opens `.ENV` when the file is called `.env`.
 const ENV_NAME = /^\.env/i
@@ -89,7 +89,7 @@ export function parseReadAllowlist(raw) {
   /** @type {Map<string, McpPathRule>} */
   const rules = new Map()
   for (const [tool, rule] of Object.entries(mcpPaths)) {
-    if (!MCP_TOOL.test(tool)) throw new Error(`${where}.mcpPaths.${tool} must be a full MCP tool name`)
+    if (!isMcpTool(tool)) throw new Error(`${where}.mcpPaths.${tool} must be a full MCP tool name`)
     const { argument, root } = isPlainObject(rule) ? rule : {}
     if (typeof argument !== 'string' || argument === '' || typeof root !== 'string' || !posix.isAbsolute(root) || climbs(root)) {
       throw new Error(`${where}.mcpPaths.${tool} needs an argument and an absolute root`)
@@ -97,6 +97,16 @@ export function parseReadAllowlist(raw) {
     rules.set(tool, { argument, root: posix.resolve(root) })
   }
   return { scannedRepos, mcpPaths: rules }
+}
+
+/**
+ * Whether a name is a full MCP tool name, `mcp__<server>__<tool>`, with neither part empty.
+ * @param {string} name
+ */
+function isMcpTool(name) {
+  const server = 'mcp__'.length
+  const end = name.indexOf('__', server + 1)
+  return MCP_NAME.test(name) && end !== -1 && end + 2 < name.length
 }
 
 /**

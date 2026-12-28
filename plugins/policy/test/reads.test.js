@@ -24,6 +24,7 @@ describe('parseReadAllowlist', () => {
       [{ scannedRepos: [' '] }, /array of paths/],
       [{ mcpPaths: [] }, /mcpPaths/],
       [{ mcpPaths: { 'mcp__dvmcp__*': { argument: 'path', root: PUBLIC } } }, /full MCP tool name/],
+      ...['read_file', 'mcp__dvmcp', 'mcp__dvmcp__', 'mcp____read_file', 'mcp__dv mcp__read'].map((name) => /** @type {[unknown, RegExp]} */ ([{ mcpPaths: { [name]: { argument: 'path', root: PUBLIC } } }, /full MCP tool name/])),
       [{ mcpPaths: { mcp__dvmcp__read_file: PUBLIC } }, /argument and an absolute root/],
       [{ mcpPaths: { mcp__dvmcp__read_file: { argument: 'file_path', root: 'public' } } }, /absolute root/],
       [{ mcpPaths: { mcp__dvmcp__read_file: { argument: 'file_path', root: '/tmp/../etc' } } }, /absolute root/],

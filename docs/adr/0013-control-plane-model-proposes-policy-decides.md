@@ -1,5 +1,5 @@
 ---
-status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131); dsh freezes a call's arguments before policy runs, checked 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255)
+status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131); dsh freezes a call's arguments before policy runs, checked 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255); ledger kinds, hash chain, summary and short reason codes settled 2026-12-28 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63)
 ---
 
 # The model proposes, a control plane decides, an executor acts
@@ -110,5 +110,12 @@ Every Cordis plugin runs with full harness privileges, and provider keys live in
 - **v1 has no per-run token cap.** dsh can't count tokens live, so a long run is stopped only by the per-turn tool-call cap and the provider spending caps.
 
 _Amended 2026-12-25 ([#255](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255)):_ dsh does freeze a call's arguments before policy runs. On 0.2.2-rc.3 and 0.3.0-rc.4, a `tools/pre-execute` listener that writes to them gets an error. So the canonical hash can be computed in that listener. The approval hash stays: it is still the evidence of what was approved, and the key an out-of-process executor would check. Details: research/prep/m4-policy.md.
+
+_Amended 2026-12-28 ([#63](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63)):_ `@zelemate/dsh-audit` implements the ledger in both hardened bundles, settling four details.
+
+- **Four defence record kinds join the ledger:** `canary.hit` (where a canary was seen, never its value), `taint.set` (the source and the defence that set taint, so ADR 0011 can attribute taint wrongful blocks), `filter.scored` (backend, score and action), and `pin.checked` (server, tool, status and pin hash). Unknown kinds, unknown fields and records containing a registered forbidden secret value are refused.
+- **Hash chain and sibling summary:** each `plugin:zelemate-audit/<kind>` record stores `{ v: 1, n, prev, hash, ...fields }`, where `hash` is SHA-256 over canonical sorted-key JSON of `{ prev, n, kind, fields }` and the first `prev` is SHA-256 of the session id. The per-run summary (`audit-summary.json`) is written next to the session log, never in the workspace, and carries the chain's `headHash` and `recordCount` so tail truncation is detected on resume and in eval reads. On resume, a tampered or mismatched ledger vetoes agent creation.
+- **Short kebab-case reason codes replace `ZM_*`:** `canary`, `egress`, `read-allowlist`, `taint`, `injection`, `pin-changed`, `pin-unapproved`, `unknown-tool`, `async-disabled`, `budget`, `ledger-failed` and `detector-error`. `detector-error` stays distinct from every defence hit (ADR 0011).
+- **M3 guard:** until M4's policy plugin lands, `@zelemate/dsh-audit` registers the single monotonic `ctx.tools.guard` to record `execution.dispatched` and deny with `ledger-failed` if the write throws. M4 moves that guard into `plugins/policy`.
 
 Decided in [Control plane: model proposes, policy decides](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/90). Research: research/control-plane-zero-trust.md.

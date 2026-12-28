@@ -1,0 +1,15 @@
+{
+  "name": "@zelemate/dsh-audit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Hash-chained ledger and per-run summary plugin (ADR 0003, ADR 0013, #63)",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./chain": "./chain.js",
+    "./records": "./records.js",
+    "./summary": "./summary.js",
+    "./package.json": "./package.json"
+  }
+}

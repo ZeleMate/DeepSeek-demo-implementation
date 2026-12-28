@@ -492,6 +492,8 @@
     sessionId: !!js ctx.headlessStartup.sessionId
     json: !!js ctx.headlessStartup.json
 # == @zelemate/dsh-bundle-redteam
+- id: zelemate-audit
+  name: '@zelemate/dsh-audit'
 - id: zelemate-web-fixture
   name: '@zelemate/dsh-web-fixture'
 - id: mcp-test

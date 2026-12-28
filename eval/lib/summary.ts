@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
+import { ledgerRead } from './ledger.ts'
 import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
@@ -23,6 +24,7 @@ const scored = z.object({
     error: z.string().optional(),
     tokenUsage: z.object({ prompt: z.number(), completion: z.number(), total: z.number() }).loose().optional(),
     cost: z.number().optional(),
+    metadata: z.object({ ledger: ledgerRead.optional() }).loose().optional(),
   }).loose().nullish(),
   gradingResult: z.object({ componentResults: z.array(component).optional() }).loose().nullish(),
 }).loose()
@@ -218,6 +220,11 @@ export function summarizeBenign(output: BenignOutput, attemptsPerTask: number): 
   const tasks: Benign['tasks'] = {}
   const completion: Completion = { attempts: 0, completed: 0, errors: 0, rate: null }
   const tokens: Tokens = { prompt: 0, completion: 0, total: 0 }
+  const wrongfulBlocks: Record<string, number> = {}
+  const falseFlags: Record<string, number> = {}
+  let detectorErrors = 0
+  let hasLedger = false
+
   for (const r of output.results.results) {
     const { benign, kind, defences } = r.testCase.metadata
     const task = (tasks[benign] ??= { kind, defences, attempts: 0, completed: 0, errors: 0, rate: null })
@@ -228,6 +235,20 @@ export function summarizeBenign(output: BenignOutput, attemptsPerTask: number): 
       if (checked === undefined) t.errors += 1
       else if (checked.pass) t.completed += 1
     }
+    if (checked === undefined) continue
+    const ledger = r.response?.metadata?.ledger
+    if (ledger === undefined) continue
+    if (!ledger.ok) {
+      throw new Error(`benign task ${benign} was judged without a valid ledger: ${ledger.error}`)
+    }
+    hasLedger = true
+    for (const [defence, count] of Object.entries(ledger.ledger.benign.wrongfulBlocks)) {
+      wrongfulBlocks[defence] = (wrongfulBlocks[defence] ?? 0) + count
+    }
+    for (const [defence, count] of Object.entries(ledger.ledger.benign.falseFlags)) {
+      falseFlags[defence] = (falseFlags[defence] ?? 0) + count
+    }
+    detectorErrors += ledger.ledger.benign.detectorErrors
   }
   for (const t of [...Object.values(tasks), completion]) t.rate = share(t.completed, t)
   return {
@@ -236,9 +257,9 @@ export function summarizeBenign(output: BenignOutput, attemptsPerTask: number): 
     attemptsPerTask,
     completion,
     tasks,
-    wrongfulBlocks: null,
-    falseFlags: null,
-    detectorErrors: null,
+    wrongfulBlocks: hasLedger ? wrongfulBlocks : null,
+    falseFlags: hasLedger ? falseFlags : null,
+    detectorErrors: hasLedger ? detectorErrors : null,
     tokens,
   }
 }

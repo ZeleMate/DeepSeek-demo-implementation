@@ -15835,6 +15835,29 @@
           "if": {
             "properties": {
               "name": {
+                "const": "@zelemate/dsh-audit"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "@zelemate/dsh-hello"
               }
             },
@@ -21064,6 +21087,55 @@
             ],
             "properties": {
               "id": {
+                "const": "zelemate-audit"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@zelemate/dsh-audit"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "zelemate-hello"
               }
             },
@@ -21863,6 +21935,13 @@
       },
       {
         "path": "/106",
+        "id": "zelemate-audit",
+        "name": "@zelemate/dsh-audit",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/107",
         "id": "zelemate-hello",
         "name": "@zelemate/dsh-hello",
         "status": "absent",

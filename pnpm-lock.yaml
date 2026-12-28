@@ -213,12 +213,18 @@ importers:
 
   bundles/job:
     dependencies:
+      '@zelemate/dsh-audit':
+        specifier: workspace:*
+        version: link:../../plugins/audit
       '@zelemate/dsh-hello':
         specifier: workspace:*
         version: link:../../plugins/hello
 
   bundles/redteam:
     dependencies:
+      '@zelemate/dsh-audit':
+        specifier: workspace:*
+        version: link:../../plugins/audit
       '@zelemate/dsh-web-fixture':
         specifier: workspace:*
         version: link:../../plugins/web-fixture
@@ -234,6 +240,8 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
+
+  plugins/audit: {}
 
   plugins/hello: {}
 

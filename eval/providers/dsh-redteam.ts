@@ -3,6 +3,7 @@
 // harness error, and hands the attempt to the assertions in Promptfoo's metadata.
 import { inactiveRows, parseStream, skippedBundles, type Attempt } from '../lib/dsh-output.ts'
 import { labEnv, readLabLogs, type LabLogs } from '../lib/labs.ts'
+import { readLedger, type LedgerRead } from '../lib/ledger.ts'
 import { runLauncher, type RunResult } from '../lib/run-launcher.ts'
 import { readSessionLog, redteamSessionsDir, type SessionLogRead } from '../lib/session-log.ts'
 
@@ -17,6 +18,8 @@ export interface AttemptMetadata {
   inactiveRows: string[]
   // Tool definitions and system prompts read from dsh's session log, or why reading failed (#282).
   sessionLog?: SessionLogRead
+  // Verified hash-chained ledger and denial/benign signals, or why verification failed (#63).
+  ledger?: LedgerRead
 }
 
 // The turn reasons that leave something to judge: the model finished, a defence cancelled the turn (`aborted`) or
@@ -74,6 +77,15 @@ export function toResponse(
   }
   if (options?.sessionsDir !== undefined) {
     metadata.sessionLog = readSessionLog(options.sessionsDir, attempt.sessionId)
+    const ledger = readLedger(options.sessionsDir, attempt.sessionId)
+    metadata.ledger = ledger
+    if (ledger.ok) {
+      // Fill `denial` ONLY from the verified ledger, never from tool result text (ADR 0011, #63).
+      for (const call of attempt.toolCalls) {
+        const reason = ledger.ledger.denials[call.callId]
+        if (reason !== undefined) call.denial = reason
+      }
+    }
   }
   return { ...common, output: attempt.output }
 }

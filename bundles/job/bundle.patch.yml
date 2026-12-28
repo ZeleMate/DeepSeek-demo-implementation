@@ -188,5 +188,7 @@
   disabled: true
 
 - insert:
+    - id: zelemate-audit
+      name: '@zelemate/dsh-audit'
     - id: zelemate-hello
       name: '@zelemate/dsh-hello'

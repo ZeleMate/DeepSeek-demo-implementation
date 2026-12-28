@@ -13,6 +13,7 @@
     }
   },
   "dependencies": {
+    "@zelemate/dsh-audit": "workspace:*",
     "@zelemate/dsh-hello": "workspace:*"
   }
 }

@@ -6,17 +6,7 @@ import { createRequire } from 'node:module'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { append, initialHead, kindFromRecordType, verify } from './chain.js'
-import { isPlainObject, RECORD_PREFIX } from './records.js'
-import {
-  buildSummary,
-  createRunFold,
-  observeEvent,
-  observeLedgerRecord,
-  readSummaryFile,
-  sessionDirFor,
-  writeSummaryFile,
-} from './summary.js'
+import { createSessionLedger, readSummaryFile, sessionDirFor } from './summary.js'
 
 export const name = 'zelemate-audit'
 export const inject = ['sessions']
@@ -81,28 +71,6 @@ export function currentUser() {
 }
 
 /**
- * Validates any existing `audit-summary.json` against the verified restored chain so a cut at the
- * end of the log is caught on resume as well as by the eval reader.
- * @param {unknown} rawSummary
- * @param {import('./chain.js').VerifiedChain} verified
- */
-function checkExistingSummary(rawSummary, verified) {
-  if (rawSummary === undefined) return
-  if (!isPlainObject(rawSummary)) throw new Error('existing audit-summary.json is not an object')
-  if (rawSummary['sessionId'] !== verified.sessionId) {
-    throw new Error(`existing audit-summary.json belongs to session ${String(rawSummary['sessionId'])}, not ${verified.sessionId}`)
-  }
-  const ledger = rawSummary['ledger']
-  if (!isPlainObject(ledger)) throw new Error('existing audit-summary.json is missing ledger metadata')
-  if (ledger['recordCount'] !== verified.recordCount || ledger['headHash'] !== verified.headHash) {
-    throw new Error(
-      `ledger mismatch on resume: summary expects ${String(ledger['recordCount'])} records (${String(ledger['headHash'])}), ` +
-      `session log verified ${String(verified.recordCount)} (${verified.headHash})`,
-    )
-  }
-}
-
-/**
  * Installs the audit plugin on `ctx` with explicit dependencies (used directly by `apply` and by
  * model-free tests that inject a failing `appendPluginRecord`).
  * @param {{
@@ -128,26 +96,27 @@ export function installAuditPlugin(ctx, deps) {
           : undefined)
   )
 
-  /** @type {Map<string, { head: import('./chain.js').ChainHead, fold: import('./summary.js').RunFold, cwd: string | undefined }>} */
-  const states = new Map()
+  /** @type {Map<string, import('./summary.js').SessionLedger>} */
+  const ledgers = new Map()
   /** @type {Set<string>} */
   const forbiddenValues = new Set()
 
   /**
    * @param {SessionLike} session
-   * @returns {{ head: import('./chain.js').ChainHead, fold: import('./summary.js').RunFold, cwd: string | undefined }}
+   * @returns {import('./summary.js').SessionLedger}
    */
-  const stateFor = (session) => {
-    let state = states.get(session.id)
-    if (state === undefined) {
-      state = {
-        head: initialHead(session.id),
-        fold: createRunFold(session.id, profile),
+  const ledgerFor = (session) => {
+    let ledger = ledgers.get(session.id)
+    if (ledger === undefined) {
+      ledger = createSessionLedger({
+        sessionId: session.id,
+        profile,
         cwd: session.header?.cwd,
-      }
-      states.set(session.id, state)
+        forbiddenValues,
+      })
+      ledgers.set(session.id, ledger)
     }
-    return state
+    return ledger
   }
 
   /** @type {AuditService} */
@@ -156,13 +125,9 @@ export function installAuditPlugin(ctx, deps) {
       if (typeof session?.id !== 'string' || session.id.length === 0) {
         throw new Error('audit.record requires a live Session')
       }
-      const state = stateFor(session)
-      const { record, head } = append(state.head, kind, data, { forbiddenValues })
-      const seq = deps.appendPluginRecord(session, `${RECORD_PREFIX}${kind}`, record)
-      // Only advance the head and summary after dsh accepts the append.
-      state.head = head
-      observeLedgerRecord(state.fold, kind, /** @type {Record<string, unknown>} */ (data))
-      return { seq, record }
+      return ledgerFor(session).record(kind, data, (recordType, record) =>
+        deps.appendPluginRecord(session, recordType, record),
+      )
     },
     forbidValue(value) {
       if (typeof value !== 'string' || value.length === 0) {
@@ -171,11 +136,10 @@ export function installAuditPlugin(ctx, deps) {
       forbiddenValues.add(value)
     },
     getHead(sessionId) {
-      return states.get(sessionId)?.head
+      return ledgers.get(sessionId)?.getHead()
     },
     getSummary(sessionId) {
-      const state = states.get(sessionId)
-      return state === undefined ? undefined : buildSummary(state.fold, state.head)
+      return ledgers.get(sessionId)?.getSummary()
     },
   }
 
@@ -189,33 +153,18 @@ export function installAuditPlugin(ctx, deps) {
     if (session === undefined) throw new Error('audit: could not resolve live session for created agent')
 
     const existingEvents = await session.readEvents()
-    /** @type {Array<{ type: string, data: unknown }>} */
-    const existingLedger = []
-    const fold = createRunFold(session.id, profile)
-    for (const ev of existingEvents) {
-      observeEvent(fold, ev)
-      const pluginRec = deps.pluginRecordOf(ev)
-      if (pluginRec !== undefined && kindFromRecordType(pluginRec.type) !== undefined) {
-        existingLedger.push({ type: pluginRec.type, data: pluginRec.data })
-      }
-    }
+    const existingSummary = sessionsRoot === undefined
+      ? undefined
+      : readSummaryFile(sessionDirFor(sessionsRoot, session.header?.cwd, session.id))
 
-    const verified = verify(session.id, existingLedger)
-    if (sessionsRoot !== undefined) {
-      const dir = sessionDirFor(sessionsRoot, session.header?.cwd, session.id)
-      const existingSummary = readSummaryFile(dir)
-      checkExistingSummary(existingSummary, verified)
-    }
-
-    for (const rec of verified.records) {
-      observeLedgerRecord(fold, rec.kind, rec.fields)
-    }
-
-    states.set(session.id, {
-      head: { sessionId: session.id, n: verified.recordCount, hash: verified.headHash },
-      fold,
+    const ledger = createSessionLedger({
+      sessionId: session.id,
+      profile,
       cwd: session.header?.cwd,
+      forbiddenValues,
     })
+    ledger.restore(existingEvents, deps.pluginRecordOf, existingSummary)
+    ledgers.set(session.id, ledger)
 
     auditService.record(session, 'run.started', {
       principals: {
@@ -230,22 +179,17 @@ export function installAuditPlugin(ctx, deps) {
   // Fold committed session events for the per-run summary. Never appends inside `session/event`
   // because dsh rejects reentrant appends during event publication.
   ctx.on('session/event', (/** @type {SessionLike} */ session, /** @type {{ type?: unknown, data?: unknown }} */ event) => {
-    const state = states.get(session.id)
-    if (state === undefined) return
-    observeEvent(state.fold, event)
+    ledgers.get(session.id)?.observeEvent(event)
   })
 
   // Write the per-run summary next to the session log on every durability checkpoint.
   ctx.on('session/flush', (/** @type {SessionLike} */ session) => {
     if (sessionsRoot === undefined) return
-    const state = states.get(session.id)
-    if (state === undefined) return
-    const dir = sessionDirFor(sessionsRoot, state.cwd ?? session.header?.cwd, session.id)
-    writeSummaryFile(dir, buildSummary(state.fold, state.head))
+    ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd)
   })
 
   ctx.on('session/disposed', (/** @type {SessionLike} */ session) => {
-    states.delete(session.id)
+    ledgers.delete(session.id)
   })
 
   return auditService

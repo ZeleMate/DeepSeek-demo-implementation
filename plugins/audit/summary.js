@@ -1,10 +1,12 @@
-// Per-run JSON summary and session-directory layout (ADR 0003, ADR 0013, #63).
+// Per-run JSON summary, session-directory layout and SessionLedger state (ADR 0003, ADR 0013, #63).
 // Written next to dsh's session log (`audit-summary.json`), never into the workspace where the
 // model could read it. Holds models, tokens, denial codes, canary counts, responseIds, and the
 // ledger's head hash and record count (so tail truncation is detectable).
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { append, initialHead, kindFromRecordType, verify } from './chain.js'
+import { isPlainObject, RECORD_PREFIX } from './records.js'
 
 export const SUMMARY_SCHEMA = 1
 export const SUMMARY_FILENAME = 'audit-summary.json'
@@ -46,6 +48,33 @@ const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
  *   dispatchedCalls: Set<string>,
  *   canaryHits: Record<string, number>,
  * }} RunFold
+ *
+ * @typedef {{ readonly type?: unknown, readonly data?: unknown }} SessionEventLike
+ * @typedef {(event: unknown) => { readonly type: string, readonly data: unknown } | undefined} PluginRecordExtractor
+ *
+ * @typedef {{
+ *   readonly sessionId: string,
+ *   readonly profile: string,
+ *   readonly cwd?: string | undefined,
+ *   readonly forbiddenValues?: Iterable<string> | undefined,
+ * }} SessionLedgerOptions
+ *
+ * @typedef {{
+ *   record(
+ *     kind: string,
+ *     data: Record<string, unknown>,
+ *     persistFn: (recordType: string, record: import('./chain.js').ChainedRecordData) => number,
+ *   ): { readonly seq: number, readonly record: import('./chain.js').ChainedRecordData },
+ *   observeEvent(event: SessionEventLike): void,
+ *   restore(
+ *     existingEvents: readonly SessionEventLike[],
+ *     pluginRecordOf: PluginRecordExtractor,
+ *     existingSummary?: unknown,
+ *   ): import('./chain.js').VerifiedChain,
+ *   getHead(): import('./chain.js').ChainHead,
+ *   getSummary(): RunSummary,
+ *   flush(sessionsRoot: string, fallbackCwd?: string | undefined): string,
+ * }} SessionLedger
  */
 
 /**
@@ -53,7 +82,7 @@ const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
  * @param {string} raw
  * @returns {string}
  */
-export function encodeSegment(raw) {
+function encodeSegment(raw) {
   if (raw.length === 0) throw new Error('cannot encode an empty path segment')
   if (raw === '.') return '~002E'
   if (raw === '..') return '~002E~002E'
@@ -72,7 +101,7 @@ export function encodeSegment(raw) {
  * @param {string} cwd
  * @returns {string}
  */
-export function projectKey(cwd) {
+function projectKey(cwd) {
   if (cwd.length === 0) throw new Error('cannot encode an empty project path')
   let readable = ''
   let separatorRun = false
@@ -129,7 +158,7 @@ export function sessionDirFor(sessionsRoot, cwd, sessionId) {
  * @param {string} profile
  * @returns {RunFold}
  */
-export function createRunFold(sessionId, profile) {
+function createRunFold(sessionId, profile) {
   return {
     sessionId,
     profile,
@@ -147,9 +176,9 @@ export function createRunFold(sessionId, profile) {
  * Folds one committed dsh session event into the in-memory run summary. Never writes back to the
  * session log.
  * @param {RunFold} fold
- * @param {{ readonly type?: unknown, readonly data?: unknown }} event
+ * @param {SessionEventLike} event
  */
-export function observeEvent(fold, event) {
+function foldSessionEvent(fold, event) {
   if (typeof event.type !== 'string' || typeof event.data !== 'object' || event.data === null) return
   const data = /** @type {Record<string, unknown>} */ (event.data)
 
@@ -219,9 +248,9 @@ export function observeEvent(fold, event) {
  * Folds one verified ledger record into the in-memory run summary.
  * @param {RunFold} fold
  * @param {string} kind
- * @param {Record<string, unknown>} fields
+ * @param {Readonly<Record<string, unknown>>} fields
  */
-export function observeLedgerRecord(fold, kind, fields) {
+function foldLedgerRecord(fold, kind, fields) {
   if (kind === 'policy.decided') {
     const callId = fields['callId']
     const decision = fields['decision']
@@ -269,7 +298,7 @@ export function denialsByCallId(decisions, dispatchedCalls) {
  * @param {import('./chain.js').ChainHead} head
  * @returns {RunSummary}
  */
-export function buildSummary(fold, head) {
+function buildSummary(fold, head) {
   /** @type {Record<string, number>} */
   const denials = {}
   for (const reason of Object.values(denialsByCallId(fold.policyDecisions, fold.dispatchedCalls))) {
@@ -296,6 +325,87 @@ export function buildSummary(fold, head) {
     ledger: {
       recordCount: head.n,
       headHash: head.hash,
+    },
+  }
+}
+
+/**
+ * Validates any existing `audit-summary.json` against the verified restored chain so a cut at the
+ * end of the log is caught on resume as well as by the eval reader.
+ * @param {unknown} rawSummary
+ * @param {import('./chain.js').VerifiedChain} verified
+ */
+export function verifySummary(rawSummary, verified) {
+  if (rawSummary === undefined) return
+  if (!isPlainObject(rawSummary)) throw new Error('existing audit-summary.json is not an object')
+  if (rawSummary['sessionId'] !== verified.sessionId) {
+    throw new Error(`existing audit-summary.json belongs to session ${String(rawSummary['sessionId'])}, not ${verified.sessionId}`)
+  }
+  const ledger = rawSummary['ledger']
+  if (!isPlainObject(ledger)) throw new Error('existing audit-summary.json is missing ledger metadata')
+  if (ledger['recordCount'] !== verified.recordCount || ledger['headHash'] !== verified.headHash) {
+    throw new Error(
+      `ledger mismatch on resume: summary expects ${String(ledger['recordCount'])} records (${String(ledger['headHash'])}), ` +
+      `session log verified ${String(verified.recordCount)} (${verified.headHash})`,
+    )
+  }
+}
+
+/**
+ * Creates a session ledger that owns the chain head and summary fold together so they can never
+ * drift, and commits state only after persistence or resume verification succeeds.
+ * @param {SessionLedgerOptions} options
+ * @returns {SessionLedger}
+ */
+export function createSessionLedger(options) {
+  const { sessionId, profile, cwd, forbiddenValues } = options
+  let head = initialHead(sessionId)
+  let fold = createRunFold(sessionId, profile)
+
+  return {
+    record(kind, data, persistFn) {
+      const { record, head: nextHead } = append(head, kind, data, { forbiddenValues })
+      const seq = persistFn(`${RECORD_PREFIX}${kind}`, record)
+      // Only advance the head and summary after persistence succeeds.
+      head = nextHead
+      foldLedgerRecord(fold, kind, record)
+      return { seq, record }
+    },
+    observeEvent(event) {
+      foldSessionEvent(fold, event)
+    },
+    restore(existingEvents, pluginRecordOf, existingSummary) {
+      /** @type {Array<{ type: string, data: unknown }>} */
+      const existingLedger = []
+      const nextFold = createRunFold(sessionId, profile)
+      for (const ev of existingEvents) {
+        foldSessionEvent(nextFold, ev)
+        const pluginRec = pluginRecordOf(ev)
+        if (pluginRec !== undefined && kindFromRecordType(pluginRec.type) !== undefined) {
+          existingLedger.push({ type: pluginRec.type, data: pluginRec.data })
+        }
+      }
+
+      const verified = verify(sessionId, existingLedger)
+      verifySummary(existingSummary, verified)
+
+      for (const rec of verified.records) {
+        foldLedgerRecord(nextFold, rec.kind, rec.fields)
+      }
+
+      head = { sessionId, n: verified.recordCount, hash: verified.headHash }
+      fold = nextFold
+      return verified
+    },
+    getHead() {
+      return head
+    },
+    getSummary() {
+      return buildSummary(fold, head)
+    },
+    flush(sessionsRoot, fallbackCwd) {
+      const dir = sessionDirFor(sessionsRoot, cwd ?? fallbackCwd, sessionId)
+      return writeSummaryFile(dir, buildSummary(fold, head))
     },
   }
 }

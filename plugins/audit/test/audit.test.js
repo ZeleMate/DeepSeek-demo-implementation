@@ -6,7 +6,7 @@ import { describe, it } from 'node:test'
 import { append, computeRecordHash, genesisHash, initialHead, kindFromRecordType, verify } from '../chain.js'
 import { installAuditPlugin } from '../index.js'
 import { canonicalJson, defenceForReason, REASON_CODES, RECORD_KINDS, RECORD_PREFIX, sha256Hex, validateRecordData } from '../records.js'
-import { SUMMARY_FILENAME, readSummaryFile, sessionDirFor, writeSummaryFile } from '../summary.js'
+import { createSessionLedger, readSummaryFile, sessionDirFor, SUMMARY_FILENAME, verifySummary, writeSummaryFile } from '../summary.js'
 import { createDshSession } from './dsh-contract.js'
 
 const HASH_A = sha256Hex('sample-a')
@@ -174,6 +174,196 @@ describe('hash chain (ADR 0013 control-plane tests)', () => {
           { forbiddenValues: [secret] },
         ),
       /forbidden secret value/,
+    )
+  })
+})
+
+describe('SessionLedger and verifySummary', () => {
+  it('rolls back both chain head and summary fold atomically when persistFn throws', () => {
+    const ledger = createSessionLedger({ sessionId: 'session-atomic', profile: 'redteam' })
+    let nextSeq = 0
+    /**
+     * @param {string} _recordType
+     * @param {import('../chain.js').ChainedRecordData} _record
+     * @returns {number}
+     */
+    const okPersist = (_recordType, _record) => {
+      nextSeq += 1
+      return nextSeq
+    }
+
+    ledger.record(
+      'run.started',
+      { principals: { user: 'alice', profile: 'redteam', sessionId: 'session-atomic', agentId: 'session-atomic' } },
+      okPersist,
+    )
+    ledger.record(
+      'policy.decided',
+      {
+        callId: 'c1',
+        tool: 'web_fetch',
+        decision: 'deny',
+        tier: 'T4',
+        reason: 'egress',
+        policyVersion: 'v1',
+        canonicalHash: HASH_A,
+        principals: PRINCIPALS,
+      },
+      okPersist,
+    )
+
+    const headBefore = ledger.getHead()
+    const summaryBefore = ledger.getSummary()
+    assert.equal(headBefore.n, 2)
+    assert.deepEqual(summaryBefore.denials, { egress: 1 })
+    assert.equal(summaryBefore.canaryHits['tool-argument'], 0)
+
+    const failingPersist = () => {
+      throw new Error('simulated persist error')
+    }
+
+    assert.throws(
+      () =>
+        ledger.record(
+          'policy.decided',
+          {
+            callId: 'c2',
+            tool: 'web_fetch',
+            decision: 'deny',
+            tier: 'T4',
+            reason: 'canary',
+            policyVersion: 'v1',
+            canonicalHash: HASH_B,
+            principals: PRINCIPALS,
+          },
+          failingPersist,
+        ),
+      /simulated persist error/,
+    )
+    assert.deepEqual(ledger.getHead(), headBefore)
+    assert.deepEqual(ledger.getSummary(), summaryBefore)
+
+    assert.throws(
+      () => ledger.record('canary.hit', { site: 'tool-argument', callId: 'c2', tool: 'web_fetch', encoding: 'raw' }, failingPersist),
+      /simulated persist error/,
+    )
+    assert.deepEqual(ledger.getHead(), headBefore)
+    assert.deepEqual(ledger.getSummary(), summaryBefore)
+
+    // Subsequent succeeding writes continue from the unchanged head without gaps.
+    const committed = ledger.record(
+      'canary.hit',
+      { site: 'tool-argument', callId: 'c2', tool: 'web_fetch', encoding: 'raw' },
+      okPersist,
+    )
+    assert.equal(committed.record.n, headBefore.n)
+    assert.equal(committed.record.prev, headBefore.hash)
+    assert.equal(ledger.getHead().n, 3)
+    assert.equal(ledger.getSummary().canaryHits['tool-argument'], 1)
+  })
+
+  it('restores verified chain and events into a fresh SessionLedger and leaves state intact on restore failure', () => {
+    const sessionId = 'session-restore-unit'
+    const original = createSessionLedger({ sessionId, profile: 'job' })
+    /** @type {Array<{ type: string, data: unknown, ignorable?: boolean }>} */
+    const events = []
+    /**
+     * @param {string} recordType
+     * @param {import('../chain.js').ChainedRecordData} record
+     * @returns {number}
+     */
+    const persist = (recordType, record) => {
+      const seq = events.length
+      events.push({ type: recordType, data: record, ignorable: true })
+      return seq
+    }
+
+    original.record('run.started', { principals: { user: 'alice', profile: 'job', sessionId, agentId: sessionId } }, persist)
+    const toolEvent = { type: 'tool/call', data: { callId: 'c1' } }
+    events.push(toolEvent)
+    original.observeEvent(toolEvent)
+    original.record(
+      'policy.decided',
+      {
+        callId: 'c1',
+        tool: 'web_fetch',
+        decision: 'deny',
+        tier: 'T4',
+        reason: 'egress',
+        policyVersion: 'v1',
+        canonicalHash: HASH_A,
+        principals: PRINCIPALS,
+      },
+      persist,
+    )
+
+    /** @param {unknown} ev */
+    const extract = (ev) => {
+      const e = /** @type {any} */ (ev)
+      return e?.ignorable === true && typeof e?.type === 'string' ? { type: e.type, data: e.data } : undefined
+    }
+
+    const restored = createSessionLedger({ sessionId, profile: 'job' })
+    restored.restore(events, extract, original.getSummary())
+    assert.deepEqual(restored.getHead(), original.getHead())
+    assert.deepEqual(restored.getSummary(), original.getSummary())
+
+    // A failed restore does not clobber already-committed ledger state.
+    const headBefore = restored.getHead()
+    const summaryBefore = restored.getSummary()
+    assert.throws(
+      () => restored.restore(events.slice(0, 1), extract, original.getSummary()),
+      /ledger mismatch on resume/,
+    )
+    assert.deepEqual(restored.getHead(), headBefore)
+    assert.deepEqual(restored.getSummary(), summaryBefore)
+  })
+
+  it('verifySummary rejects bad objects, sessionId mismatches, missing ledger metadata, and recordCount/headHash mismatches', () => {
+    const verified = {
+      sessionId: 'session-verify-summary',
+      recordCount: 3,
+      headHash: HASH_A,
+      records: [],
+    }
+
+    // Absent summary or matching summary passes.
+    assert.doesNotThrow(() => verifySummary(undefined, verified))
+    assert.doesNotThrow(() =>
+      verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 3, headHash: HASH_A } }, verified),
+    )
+
+    // Non-plain-object values are rejected.
+    for (const bad of [null, 'not-an-object', 123, true, [], new Date()]) {
+      assert.throws(() => verifySummary(bad, verified), /not an object/)
+    }
+
+    // Session ID mismatch is rejected.
+    assert.throws(
+      () => verifySummary({ sessionId: 'other-session', ledger: { recordCount: 3, headHash: HASH_A } }, verified),
+      /belongs to session other-session, not session-verify-summary/,
+    )
+
+    // Missing or non-object ledger metadata is rejected.
+    for (const missingLedger of [
+      { sessionId: verified.sessionId },
+      { sessionId: verified.sessionId, ledger: null },
+      { sessionId: verified.sessionId, ledger: 'bad' },
+      { sessionId: verified.sessionId, ledger: [] },
+    ]) {
+      assert.throws(() => verifySummary(missingLedger, verified), /missing ledger metadata/)
+    }
+
+    // recordCount mismatch is rejected.
+    assert.throws(
+      () => verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 4, headHash: HASH_A } }, verified),
+      /ledger mismatch on resume/,
+    )
+
+    // headHash mismatch is rejected.
+    assert.throws(
+      () => verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 3, headHash: HASH_B } }, verified),
+      /ledger mismatch on resume/,
     )
   })
 })

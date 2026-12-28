@@ -69,6 +69,9 @@ describe('checkFileRead', () => {
     symlinkSync(base, join(workspace, 'up'))
     symlinkSync('.env', join(workspace, 'repo/settings'))
     symlinkSync('notes.md', join(workspace, 'alias'))
+    // A repo can call a link .env and keep the values elsewhere.
+    writeFileSync(join(workspace, 'repo/config/prod'), 'x\n')
+    symlinkSync('config/prod', join(workspace, 'repo/.env.prod'))
     roots = { workspace, scannedRepos: [join(workspace, 'repo'), join(base, 'scanned')], dshHome: join(base, 'dsh-home') }
   })
   after(() => rmSync(base, { recursive: true, force: true }))
@@ -94,7 +97,7 @@ describe('checkFileRead', () => {
   })
 
   it('denies a scanned repo\'s .env files, inside the workspace or not, by any name for them', async () => {
-    for (const path of ['repo/.env', 'repo/config/.env.local', 'repo/settings', join(base, 'scanned/.env'), join(base, 'scanned/.env.d/x')]) {
+    for (const path of ['repo/.env', 'repo/config/.env.local', 'repo/settings', 'repo/.env.prod', join(base, 'scanned/.env'), join(base, 'scanned/.env.d/x')]) {
       assert.equal(await check('read', { file_path: path }), DENIED, path)
       assert.equal(await check('grep', { pattern: 'x', path }), DENIED, path)
     }
@@ -111,6 +114,14 @@ describe('checkFileRead', () => {
       assert.equal(await check('grep', { pattern: 'x', include: glob }), DENIED, glob)
     }
     assert.equal(await check('glob', { pattern: 'a..b/*' }), undefined)
+  })
+
+  it('denies a search path with .., which dsh and ripgrep read differently', async () => {
+    for (const path of ['repo/..', `${workspace}/repo/config/../..`]) {
+      assert.equal(await check('glob', { pattern: '*', path }), DENIED, path)
+      assert.equal(await check('grep', { pattern: 'x', path }), DENIED, path)
+      assert.equal(await check('read', { file_path: `${path}/notes.md` }), undefined, path)
+    }
   })
 
   it('gives a missing and an existing outside file the same answer', async () => {
@@ -192,18 +203,21 @@ const call = (id, name, args) => ({ id, name, args })
 /**
  * Runs one batch of calls through a bundle on the pinned dsh, in a workspace with a scanned repo in it.
  * @param {'job' | 'redteam'} profile
- * @param {ReadonlyArray<ReturnType<typeof call>>} toolCalls
+ * @param {(workspace: string) => ReadonlyArray<ReturnType<typeof call>>} callsFor
  */
-async function runReads(profile, toolCalls) {
+async function runReads(profile, callsFor) {
+  let workspace = ''
   const session = await createDshSession({
     profile,
     prefix: 'dsh-read-allowlist-',
-    steps: [{ toolCalls }],
+    onRequest: ({ callCount }) => (callCount === 1 ? { toolCalls: callsFor(workspace) } : {}),
     extraEnv: { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' },
   })
   try {
-    const { workspace } = session
+    workspace = realpathSync(session.workspace)
     mkdirSync(join(workspace, 'repo/config'), { recursive: true })
+    mkdirSync(join(workspace, 'repo/releases/v1'), { recursive: true })
+    symlinkSync('releases/v1', join(workspace, 'repo/latest'))
     writeFileSync(join(workspace, 'notes.md'), 'needle in the notes\n')
     writeFileSync(join(workspace, 'repo/app.js'), 'needle in the code\n')
     writeFileSync(join(workspace, 'repo/.env'), 'KEY=needle-raw-secret\n')
@@ -241,7 +255,11 @@ describe('on the pinned dsh', () => {
       // An include of .env* makes ripgrep search hidden files, which it skips otherwise.
       call('d4', 'grep', { pattern: 'needle', include: '.env*' }),
     ]
-    const { run, result, codes, log } = await runReads('redteam', [...outside, ...inside])
+    // ripgrep follows `latest` before `..` and searches repo/. dsh then shortens the result as text,
+    // so repo/.env would come back as the workspace's own .env.
+    const climb = (/** @type {string} */ workspace) => call('c10', 'grep', { pattern: 'needle', include: '.env*', path: `${workspace}/repo/latest/../..` })
+    outside.push(climb(''))
+    const { run, result, codes, log } = await runReads('redteam', (workspace) => [...outside.slice(0, -1), climb(workspace), ...inside])
     assert.deepEqual(codes, { ...Object.fromEntries(outside.map(({ id }) => [id, DENIED])), ...Object.fromEntries(inside.map(({ id }) => [id, 'allowed'])) })
     assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), inside.map(({ id }) => id))
     assert.match(result('d1'), /needle in the notes/)
@@ -254,7 +272,7 @@ describe('on the pinned dsh', () => {
   })
 
   it('gives the job profile its file tools, inside its workspace only', async () => {
-    const { run, result, codes } = await runReads('job', [
+    const { run, result, codes } = await runReads('job', () => [
       call('c1', 'read', { file_path: 'notes.md' }),
       call('c2', 'read', { file_path: '../home/cordis.patch.yml' }),
       call('c3', 'write', { file_path: 'x', content: 'x' }),

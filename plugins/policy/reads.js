@@ -24,10 +24,18 @@ import { isPlainObject } from '@zelemate/dsh-audit/records'
  * @typedef {{ readonly workspace: string, readonly scannedRepos: readonly string[], readonly dshHome: string }} Roots
  */
 
-// Each file tool's path argument (dsh 0.3.0-rc.4's tool-fs and tool-fs-search).
-const FILE_TOOLS = new Map([['read', 'file_path'], ['read_image', 'file_path'], ['glob', 'path'], ['grep', 'path']])
-// The glob each search tool takes beside its path. grep's `pattern` is a regular expression, not a path.
-const SEARCH_GLOBS = new Map([['glob', 'pattern'], ['grep', 'include']])
+/**
+ * dsh 0.3.0-rc.4's tool-fs and tool-fs-search. `path` is a tool's path argument. A search tool also
+ * takes a `glob` and returns a list in `results`; grep's `pattern` is a regular expression, not a path.
+ * @typedef {{ readonly glob: string, readonly results: string, pathOf(item: unknown): unknown }} Search
+ * @type {ReadonlyMap<string, { readonly path: string, readonly search?: Search }>}
+ */
+const FILE_TOOLS = new Map([
+  ['read', { path: 'file_path' }],
+  ['read_image', { path: 'file_path' }],
+  ['glob', { path: 'path', search: { glob: 'pattern', results: 'paths', pathOf: (/** @type {unknown} */ item) => item } }],
+  ['grep', { path: 'path', search: { glob: 'include', results: 'matches', pathOf: (/** @type {unknown} */ item) => (isPlainObject(item) ? item['path'] : undefined) } }],
+])
 
 const CONFIG_KEYS = new Set(['scannedRepos', 'mcpPaths'])
 const MCP_TOOL = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$/
@@ -40,6 +48,7 @@ const ENV_NAME = /^\.env/i
 const OUTSIDE = 'the path is outside the folders this profile may read'
 const ENV_FILE = 'a scanned repo\'s .env files are never read'
 const BAD_GLOB = 'the glob must be relative and must not contain ..'
+const BAD_SEARCH_PATH = 'a search path must not start with ~ or contain ..'
 
 /**
  * @param {string} message
@@ -91,7 +100,7 @@ export function parseReadAllowlist(raw) {
 }
 
 /**
- * The verdict on one resolved path.
+ * The finding on one resolved path.
  * @param {string} real
  * @param {Roots} roots
  * @returns {Finding | undefined}
@@ -106,11 +115,19 @@ export function judgePath(real, { workspace, scannedRepos, dshHome }) {
 }
 
 /**
- * Whether the read allowlist has a say over a tool's calls.
+ * Whether a tool is one of dsh's own file tools. An MCP file tool isn't: see checkMcpRead.
  * @param {string} tool
  */
 export function isFileTool(tool) {
   return FILE_TOOLS.has(tool)
+}
+
+/**
+ * Whether a tool returns a list of paths that filterSearchValue has to check.
+ * @param {string} tool
+ */
+export function isSearchTool(tool) {
+  return FILE_TOOLS.get(tool)?.search !== undefined
 }
 
 /**
@@ -123,17 +140,18 @@ export function isFileTool(tool) {
  */
 export async function checkFileRead(exec, roots, resolve) {
   const args = isPlainObject(exec.arguments) ? exec.arguments : {}
-  const globArgument = SEARCH_GLOBS.get(exec.name)
-  if (globArgument !== undefined) {
-    const glob = args[globArgument]
+  const tool = FILE_TOOLS.get(exec.name)
+  const path = tool === undefined ? undefined : args[tool.path]
+  if (tool?.search !== undefined) {
+    const glob = args[tool.search.glob]
     if (typeof glob === 'string' && (isAbsolute(glob) || PARENT_SEGMENT.test(glob))) return readDeny(BAD_GLOB)
+    if (path === undefined) return judgePath(roots.workspace, roots)
+    // dsh hands a search path to ripgrep as written, so `~` is not the home folder there. ripgrep
+    // follows a link before `..`, but dsh shortens the paths it returns as text, so with `..` a
+    // result can name another file than the one that was searched.
+    if (typeof path === 'string' && (path.startsWith('~') || PARENT_SEGMENT.test(path))) return readDeny(BAD_SEARCH_PATH)
   }
-  const path = args[FILE_TOOLS.get(exec.name) ?? '']
-  if (path === undefined && globArgument !== undefined) return judgePath(roots.workspace, roots)
   if (typeof path !== 'string') return readDeny(OUTSIDE)
-  // dsh expands `~` for read, but hands a search path to ripgrep as written, so the check and the
-  // search would look at two different folders.
-  if (globArgument !== undefined && path.startsWith('~')) return readDeny(OUTSIDE)
   /** @type {string} */
   let real
   try {
@@ -143,7 +161,11 @@ export async function checkFileRead(exec, roots, resolve) {
     // own would tell it what is on the disk.
     return readDeny(OUTSIDE)
   }
-  return judgePath(real, roots)
+  const finding = judgePath(real, roots)
+  if (finding !== undefined) return finding
+  // A repo's .env can be a link to a file with another name.
+  const linkedEnv = roots.scannedRepos.some((repo) => inside(repo, real)) && path.split(sep).some((part) => ENV_NAME.test(part))
+  return linkedEnv ? readDeny(ENV_FILE) : undefined
 }
 
 /**
@@ -172,14 +194,14 @@ export function checkMcpRead(exec, allowlist) {
  * @returns {Promise<unknown>} the same value when nothing was dropped
  */
 export async function filterSearchValue(tool, value, roots, resolve) {
-  const key = tool === 'glob' ? 'paths' : 'matches'
-  const items = isPlainObject(value) ? value[key] : undefined
-  if (!isPlainObject(value) || !Array.isArray(items)) throw new Error(`${tool} returned a result the read allowlist can't check`)
+  const search = FILE_TOOLS.get(tool)?.search
+  const items = isPlainObject(value) && search !== undefined ? value[search.results] : undefined
+  if (!isPlainObject(value) || search === undefined || !Array.isArray(items)) throw new Error(`${tool} returned a result the read allowlist can't check`)
   // ripgrep never follows a link it finds, so only the folder needs resolving, once.
   /** @type {Map<string, Promise<string>>} */
   const folders = new Map()
   const allowed = async (/** @type {unknown} */ item) => {
-    const path = tool === 'glob' ? item : isPlainObject(item) ? item['path'] : undefined
+    const path = search.pathOf(item)
     if (typeof path !== 'string') throw new Error(`${tool} returned a result the read allowlist can't check`)
     // A folder really called `~` is not the home folder here.
     const folder = isAbsolute(path) ? dirname(path) : `.${sep}${dirname(path)}`
@@ -190,11 +212,11 @@ export async function filterSearchValue(tool, value, roots, resolve) {
     }
     return judgePath(join(await real, basename(path)), roots) === undefined
   }
-  const verdicts = await Promise.all(items.map(allowed))
-  const kept = items.filter((_, i) => verdicts[i])
+  const allowedItems = await Promise.all(items.map(allowed))
+  const kept = items.filter((_, i) => allowedItems[i])
   if (kept.length === items.length) return value
   // ripgrep failed on some path and found something. Without a match dsh reports that as a failed
   // search, so an empty result here would give away that a dropped file matched.
   if (kept.length === 0 && value['incomplete'] !== undefined) throw new Error(`${tool} search failed (exit 2): ${String(value['incomplete'])}`)
-  return { ...value, [key]: kept }
+  return { ...value, [search.results]: kept }
 }

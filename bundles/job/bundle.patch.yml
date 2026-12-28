@@ -198,7 +198,8 @@
         maxToolCallsPerTurn: 20
         # The job profile makes no outbound tool calls (#64, ADR 0003).
         egressAllowlist: []
-        # The file tools read the workspace only, until a job names the repo it scans (M7).
+        # The file tools read the workspace only, until a job names the repo it scans (M7). A repo
+        # copied into the workspace would count as the workspace, .env* files included.
         readAllowlist:
           scannedRepos: []
           mcpPaths: {}

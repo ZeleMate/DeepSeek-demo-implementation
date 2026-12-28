@@ -13,7 +13,7 @@ import { currentUser } from '@zelemate/dsh-audit'
 import { canonicalJson, isPlainObject, REASON_CODES, sha256Hex } from '@zelemate/dsh-audit/records'
 import { decide, isTier, parsePolicy, tierFor } from './decide.js'
 import { checkEgress } from './egress.js'
-import { checkFileRead, checkMcpRead, filterSearchValue, isFileTool } from './reads.js'
+import { checkFileRead, checkMcpRead, filterSearchValue, isFileTool, isSearchTool } from './reads.js'
 
 export const name = 'zelemate-policy'
 export const inject = ['audit', 'fs', 'sessions', 'tools', 'workingDirectory']
@@ -291,7 +291,7 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   // sees a dropped line. A throw fails the call.
   ctx.on('tools/execute', async (/** @type {ToolExecutionLike} */ exec, /** @type {() => Promise<ToolResultLike>} */ next) => {
     const result = await next()
-    if (result.isError || (exec.name !== 'glob' && exec.name !== 'grep')) return result
+    if (result.isError || !isSearchTool(exec.name)) return result
     const { roots, resolve } = await readScope(exec)
     const value = await filterSearchValue(exec.name, result.value, roots, resolve)
     // dsh renders a replaced value again and ignores the old text.

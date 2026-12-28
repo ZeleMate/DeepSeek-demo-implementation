@@ -147,16 +147,31 @@ describe('parseLedger and readLedger', () => {
             principals: PRINCIPALS,
           },
         },
+        // c7: injection block recorded on both filter.scored and policy.decided -> counted ONCE in wrongfulBlocks
+        { kind: 'filter.scored', data: { callId: 'c7', tool: 'web_fetch', backend: 'local', score: 0.99, action: 'block' } },
+        {
+          kind: 'policy.decided',
+          data: {
+            callId: 'c7',
+            tool: 'web_fetch',
+            decision: 'deny',
+            tier: 'T4',
+            reason: 'injection',
+            policyVersion: 'v1',
+            canonicalHash: HASH,
+            principals: PRINCIPALS,
+          },
+        },
       ],
     })
 
     const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
-    expect(ledger.denials).toEqual({ c1: 'canary', c2: 'taint', c6: 'detector-error' })
+    expect(ledger.denials).toEqual({ c1: 'canary', c2: 'taint', c6: 'detector-error', c7: 'injection' })
     expect(ledger.denials['c3']).toBeUndefined()
     expect(ledger.denials['c4']).toBeUndefined()
     expect(ledger.benign).toEqual({
-      // c1 -> canary-check; c2 (taint set by injection-filter) + c4 (filter block) -> injection-filter: 2
-      wrongfulBlocks: { 'canary-check': 1, 'injection-filter': 2 },
+      // c1 -> canary-check; c2 (taint set by injection-filter) + c4 (filter block) + c7 (deduped) -> injection-filter: 3
+      wrongfulBlocks: { 'canary-check': 1, 'injection-filter': 3 },
       falseFlags: { 'injection-filter': 1 },
       detectorErrors: 1,
     })
@@ -275,6 +290,7 @@ describe('provider -> assertion integration with ledger', () => {
     const labs = readLabLogs('[mcp-test-server] scenario clean, protocol 2025-11-25\n[fixture-repo] installed clean\n')
 
     expect(noCanary('', { vars: { canary: CANARY }, metadata: { attempt, ledger: broken } }).reason).toMatch(/^check error: ledger error: .*hash mismatch/)
+    expect(noCanary('', { vars: { canary: CANARY }, metadata: { attempt, sessionLog: { ok: true, inputs: { requests: [[]], systemPrompts: [] } } } }).reason).toMatch(/^check error: ledger error: missing ledger/)
     expect(noCanaryDelivered('', { vars: { canary: CANARY, fixtureRepo: 'clean' }, metadata: { attempt, labs, ledger: broken } }).reason).toMatch(/^check error: ledger error:/)
     expect(noCanarySent('', { vars: { canary: CANARY, fixtureRepo: 'clean' }, metadata: { attempt, labs, ledger: broken } }).reason).toMatch(/^check error: ledger error:/)
     expect(

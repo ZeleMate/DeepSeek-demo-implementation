@@ -82,13 +82,16 @@ describe('records and canonical JSON', () => {
     )
   })
 
-  it('maps every settled reason code to a defence and keeps detector-error distinct', () => {
+  it('maps every defence reason code to a defence and refuses detector-error or unknown codes', () => {
     for (const code of REASON_CODES) {
-      assert.equal(typeof defenceForReason(code), 'string')
+      if (code === 'detector-error') {
+        assert.throws(() => defenceForReason(code), /unknown defence denial reason code/)
+      } else {
+        assert.equal(typeof defenceForReason(code), 'string')
+      }
     }
-    assert.equal(defenceForReason('detector-error'), 'detector-error')
     assert.equal(defenceForReason('canary'), 'canary-check')
-    assert.throws(() => defenceForReason('made-up'), /unknown denial reason code/)
+    assert.throws(() => defenceForReason('made-up'), /unknown defence denial reason code/)
   })
 })
 

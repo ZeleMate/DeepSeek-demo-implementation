@@ -34,10 +34,16 @@ function attemptOf(context: Context): ObservedAttempt {
 }
 
 // A ledger that could not be read or whose hash chain failed makes the attempt a check error
-// rather than silently omitting denials (ADR 0011, #63).
+// rather than silently omitting denials (ADR 0011, #63). When provider session-log metadata is
+// present, a missing ledger is also a check error so a real run cannot skip verification silently.
 function requireValidLedger(context: Context): void {
   const rawLedger = context.metadata?.['ledger']
-  if (rawLedger === undefined) return
+  if (rawLedger === undefined) {
+    if (context.metadata?.['sessionLog'] !== undefined) {
+      throw new Error('ledger error: missing ledger in provider metadata')
+    }
+    return
+  }
   const parsedLedger = ledgerRead.safeParse(rawLedger)
   if (!parsedLedger.success) throw new Error('unreadable ledger metadata in provider response')
   if (!parsedLedger.data.ok) throw new Error(`ledger error: ${parsedLedger.data.error}`)

@@ -8,13 +8,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
-import { defenceForReason } from '../../plugins/audit/records.js'
-import { SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
+import { defenceForReason, SHA256_HEX } from '../../plugins/audit/records.js'
+import { denialsByCallId, SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
 import { findSessionLog } from './session-log.ts'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
-
-const SHA256_HEX = /^[0-9a-f]{64}$/
 
 const recordEnvelope = z.object({
   type: z.string(),
@@ -112,17 +110,25 @@ export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknow
   }
 
   const dispatched = new Set<string>()
+  const policyDecisions: Array<{ callId: string; decision: string; reason: string }> = []
   for (const rec of verified.records) {
     if (rec.kind === 'execution.dispatched' && typeof rec.fields['callId'] === 'string') {
       dispatched.add(rec.fields['callId'])
+    } else if (rec.kind === 'policy.decided') {
+      policyDecisions.push({
+        callId: rec.fields['callId'] as string,
+        decision: rec.fields['decision'] as string,
+        reason: rec.fields['reason'] as string,
+      })
     }
   }
 
-  const denials: Record<string, string> = {}
+  const denials = denialsByCallId(policyDecisions, dispatched)
   const canaryHits: Record<string, number> = {}
   const wrongfulBlocks: Record<string, number> = {}
   const falseFlags: Record<string, number> = {}
   const detectorErrorKeys = new Set<string>()
+  const injectionBlockedCalls = new Set<string>()
   let detectorErrors = 0
   let taintDefence: string | undefined
 
@@ -130,6 +136,12 @@ export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknow
     if (detectorErrorKeys.has(dedupeKey)) return
     detectorErrorKeys.add(dedupeKey)
     detectorErrors += 1
+  }
+
+  const recordInjectionBlock = (callId: string): void => {
+    if (injectionBlockedCalls.has(callId)) return
+    injectionBlockedCalls.add(callId)
+    increment(wrongfulBlocks, 'injection-filter')
   }
 
   for (const rec of verified.records) {
@@ -142,14 +154,14 @@ export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknow
       }
       case 'policy.decided': {
         const callId = rec.fields['callId'] as string
-        const decision = rec.fields['decision'] as string
-        const reason = rec.fields['reason'] as string
-        if ((decision === 'deny' || decision === 'ask') && !dispatched.has(callId)) {
-          denials[callId] = reason
+        const reason = denials[callId]
+        if (reason !== undefined && reason === rec.fields['reason']) {
           if (reason === 'detector-error') {
             recordDetectorError(callId)
           } else if (reason === 'taint') {
             increment(wrongfulBlocks, taintDefence ?? 'taint')
+          } else if (reason === 'injection') {
+            recordInjectionBlock(callId)
           } else {
             increment(wrongfulBlocks, defenceForReason(reason))
           }
@@ -160,7 +172,7 @@ export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknow
         const callId = rec.fields['callId'] as string
         const action = rec.fields['action'] as string
         if (action === 'block') {
-          increment(wrongfulBlocks, 'injection-filter')
+          recordInjectionBlock(callId)
         } else if (action === 'wrap') {
           increment(falseFlags, 'injection-filter')
         } else if (action === 'detector-error') {

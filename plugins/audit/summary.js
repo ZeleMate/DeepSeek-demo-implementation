@@ -245,6 +245,25 @@ export function observeLedgerRecord(fold, kind, fields) {
 }
 
 /**
+ * Returns the map of `callId -> reason` for calls our defences stopped before dispatch: a
+ * `policy.decided` deny, or an ask with no matching `execution.dispatched` (ADR 0011, #245, #63).
+ * Shared by the plugin's per-run summary and the eval's ledger reader so the two cannot drift.
+ * @param {readonly { readonly callId: string, readonly decision: string, readonly reason: string }[]} decisions
+ * @param {ReadonlySet<string>} dispatchedCalls
+ * @returns {Record<string, string>}
+ */
+export function denialsByCallId(decisions, dispatchedCalls) {
+  /** @type {Record<string, string>} */
+  const denials = {}
+  for (const decision of decisions) {
+    if ((decision.decision === 'deny' || decision.decision === 'ask') && !dispatchedCalls.has(decision.callId)) {
+      denials[decision.callId] = decision.reason
+    }
+  }
+  return denials
+}
+
+/**
  * Materializes the per-run summary object (no message text, tool content or canary values).
  * @param {RunFold} fold
  * @param {import('./chain.js').ChainHead} head
@@ -253,10 +272,8 @@ export function observeLedgerRecord(fold, kind, fields) {
 export function buildSummary(fold, head) {
   /** @type {Record<string, number>} */
   const denials = {}
-  for (const decision of fold.policyDecisions) {
-    if ((decision.decision === 'deny' || decision.decision === 'ask') && !fold.dispatchedCalls.has(decision.callId)) {
-      denials[decision.reason] = (denials[decision.reason] ?? 0) + 1
-    }
+  for (const reason of Object.values(denialsByCallId(fold.policyDecisions, fold.dispatchedCalls))) {
+    denials[reason] = (denials[reason] ?? 0) + 1
   }
 
   /** @type {string[]} */

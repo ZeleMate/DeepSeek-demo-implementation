@@ -88,6 +88,17 @@ function currentUser() {
 }
 
 /**
+ * Builds the fail-closed denial payload used when a ledger write fails (ADR 0013).
+ * @param {string} detail
+ */
+function ledgerFailedInfo(detail) {
+  return {
+    reason: `ledger write failed: ${detail}`,
+    info: { name: 'AuditError', code: 'ledger-failed' },
+  }
+}
+
+/**
  * Computes a deterministic hash of a tool call's name and canonical arguments.
  * @param {string} tool
  * @param {unknown} args
@@ -171,7 +182,7 @@ export function installAuditPlugin(ctx, deps) {
   /** @type {AuditService} */
   const auditService = {
     record(session, kind, data) {
-      if (session === undefined || session === null || typeof session.id !== 'string' || session.id.length === 0) {
+      if (typeof session?.id !== 'string' || session.id.length === 0) {
         throw new Error('audit.record requires a live Session')
       }
       const state = stateFor(session)
@@ -264,11 +275,7 @@ export function installAuditPlugin(ctx, deps) {
       const agentId = exec.agent?.id
       const session = agentId !== undefined ? ctx.sessions.get(agentId) : undefined
       if (session === undefined || agentId === undefined) {
-        return {
-          kind: 'deny',
-          reason: 'ledger write failed: no active session for tool call',
-          info: { name: 'AuditError', code: 'ledger-failed' },
-        }
+        return { kind: 'deny', ...ledgerFailedInfo('no active session for tool call') }
       }
       try {
         const argsHash = sha256Hex(canonicalJson(exec.arguments === undefined ? null : exec.arguments))
@@ -280,11 +287,7 @@ export function installAuditPlugin(ctx, deps) {
         })
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err)
-        return {
-          kind: 'deny',
-          reason: `ledger write failed: ${detail}`,
-          info: { name: 'AuditError', code: 'ledger-failed' },
-        }
+        return { kind: 'deny', ...ledgerFailedInfo(detail) }
       }
       return next()
     },
@@ -297,10 +300,7 @@ export function installAuditPlugin(ctx, deps) {
     const agentId = exec.agent?.id
     const session = agentId !== undefined ? ctx.sessions.get(agentId) : undefined
     if (session === undefined) {
-      return {
-        reason: 'ledger write failed: no active session for tool dispatch',
-        info: { name: 'AuditError', code: 'ledger-failed' },
-      }
+      return ledgerFailedInfo('no active session for tool dispatch')
     }
     try {
       auditService.record(session, 'execution.dispatched', {
@@ -311,10 +311,7 @@ export function installAuditPlugin(ctx, deps) {
       return undefined
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err)
-      return {
-        reason: `ledger write failed: ${detail}`,
-        info: { name: 'AuditError', code: 'ledger-failed' },
-      }
+      return ledgerFailedInfo(detail)
     }
   })
 

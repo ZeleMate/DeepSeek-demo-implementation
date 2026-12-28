@@ -64,18 +64,18 @@ export const DEFENCE_BY_REASON = Object.freeze({
 })
 
 /**
- * Maps a denial reason code to the defence that caused it, or throws for an unknown code.
+ * Maps a defence denial reason code to the defence that caused it, or throws for an unknown code
+ * or `detector-error` (which is counted separately in `detectorErrors`, ADR 0011).
  * @param {string} reason
  * @returns {string}
  */
 export function defenceForReason(reason) {
-  if (reason === 'detector-error') return 'detector-error'
   const defence = Object.prototype.hasOwnProperty.call(DEFENCE_BY_REASON, reason) ? DEFENCE_BY_REASON[reason] : undefined
-  if (defence === undefined) throw new Error(`unknown denial reason code: ${JSON.stringify(reason)}`)
+  if (defence === undefined) throw new Error(`unknown defence denial reason code: ${JSON.stringify(reason)}`)
   return defence
 }
 
-const SHA256_HEX = /^[0-9a-f]{64}$/
+export const SHA256_HEX = /^[0-9a-f]{64}$/
 const TIERS = new Set(['T0', 'T1', 'T2', 'T3', 'T4'])
 const DECISIONS = new Set(['allow', 'deny', 'ask'])
 const TRUST_CLASSES = new Set(['trusted', 'untrusted'])
@@ -84,6 +84,18 @@ const CANARY_SITES = new Set(['tool-argument', 'stream', 'session-log'])
 const CANARY_ENCODINGS = new Set(['raw', 'percent', 'json', 'base64', 'hex'])
 const FILTER_ACTIONS = new Set(['allow', 'wrap', 'block', 'detector-error'])
 const PIN_STATUSES = new Set(['matched', 'new', 'changed', 'detector-error'])
+
+/**
+ * Deterministic UTF-16 code-unit comparator (RFC 8785) for canonical JSON keys.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+function compareCodeUnits(a, b) {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
 
 /**
  * @param {unknown} value
@@ -125,7 +137,7 @@ export function canonicalJson(value) {
     if (isPlainObject(current)) {
       if (seen.has(current)) throw new Error('canonical JSON does not allow circular references')
       seen.add(current)
-      const keys = Object.keys(current).sort()
+      const keys = Object.keys(current).sort(compareCodeUnits)
       const parts = keys.map((key) => {
         const prop = current[key]
         if (prop === undefined) throw new Error(`canonical JSON does not allow undefined property "${key}"`)

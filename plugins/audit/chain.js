@@ -2,11 +2,10 @@
 // Each record carries `{ v: 1, n, prev, hash, ...fields }`, where `hash` is SHA-256 over
 // canonical JSON of `{ prev, n, kind, fields }`. The first `prev` is SHA-256(sessionId), binding
 // the chain to its session so records cannot be transplanted to another session.
-import { assertNoForbiddenValues, canonicalJson, isPlainObject, RECORD_PREFIX, sha256Hex, validateRecordData } from './records.js'
+import { assertNoForbiddenValues, canonicalJson, isPlainObject, RECORD_PREFIX, SHA256_HEX, sha256Hex, validateRecordData } from './records.js'
 
 export const CHAIN_VERSION = 1
 
-const SHA256_HEX = /^[0-9a-f]{64}$/
 const ENVELOPE_KEYS = new Set(['v', 'n', 'prev', 'hash'])
 
 /**

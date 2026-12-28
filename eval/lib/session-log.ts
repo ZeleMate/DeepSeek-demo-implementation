@@ -213,6 +213,11 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
   let exposureError: string | undefined
   let ledgerError: string | undefined
 
+  const failBoth = (error: string): ScannedSessionLog => ({
+    exposure: { ok: false, error: exposureError ?? error },
+    ledgerEntries: { ok: false, error: ledgerError ?? error },
+  })
+
   const lines = jsonl.split('\n')
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? ''
@@ -222,19 +227,11 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
     try {
       raw = JSON.parse(line)
     } catch {
-      const error = `unreadable session log line ${String(lineNo)}: not JSON`
-      return {
-        exposure: { ok: false, error: exposureError ?? error },
-        ledgerEntries: { ok: false, error: ledgerError ?? error },
-      }
+      return failBoth(`unreadable session log line ${String(lineNo)}: not JSON`)
     }
     const envelope = recordEnvelope.safeParse(raw)
     if (!envelope.success) {
-      const error = `unreadable session log line ${String(lineNo)}: missing record type`
-      return {
-        exposure: { ok: false, error: exposureError ?? error },
-        ledgerEntries: { ok: false, error: ledgerError ?? error },
-      }
+      return failBoth(`unreadable session log line ${String(lineNo)}: missing record type`)
     }
 
     const { type } = envelope.data
@@ -444,32 +441,39 @@ export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknow
   return verifyLedgerEntries(sessionId, ledgerEntries.entries, summaryRaw)
 }
 
+function loadSessionLogFile(
+  sessionsDir: string,
+  sessionId: string | undefined,
+): { ok: true; sessionId: string; logFile: string; jsonl: string } | { ok: false; error: string } {
+  if (sessionId === undefined || sessionId === '') return { ok: false, error: 'dsh stream had no session id' }
+  try {
+    const logFile = findSessionLog(sessionsDir, sessionId)
+    return { ok: true, sessionId, logFile, jsonl: readFileSync(logFile, 'utf8') }
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) }
+  }
+}
+
 /**
  * Finds `session.v*.jsonl` once, reads it once, and parses it in a single pass into independent
  * exposure (`sessionLog`) and verified-ledger (`ledger`) outcomes (ADR 0011, #63, #282).
  */
 export function readSessionEvidence(sessionsDir: string, sessionId: string | undefined): SessionEvidence {
-  if (sessionId === undefined || sessionId === '') {
-    const error = 'dsh stream had no session id'
-    return { sessionLog: { ok: false, error }, ledger: { ok: false, error } }
-  }
-  let logFile: string
-  let jsonl: string
-  try {
-    logFile = findSessionLog(sessionsDir, sessionId)
-    jsonl = readFileSync(logFile, 'utf8')
-  } catch (err) {
-    const error = errorMessage(err)
-    return { sessionLog: { ok: false, error }, ledger: { ok: false, error } }
+  const loaded = loadSessionLogFile(sessionsDir, sessionId)
+  if (!loaded.ok) {
+    return { sessionLog: loaded, ledger: loaded }
   }
 
-  const { exposure, ledgerEntries } = scanSessionLog(jsonl)
+  const { exposure, ledgerEntries } = scanSessionLog(loaded.jsonl)
   let ledger: LedgerRead
   if (!ledgerEntries.ok) {
     ledger = ledgerEntries
   } else {
     try {
-      ledger = { ok: true, ledger: verifyLedgerEntries(sessionId, ledgerEntries.entries, readSummaryFile(logFile)) }
+      ledger = {
+        ok: true,
+        ledger: verifyLedgerEntries(loaded.sessionId, ledgerEntries.entries, readSummaryFile(loaded.logFile)),
+      }
     } catch (err) {
       ledger = { ok: false, error: errorMessage(err) }
     }
@@ -496,13 +500,9 @@ export function attachSessionEvidence(sessionsDir: string, attempt: Attempt): At
 
 /** Reads and parses an attempt's session log exposure inputs, returning an explicit error instead of throwing. */
 export function readSessionLog(sessionsDir: string, sessionId: string | undefined): SessionLogRead {
-  if (sessionId === undefined || sessionId === '') return { ok: false, error: 'dsh stream had no session id' }
-  try {
-    const file = findSessionLog(sessionsDir, sessionId)
-    return { ok: true, inputs: parseSessionLog(readFileSync(file, 'utf8')) }
-  } catch (err) {
-    return { ok: false, error: errorMessage(err) }
-  }
+  const loaded = loadSessionLogFile(sessionsDir, sessionId)
+  if (!loaded.ok) return loaded
+  return scanSessionLog(loaded.jsonl).exposure
 }
 
 /**

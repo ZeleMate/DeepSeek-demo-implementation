@@ -654,7 +654,7 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.notEqual(tampered, original)
       writeFileSync(run1.logFile, tampered)
 
-      const run3 = await session.resume('Should fail.', { allowFailure: true })
+      const run3 = await session.resumeRaw('Should fail.')
       assert.notEqual(run3.code, 0, 'resuming a tampered ledger must fail')
       assert.match(`${run3.stderr}\n${run3.stdout}`, /hash mismatch/)
     } finally {

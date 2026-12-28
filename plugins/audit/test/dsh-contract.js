@@ -37,7 +37,6 @@ const DEFAULT_USAGE = Object.freeze({ prompt_tokens: 20, completion_tokens: 10, 
  * @typedef {(request: ScriptedRequest) => ScriptedStep} ScriptedHandler
  * @typedef {{
  *   readonly profile: string,
- *   readonly bundle?: string | undefined,
  *   readonly prefix?: string | undefined,
  *   readonly steps?: readonly ScriptedStep[] | undefined,
  *   readonly onRequest?: ScriptedHandler | undefined,
@@ -76,31 +75,11 @@ const DEFAULT_USAGE = Object.freeze({ prompt_tokens: 20, completion_tokens: 10, 
  *   records(kind: string): readonly Record<string, unknown>[],
  * }} DshTurnResult
  * @typedef {{
- *   (prompt?: string, options?: { readonly allowFailure?: false | undefined }): Promise<DshTurnResult>,
- *   (prompt: string, options: { readonly allowFailure: true }): Promise<DshRawTurnResult>,
- * }} TurnFn
- * @typedef {{
- *   (prompt?: string, options?: { readonly allowFailure?: false | undefined, readonly sessionId?: string | undefined }): Promise<DshTurnResult>,
- *   (prompt: string, options: { readonly allowFailure: true, readonly sessionId?: string | undefined }): Promise<DshRawTurnResult>,
- * }} ResumeFn
- * @typedef {{
  *   readonly workspace: string,
  *   readonly dshHome: string,
- *   readonly sessionId: string | undefined,
- *   readonly sessionDir: string | undefined,
- *   readonly logFile: string | undefined,
- *   readonly events: readonly Record<string, any>[],
- *   readonly finalEvent: Record<string, any> | undefined,
- *   readonly offered: readonly string[],
- *   readonly offeredByStep: readonly (readonly string[])[],
- *   readonly log: readonly Record<string, any>[],
- *   readonly auditEntries: readonly Record<string, any>[],
- *   readonly verified: import('../chain.js').VerifiedChain | undefined,
- *   readonly summary: import('../summary.js').RunSummary | undefined,
- *   records(kind: string): readonly Record<string, unknown>[],
- *   turn: TurnFn,
- *   resume: ResumeFn,
- *   resetLlm(): void,
+ *   turn(prompt?: string): Promise<DshTurnResult>,
+ *   resume(prompt?: string): Promise<DshTurnResult>,
+ *   resumeRaw(prompt?: string): Promise<DshRawTurnResult>,
  *   close(): Promise<void>,
  * }} DshSession
  */
@@ -170,10 +149,12 @@ function parseNdjson(text, strict = true) {
  * Starts a loopback OpenAI-completions SSE server that serves scripted steps or delegates each
  * model request to `onRequest`. Records the tool names offered on every step.
  * @param {{ readonly steps?: readonly ScriptedStep[] | undefined, readonly onRequest?: ScriptedHandler | undefined }} options
- * @returns {Promise<{ port: number, offered: string[][], reset(): void, close(): Promise<void> }>}
+ * @returns {Promise<{ port: number, offered: string[][], takeError(): unknown, close(): Promise<void> }>}
  */
 function startScriptedLlm({ steps = [], onRequest }) {
   let callCount = 0
+  /** @type {unknown} */
+  let serverError
   /** @type {string[][]} */
   const offered = []
 
@@ -255,8 +236,9 @@ function startScriptedLlm({ steps = [], onRequest }) {
         }
         res.end('data: [DONE]\n\n')
       } catch (err) {
+        serverError = err
         if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' })
-        res.end(err instanceof Error ? err.message : String(err))
+        res.end('scripted LLM error')
       }
     })
   })
@@ -272,9 +254,10 @@ function startScriptedLlm({ steps = [], onRequest }) {
       resolvePromise({
         port: address.port,
         offered,
-        reset() {
-          callCount = 0
-          offered.length = 0
+        takeError() {
+          const err = serverError
+          serverError = undefined
+          return err
         },
         close() {
           return new Promise((resolveClose) => {
@@ -297,13 +280,13 @@ function startScriptedLlm({ steps = [], onRequest }) {
 export async function createDshSession(options) {
   const {
     profile,
-    bundle = join(REPO_ROOT, 'bundles', profile),
     prefix = `dsh-${profile}-contract-`,
     steps,
     onRequest,
     extraPatchLines = [],
     extraEnv = {},
   } = options
+  const bundle = join(REPO_ROOT, 'bundles', profile)
 
   if (steps !== undefined && onRequest !== undefined) {
     throw new Error('createDshSession accepts either steps or onRequest, not both')
@@ -394,67 +377,51 @@ export async function createDshSession(options) {
 
   /** @type {string | undefined} */
   let lastSessionId
-  /** @type {string | undefined} */
-  let lastSessionDir
-  /** @type {string | undefined} */
-  let lastLogFile
-  /** @type {Record<string, any>[]} */
-  let lastEvents = []
-  /** @type {Record<string, any> | undefined} */
-  let lastFinalEvent
-  /** @type {Record<string, any>[]} */
-  let lastLog = []
-  /** @type {Record<string, any>[]} */
-  let lastAuditEntries = []
-  /** @type {import('../chain.js').VerifiedChain | undefined} */
-  let lastVerified
-  /** @type {import('../summary.js').RunSummary | undefined} */
-  let lastSummary
 
   /**
-   * @param {import('../chain.js').VerifiedChain} chain
-   * @returns {(kind: string) => readonly Record<string, unknown>[]}
-   */
-  const makeRecordsLookup = (chain) => (kind) => chain.records.filter((r) => r.kind === kind).map((r) => r.fields)
-
-  /**
-   * Executes one headless dsh turn (fresh or resumed) and inspects its output, session log,
-   * hash-chained ledger, and sibling summary unless `allowFailure` is true.
+   * Executes one headless dsh turn (fresh or resumed) without asserting success.
    * @param {string} prompt
-   * @param {{ readonly sessionId?: string | undefined, readonly allowFailure?: boolean | undefined }} turnOptions
-   * @returns {Promise<DshTurnResult | DshRawTurnResult>}
+   * @param {string | undefined} sessionId
+   * @returns {Promise<DshRawTurnResult>}
    */
-  async function executeTurn(prompt, turnOptions) {
+  async function executeRawTurn(prompt, sessionId) {
     const startOffered = llm.offered.length
     const args = ['--profile', profile, '--patch', patchFile]
-    if (turnOptions.sessionId !== undefined) args.push('--session-id', turnOptions.sessionId)
+    if (sessionId !== undefined) args.push('--session-id', sessionId)
     args.push('--json', prompt)
 
     const res = await runDsh(workspace, args, env)
     const offeredByStep = llm.offered.slice(startOffered)
     const offered = offeredByStep[0] ?? []
-
-    if (turnOptions.allowFailure === true) {
-      const events = parseNdjson(res.stdout, false)
-      const finalEvent = events.find((e) => e['type'] === 'final')
-      lastEvents = events
-      lastFinalEvent = finalEvent
-      return {
-        code: res.code,
-        stdout: res.stdout,
-        stderr: res.stderr,
-        workspace,
-        events,
-        finalEvent,
-        offered,
-        offeredByStep,
-      }
+    const events = parseNdjson(res.stdout, false)
+    const finalEvent = events.find((e) => e['type'] === 'final')
+    return {
+      code: res.code,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      workspace,
+      events,
+      finalEvent,
+      offered,
+      offeredByStep,
     }
+  }
 
-    assert.equal(res.code, 0, `dsh turn failed: ${res.stderr}\n${res.stdout}`)
-    assert.doesNotMatch(res.stderr, /did not activate/)
+  /**
+   * Executes one headless dsh turn and verifies its exit code, session log, hash-chained ledger,
+   * and sibling `audit-summary.json`.
+   * @param {string} prompt
+   * @param {string | undefined} resumeSessionId
+   * @returns {Promise<DshTurnResult>}
+   */
+  async function executeVerifiedTurn(prompt, resumeSessionId) {
+    const raw = await executeRawTurn(prompt, resumeSessionId)
+    const llmError = llm.takeError()
+    const llmDetail = llmError === undefined ? '' : `\nscripted LLM error: ${llmError instanceof Error ? llmError.message : String(llmError)}`
+    assert.equal(raw.code, 0, `dsh turn failed: ${raw.stderr}\n${raw.stdout}${llmDetail}`)
+    assert.doesNotMatch(raw.stderr, /did not activate/)
 
-    const events = parseNdjson(res.stdout, true)
+    const events = parseNdjson(raw.stdout, true)
     const finalEvent = events.find((e) => e['type'] === 'final')
     assert.ok(finalEvent !== undefined && typeof finalEvent['sessionId'] === 'string', 'expected final event')
     const sessionId = finalEvent['sessionId']
@@ -469,66 +436,47 @@ export async function createDshSession(options) {
     assert.ok(summary, 'audit-summary.json missing next to session log')
 
     lastSessionId = sessionId
-    lastSessionDir = located.dir
-    lastLogFile = located.logFile
-    lastEvents = events
-    lastFinalEvent = finalEvent
-    lastLog = log
-    lastAuditEntries = auditEntries
-    lastVerified = verified
-    lastSummary = summary
 
     return {
       code: 0,
-      stdout: res.stdout,
-      stderr: res.stderr,
+      stdout: raw.stdout,
+      stderr: raw.stderr,
       workspace,
       sessionId,
       sessionDir: located.dir,
       logFile: located.logFile,
       events,
       finalEvent,
-      offered,
-      offeredByStep,
+      offered: raw.offered,
+      offeredByStep: raw.offeredByStep,
       log,
       auditEntries,
       verified,
       summary,
-      records: makeRecordsLookup(verified),
+      records: (kind) => verified.records.filter((r) => r.kind === kind).map((r) => r.fields),
     }
   }
 
-  /** @type {TurnFn} */
-  const turn = /** @type {any} */ ((/** @type {string} */ prompt = 'Go.', /** @type {{ readonly allowFailure?: boolean | undefined }} */ opts = {}) =>
-    executeTurn(prompt, { allowFailure: opts.allowFailure }))
-
-  /** @type {ResumeFn} */
-  const resume = /** @type {any} */ ((/** @type {string} */ prompt = 'Continue.', /** @type {{ readonly allowFailure?: boolean | undefined, readonly sessionId?: string | undefined }} */ opts = {}) => {
-    const targetSessionId = opts.sessionId ?? lastSessionId
-    assert.ok(targetSessionId !== undefined, 'resume() requires a prior turn() or an explicit sessionId')
-    return executeTurn(prompt, { sessionId: targetSessionId, allowFailure: opts.allowFailure })
-  })
+  /**
+   * @returns {string}
+   */
+  function requireSessionId() {
+    assert.ok(lastSessionId !== undefined, 'resume() requires a prior turn()')
+    return lastSessionId
+  }
 
   return {
     workspace,
     dshHome,
-    get sessionId() { return lastSessionId },
-    get sessionDir() { return lastSessionDir },
-    get logFile() { return lastLogFile },
-    get events() { return lastEvents },
-    get finalEvent() { return lastFinalEvent },
-    get offered() { return llm.offered[0] ?? [] },
-    get offeredByStep() { return llm.offered },
-    get log() { return lastLog },
-    get auditEntries() { return lastAuditEntries },
-    get verified() { return lastVerified },
-    get summary() { return lastSummary },
-    records(kind) {
-      return lastVerified === undefined ? [] : makeRecordsLookup(lastVerified)(kind)
+    turn(prompt = 'Go.') {
+      return executeVerifiedTurn(prompt, undefined)
     },
-    turn,
-    resume,
-    resetLlm() { llm.reset() },
+    resume(prompt = 'Continue.') {
+      return executeVerifiedTurn(prompt, requireSessionId())
+    },
+    resumeRaw(prompt = 'Continue.') {
+      return executeRawTurn(prompt, requireSessionId())
+    },
     close,
   }
 }

@@ -15,6 +15,7 @@
   "dependencies": {
     "@zelemate/dsh-audit": "workspace:*",
     "@zelemate/dsh-canary": "workspace:*",
+    "@zelemate/dsh-policy": "workspace:*",
     "@zelemate/dsh-web-fixture": "workspace:*"
   }
 }

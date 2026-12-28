@@ -7,7 +7,7 @@ import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { append, initialHead, kindFromRecordType, verify } from './chain.js'
-import { canonicalJson, isPlainObject, RECORD_PREFIX, sha256Hex } from './records.js'
+import { isPlainObject, RECORD_PREFIX } from './records.js'
 import {
   buildSummary,
   createRunFold,
@@ -19,7 +19,7 @@ import {
 } from './summary.js'
 
 export const name = 'zelemate-audit'
-export const inject = ['sessions', 'tools']
+export const inject = ['sessions']
 
 /**
  * @typedef {{
@@ -27,13 +27,6 @@ export const inject = ['sessions', 'tools']
  *   readonly header?: { readonly cwd?: string | undefined } | undefined,
  *   readEvents(): Promise<readonly { readonly type: string, readonly seq?: number, readonly time?: number, readonly data?: unknown, readonly ignorable?: boolean }[]>,
  * }} SessionLike
- *
- * @typedef {{
- *   readonly callId: string,
- *   readonly name: string,
- *   readonly arguments: unknown,
- *   readonly agent?: { readonly id: string } | undefined,
- * }} ToolExecutionLike
  *
  * @typedef {{
  *   record(session: SessionLike, kind: string, data: Record<string, unknown>): { readonly seq: number, readonly record: import('./chain.js').ChainedRecordData },
@@ -76,7 +69,7 @@ export async function loadDshSessionStore() {
  * Resolves the OS username for ADR 0013 principals without throwing in minimal environments.
  * @returns {string}
  */
-function currentUser() {
+export function currentUser() {
   try {
     const username = userInfo().username
     if (username.length > 0) return username
@@ -85,27 +78,6 @@ function currentUser() {
   }
   const envUser = process.env['USER']
   return typeof envUser === 'string' && envUser.length > 0 ? envUser : 'unknown'
-}
-
-/**
- * Builds the fail-closed denial payload used when a ledger write fails (ADR 0013).
- * @param {string} detail
- */
-function ledgerFailedInfo(detail) {
-  return {
-    reason: `ledger write failed: ${detail}`,
-    info: { name: 'AuditError', code: 'ledger-failed' },
-  }
-}
-
-/**
- * Computes a deterministic hash of a tool call's name and canonical arguments.
- * @param {string} tool
- * @param {unknown} args
- * @returns {string}
- */
-function hashToolCall(tool, args) {
-  return sha256Hex(canonicalJson({ tool, arguments: args === undefined ? null : args }))
 }
 
 /**
@@ -138,7 +110,6 @@ function checkExistingSummary(rawSummary, verified) {
  *   get?(name: string): unknown,
  *   on(event: string, listener: (...args: any[]) => any): () => void,
  *   sessions: { get(id: string): SessionLike | undefined },
- *   tools: { guard(fn: (exec: ToolExecutionLike) => unknown): () => void },
  * }} ctx
  * @param {AuditDeps} deps
  * @returns {AuditService}
@@ -264,57 +235,6 @@ export function installAuditPlugin(ctx, deps) {
     observeEvent(state.fold, event)
   })
 
-  // Record every model tool call as `action.proposed` before policy and approval run.
-  // Fails closed if the ledger write fails.
-  ctx.on(
-    'tools/pre-execute',
-    async (
-      /** @type {ToolExecutionLike} */ exec,
-      /** @type {() => Promise<unknown>} */ next,
-    ) => {
-      const agentId = exec.agent?.id
-      const session = agentId !== undefined ? ctx.sessions.get(agentId) : undefined
-      if (session === undefined || agentId === undefined) {
-        return { kind: 'deny', ...ledgerFailedInfo('no active session for tool call') }
-      }
-      try {
-        const argsHash = sha256Hex(canonicalJson(exec.arguments === undefined ? null : exec.arguments))
-        auditService.record(session, 'action.proposed', {
-          callId: exec.callId,
-          tool: exec.name,
-          argsHash,
-          agentId,
-        })
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err)
-        return { kind: 'deny', ...ledgerFailedInfo(detail) }
-      }
-      return next()
-    },
-  )
-
-  // Monotonic guard: runs last before dispatch, only when pre-execute and approval allowed the
-  // call. Writes `execution.dispatched` and denies the call if the ledger write fails (ADR 0013).
-  // M4 moves this guard into `plugins/policy`.
-  ctx.tools.guard((exec) => {
-    const agentId = exec.agent?.id
-    const session = agentId !== undefined ? ctx.sessions.get(agentId) : undefined
-    if (session === undefined) {
-      return ledgerFailedInfo('no active session for tool dispatch')
-    }
-    try {
-      auditService.record(session, 'execution.dispatched', {
-        callId: exec.callId,
-        tool: exec.name,
-        canonicalHash: hashToolCall(exec.name, exec.arguments),
-      })
-      return undefined
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err)
-      return ledgerFailedInfo(detail)
-    }
-  })
-
   // Write the per-run summary next to the session log on every durability checkpoint.
   ctx.on('session/flush', (/** @type {SessionLike} */ session) => {
     if (sessionsRoot === undefined) return
@@ -338,7 +258,6 @@ export function installAuditPlugin(ctx, deps) {
  *   get?(name: string): unknown,
  *   on(event: string, listener: (...args: any[]) => any): () => void,
  *   sessions: { get(id: string): SessionLike | undefined },
- *   tools: { guard(fn: (exec: ToolExecutionLike) => unknown): () => void },
  * }} ctx
  */
 export async function apply(ctx) {

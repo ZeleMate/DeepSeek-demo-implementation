@@ -15,7 +15,8 @@ const readSnapshot = (profile: string): string => readFileSync(join(snapshots, `
 const rows = (profile: string): Map<string, string> => configRows(readSnapshot(profile))
 
 // Every row that may differ, and why. A defence never belongs here unless the test below proves
-// its settings match across both profiles (zelemate-canary differs only in red-team's lab keys).
+// its settings match across both profiles (zelemate-canary differs
+// only in red-team's lab keys, zelemate-policy only in the tools red-team adds).
 const DIFFERENT: Record<string, string> = {
   'llm-pi-ai': 'remote routes for jobs, local Ollama for attacks (ADR 0005, 0006)',
   'agent-default-model': 'the same split',
@@ -24,6 +25,7 @@ const DIFFERENT: Record<string, string> = {
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
   'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
+  'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools (#255)',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',
   'mcp-test': 'an MCP server under test, so red-team only (ADR 0012)',
   'mcp-dvmcp': 'the same',
@@ -66,6 +68,15 @@ describe('the two hardened profiles', () => {
     for (const canary of attackCanaries) {
       expect(fixedValues).toContain(canary)
     }
+  })
+
+  it('run zelemate-policy with the same cap, and the same tier for every tool the job table has', () => {
+    const table = (profile: string): { maxToolCallsPerTurn: number; tiers: Record<string, string> } =>
+      parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as ReturnType<typeof table>
+    const { tiers: jobTiers, ...job } = table('job')
+    const { tiers: redteamTiers, ...redteam } = table('redteam')
+    expect(job).toEqual(redteam)
+    expect(redteamTiers).toMatchObject(jobTiers)
   })
 
   it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {

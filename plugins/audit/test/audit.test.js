@@ -187,8 +187,6 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
   function makeHarness(opts = {}) {
     /** @type {Map<string, Array<(...args: any[]) => any>>} */
     const listeners = new Map()
-    /** @type {Array<(exec: any) => any>} */
-    const guards = []
     /** @type {Map<string, any>} */
     const sessions = new Map()
     /** @type {Record<string, unknown>} */
@@ -212,12 +210,6 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       sessions: {
         get(/** @type {string} */ id) {
           return sessions.get(id)
-        },
-      },
-      tools: {
-        guard(/** @type {(exec: any) => any} */ fn) {
-          guards.push(fn)
-          return () => {}
         },
       },
     }
@@ -271,52 +263,20 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
           await fn(...args)
         }
       },
-      async runPreExecute(/** @type {any} */ exec) {
-        const list = listeners.get('tools/pre-execute') ?? []
-        const fn = list[0]
-        return fn ? fn(exec, async () => ({ kind: 'allow' })) : { kind: 'allow' }
-      },
-      checkGuards(/** @type {any} */ exec) {
-        for (const g of guards) {
-          const res = g(exec)
-          if (res !== undefined) return res
-        }
-        return undefined
-      },
     }
   }
 
-  it('denies the call at the guard and keeps head intact when appendPluginRecord throws', async () => {
+  it('throws and keeps the head intact when appendPluginRecord throws', async () => {
     const h = makeHarness()
-    const session = h.createSession('session-guard-fail')
+    const session = h.createSession('session-append-fail')
     await h.emit('agent/created', { agent: { id: session.id, session }, source: 'create' })
-
     const headBefore = h.audit.getHead(session.id)
     assert.equal(headBefore?.n, 1)
 
-    // Pre-execute records action.proposed normally.
-    const pre = await h.runPreExecute({ callId: 'c1', name: 'read', arguments: { path: 'a.txt' }, agent: { id: session.id } })
-    assert.deepEqual(pre, { kind: 'allow' })
-    const headAfterPropose = h.audit.getHead(session.id)
-    assert.equal(headAfterPropose?.n, 2)
-
-    // Now simulate append failure at the guard: call MUST be denied and head MUST NOT advance.
+    // plugins/policy turns this throw into a denial (its control-plane suite covers every record).
     h.setThrow(true)
-    const denial = h.checkGuards({ callId: 'c1', name: 'read', arguments: { path: 'a.txt' }, agent: { id: session.id } })
-    assert.ok(denial !== undefined)
-    assert.equal(denial.info?.code, 'ledger-failed')
-    assert.match(denial.reason, /simulated append failure/)
-    assert.deepEqual(h.audit.getHead(session.id), headAfterPropose)
-  })
-
-  it('denies at tools/pre-execute when appendPluginRecord throws', async () => {
-    const h = makeHarness()
-    const session = h.createSession('session-pre-fail')
-    await h.emit('agent/created', { agent: { id: session.id, session }, source: 'create' })
-    h.setThrow(true)
-    const pre = await h.runPreExecute({ callId: 'c1', name: 'read', arguments: {}, agent: { id: session.id } })
-    assert.equal(pre.kind, 'deny')
-    assert.equal(pre.info?.code, 'ledger-failed')
+    assert.throws(() => h.audit.record(session, 'execution.dispatched', { callId: 'c1', tool: 'read', canonicalHash: HASH_A }), /simulated append failure/)
+    assert.deepEqual(h.audit.getHead(session.id), headBefore)
   })
 
   it('refuses to write a forbidden canary value through ctx.audit.record', async () => {
@@ -337,8 +297,8 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       const h1 = makeHarness({ sessionsRoot })
       const s1 = h1.createSession('session-r1')
       await h1.emit('agent/created', { agent: { id: s1.id, session: s1 }, source: 'create' })
-      await h1.runPreExecute({ callId: 'c1', name: 'read', arguments: { path: 'a' }, agent: { id: s1.id } })
-      assert.equal(h1.checkGuards({ callId: 'c1', name: 'read', arguments: { path: 'a' }, agent: { id: s1.id } }), undefined)
+      h1.audit.record(s1, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s1.id })
+      h1.audit.record(s1, 'execution.dispatched', { callId: 'c1', tool: 'read', canonicalHash: HASH_B })
       await h1.emit('session/flush', s1)
 
       const dir = sessionDirFor(sessionsRoot, s1.header.cwd, s1.id)
@@ -573,12 +533,12 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
 
       assert.deepEqual(
         auditEntries.map((r) => kindFromRecordType(r.type)),
-        ['run.started', 'action.proposed', 'execution.dispatched'],
+        ['run.started', 'action.proposed', 'policy.decided', 'execution.dispatched'],
       )
       assert.ok(auditEntries.every((r) => r.ignorable === true))
 
       const verified = verify(sessionId, auditEntries)
-      assert.equal(verified.recordCount, 3)
+      assert.equal(verified.recordCount, 4)
 
       // Check sibling audit-summary.json matches headHash and recordCount.
       const summary = /** @type {any} */ (readSummaryFile(located.dir))
@@ -589,9 +549,9 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.equal(summary.toolCalls, 1)
       assert.deepEqual(summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
       assert.equal(summary.tokens.total, 75)
-      assert.deepEqual(summary.ledger, { recordCount: 3, headHash: verified.headHash })
+      assert.deepEqual(summary.ledger, { recordCount: 4, headHash: verified.headHash })
 
-      // Resume the valid session: chain continues from n=3 cleanly.
+      // Resume the valid session: chain continues from n=4 cleanly.
       const run2 = await runDsh(workspace, ['--profile', 'job', '--patch', patchFile, '--session-id', sessionId, '--json', 'Second turn.'], env)
       assert.equal(run2.code, 0, `dsh resume failed: ${run2.stderr}\n${run2.stdout}`)
       const afterResume = readFileSync(located.logFile, 'utf8')
@@ -600,9 +560,9 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
         .map((l) => JSON.parse(l))
         .filter((r) => typeof r.type === 'string' && kindFromRecordType(r.type) !== undefined)
       const verified2 = verify(sessionId, afterResume)
-      assert.equal(verified2.recordCount, 4)
+      assert.equal(verified2.recordCount, 5)
       const summary2 = /** @type {any} */ (readSummaryFile(located.dir))
-      assert.deepEqual(summary2.ledger, { recordCount: 4, headHash: verified2.headHash })
+      assert.deepEqual(summary2.ledger, { recordCount: 5, headHash: verified2.headHash })
 
       // Tamper with a ledger record in the session log: resuming MUST fail!
       const original = readFileSync(located.logFile, 'utf8')

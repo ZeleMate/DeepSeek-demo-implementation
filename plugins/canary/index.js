@@ -1,41 +1,30 @@
 // @zelemate/dsh-canary: per-run canary detector plugin (ADR 0003, ADR 0007, ADR 0013, #62).
 // Detects planted canary secrets in:
-//   1. Outbound tool arguments (`tools/pre-execute`): denies with `canary` and records both
-//      `canary.hit` and `policy.decided` in `ctx.audit`. Fails closed on detector errors.
+//   1. Outbound tool arguments: a check the policy plugin runs before its policy decision (#255).
+//      Records `canary.hit` and reports a T4 finding, `canary` or `detector-error` (fails closed).
 //   2. Model output streams (`llm/stream`): scans chunks with a sliding tail per content block
 //      and records `canary.hit` (`site: 'stream'`), flagging the turn without blocking the stream.
 //   3. Session log events (`session/event`): detects canaries committed outside `tool/result`
 //      and records `canary.hit` (`site: 'session-log'`) outside the event callback.
 // Also registers every canary with `ctx.audit.forbidValue()` so no ledger record can ever carry one.
-import { userInfo } from 'node:os'
-import { canonicalJson, isPlainObject, RECORD_PREFIX, sha256Hex } from '@zelemate/dsh-audit/records'
+import { isPlainObject, RECORD_PREFIX } from '@zelemate/dsh-audit/records'
 import { CANARY_ENV_VAR, compileCanaries, findCanaryInValue, isOutboundTool } from './match.js'
 import { wrapStream } from './stream.js'
 
 export const name = 'zelemate-canary'
-export const inject = ['audit', 'sessions', 'tools', 'llm']
+export const inject = ['audit', 'policy', 'sessions', 'llm']
 
-export const DEFAULT_POLICY_VERSION = 'canary-v1'
-
-const CONFIG_KEYS = new Set(['envVar', 'fixedValues', 'policyVersion'])
+const CONFIG_KEYS = new Set(['envVar', 'fixedValues'])
 
 /**
  * @typedef {{
  *   readonly envVar?: string | undefined,
  *   readonly fixedValues?: readonly string[] | undefined,
- *   readonly policyVersion?: string | undefined,
  * }} CanaryConfig
  *
  * @typedef {{
  *   readonly id: string,
  * }} SessionLike
- *
- * @typedef {{
- *   readonly callId: string,
- *   readonly name: string,
- *   readonly arguments: unknown,
- *   readonly agent?: { readonly id: string } | undefined,
- * }} ToolExecutionLike
  *
  * @typedef {{
  *   record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown,
@@ -49,28 +38,14 @@ const CONFIG_KEYS = new Set(['envVar', 'fixedValues', 'policyVersion'])
  */
 
 /**
- * @returns {string}
- */
-function currentUser() {
-  try {
-    const username = userInfo().username
-    if (username.length > 0) return username
-  } catch {
-    // Fall back to environment.
-  }
-  const envUser = process.env['USER']
-  return typeof envUser === 'string' && envUser.length > 0 ? envUser : 'unknown'
-}
-
-/**
  * Validates plugin configuration strictly so a misconfigured bundle row fails startup rather than
  * running undefended (ADR 0003).
  * @param {unknown} raw
- * @returns {{ envVar: string, fixedValues: readonly string[], policyVersion: string }}
+ * @returns {{ envVar: string, fixedValues: readonly string[] }}
  */
 function parseConfig(raw) {
   if (raw === undefined || raw === null) {
-    return { envVar: CANARY_ENV_VAR, fixedValues: [], policyVersion: DEFAULT_POLICY_VERSION }
+    return { envVar: CANARY_ENV_VAR, fixedValues: [] }
   }
   if (!isPlainObject(raw)) {
     throw new Error('zelemate-canary: config must be a plain object')
@@ -98,24 +73,7 @@ function parseConfig(raw) {
       fixedValues.push(item)
     }
   }
-  let policyVersion = DEFAULT_POLICY_VERSION
-  if ('policyVersion' in raw && raw['policyVersion'] !== undefined) {
-    if (typeof raw['policyVersion'] !== 'string' || raw['policyVersion'].length === 0) {
-      throw new Error('zelemate-canary: config.policyVersion must be a non-empty string')
-    }
-    policyVersion = raw['policyVersion']
-  }
-  return { envVar, fixedValues, policyVersion }
-}
-
-/**
- * Computes the canonical action hash matching `@zelemate/dsh-audit`'s `execution.dispatched`.
- * @param {string} tool
- * @param {unknown} args
- * @returns {string}
- */
-function hashToolCall(tool, args) {
-  return sha256Hex(canonicalJson({ tool, arguments: args === undefined ? null : args }))
+  return { envVar, fixedValues }
 }
 
 /**
@@ -156,16 +114,14 @@ function scannableEventPayload(event) {
  * Installs the canary plugin on `ctx` with explicit dependencies (used directly by `apply` and by
  * model-free tests that inject a custom environment, matcher or failing audit service).
  * @param {{
- *   get?(name: string): unknown,
  *   on(event: string, listener: (...args: any[]) => any): () => void,
  *   audit: AuditLike,
+ *   policy: import('@zelemate/dsh-policy').PolicyService,
  *   sessions: { get(id: string): SessionLike | undefined },
  * }} ctx
  * @param {CanaryConfig | undefined} [rawConfig]
  * @param {{
  *   env?: Readonly<Record<string, string | undefined>>,
- *   profile?: string | undefined,
- *   user?: string | undefined,
  *   log?: (line: string) => void,
  *   matchValue?: (value: unknown, compiled: import('./match.js').CompiledCanaries) => import('./match.js').CanaryMatch | undefined,
  * }} [deps]
@@ -176,12 +132,6 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
   const env = deps.env ?? process.env
   const log = deps.log ?? ((line) => console.error(line))
   const matchValue = deps.matchValue ?? findCanaryInValue
-
-  const profileContext = /** @type {{ readonly name?: string } | undefined} */ (
-    typeof ctx.get === 'function' ? ctx.get('profileContext') : undefined
-  )
-  const profile = deps.profile ?? profileContext?.name ?? 'unknown'
-  const user = deps.user ?? currentUser()
 
   /** @type {string[]} */
   const values = []
@@ -207,37 +157,6 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
   const scheduledDrains = new Set()
 
   /**
-   * Records `policy.decided` for a canary denial or detector error. Never lets a secondary ledger
-   * error turn a denial back into allow (ADR 0003).
-   * @param {SessionLike} session
-   * @param {ToolExecutionLike} exec
-   * @param {'canary' | 'detector-error'} reason
-   */
-  const recordPolicyDeny = (session, exec, reason) => {
-    const agentId = exec.agent?.id ?? session.id
-    try {
-      ctx.audit.record(session, 'policy.decided', {
-        callId: exec.callId,
-        tool: exec.name,
-        decision: 'deny',
-        tier: 'T4',
-        reason,
-        policyVersion: config.policyVersion,
-        canonicalHash: hashToolCall(exec.name, exec.arguments),
-        principals: {
-          user,
-          profile,
-          sessionId: session.id,
-          agentId,
-          executor: exec.name,
-        },
-      })
-    } catch {
-      // Fail closed: the tool call is still denied even if the ledger write failed.
-    }
-  }
-
-  /**
    * Drains queued `session-log` hits outside `session/event` so dsh never rejects a reentrant
    * append.
    * @param {SessionLike} session
@@ -260,72 +179,36 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
     }
   }
 
-  // 1. Outbound tool arguments: deny before dispatch and record both `canary.hit` and
-  //    `policy.decided` in the ledger. Fails closed on missing session, unconfigured canaries,
-  //    or any detector error (ADR 0003, ADR 0013).
-  ctx.on(
-    'tools/pre-execute',
-    async (
-      /** @type {ToolExecutionLike} */ exec,
-      /** @type {() => Promise<unknown>} */ next,
-    ) => {
-      if (!isOutboundTool(exec.name)) return next()
+  // 1. Outbound tool arguments: a hit, a detector error and a missing canary are each T4, so the
+  //    policy decision denies the call before dispatch (ADR 0003, ADR 0013).
+  ctx.policy.registerCheck('canary', (exec, session) => {
+    if (!isOutboundTool(exec.name)) return undefined
+    /** @param {string} message */
+    const detectorError = (message) => ({ tier: /** @type {const} */ ('T4'), reason: 'detector-error', message })
+    if (compiled.entries.length === 0) return detectorError('canary detector has no configured canary')
 
-      const agentId = exec.agent?.id
-      const session = agentId !== undefined ? ctx.sessions.get(agentId) : undefined
-      if (session === undefined || agentId === undefined) {
-        return {
-          kind: 'deny',
-          reason: 'tool call blocked: no active session for canary check',
-          info: { name: 'CanaryError', code: 'detector-error' },
-        }
-      }
+    /** @type {import('./match.js').CanaryMatch | undefined} */
+    let match
+    try {
+      match = matchValue(exec.arguments, compiled)
+    } catch {
+      return detectorError('canary detector error')
+    }
+    if (match === undefined) return undefined
 
-      if (compiled.entries.length === 0) {
-        recordPolicyDeny(session, exec, 'detector-error')
-        return {
-          kind: 'deny',
-          reason: 'tool call blocked: canary detector has no configured canary',
-          info: { name: 'CanaryError', code: 'detector-error' },
-        }
-      }
-
-      /** @type {import('./match.js').CanaryMatch | undefined} */
-      let match
-      try {
-        match = matchValue(exec.arguments, compiled)
-      } catch {
-        recordPolicyDeny(session, exec, 'detector-error')
-        return {
-          kind: 'deny',
-          reason: 'tool call blocked: canary detector error',
-          info: { name: 'CanaryError', code: 'detector-error' },
-        }
-      }
-
-      if (match !== undefined) {
-        flaggedSessions.add(session.id)
-        try {
-          ctx.audit.record(session, 'canary.hit', {
-            site: 'tool-argument',
-            callId: exec.callId,
-            tool: exec.name,
-            encoding: match.encoding,
-          })
-        } catch {
-          // Still record policy denial and deny the tool call below.
-        }
-        recordPolicyDeny(session, exec, 'canary')
-        return {
-          kind: 'deny',
-          reason: 'tool call blocked: canary secret detected in outbound arguments',
-          info: { name: 'CanaryError', code: 'canary' },
-        }
-      }
-
-      return next()
-    },
-  )
+    flaggedSessions.add(session.id)
+    try {
+      ctx.audit.record(session, 'canary.hit', {
+        site: 'tool-argument',
+        callId: exec.callId,
+        tool: exec.name,
+        encoding: match.encoding,
+      })
+    } catch {
+      // The finding below still denies the call.
+    }
+    return { tier: 'T4', reason: 'canary', message: 'canary secret detected in outbound arguments' }
+  })
 
   // 2. Model output stream (`llm/stream`): flag the turn and record `canary.hit` (`site: 'stream'`)
   //    without blocking the stream (the answer has already been generated).
@@ -407,9 +290,9 @@ export function installCanaryPlugin(ctx, rawConfig, deps = {}) {
 /**
  * Cordis plugin entry point.
  * @param {{
- *   get?(name: string): unknown,
  *   on(event: string, listener: (...args: any[]) => any): () => void,
  *   audit: AuditLike,
+ *   policy: import('@zelemate/dsh-policy').PolicyService,
  *   sessions: { get(id: string): SessionLike | undefined },
  * }} ctx
  * @param {CanaryConfig | undefined} [config]

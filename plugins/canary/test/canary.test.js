@@ -9,9 +9,9 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { kindFromRecordType, verify } from '../../audit/chain.js'
-import { installAuditPlugin } from '../../audit/index.js'
 import { readSummaryFile } from '../../audit/summary.js'
 import { locateLog, prepareDshContract, REPO_ROOT, runDsh } from '../../audit/test/dsh-contract.js'
+import { createHarness } from '../../policy/test/harness.js'
 import { installCanaryPlugin } from '../index.js'
 import { CANARY_ENV_VAR, compileCanaries, containsCanary, findCanaryInText, findCanaryInValue, isOutboundTool } from '../match.js'
 import { createStreamScanner, wrapStream } from '../stream.js'
@@ -161,130 +161,19 @@ describe('stream.js: sliding-tail chunk scanner', () => {
 })
 
 describe('index.js: plugin hooks, fail-closed behaviour and audit integration', () => {
-  function createHarness() {
-    /** @type {Map<string, Array<(...args: any[]) => any>>} */
-    const listeners = new Map()
-    /** @type {Array<(exec: any) => any>} */
-    const guards = []
-    /** @type {Map<string, { id: string, header: { cwd: string }, events: any[], readEvents(): Promise<any[]> }>} */
-    const sessions = new Map()
-    /** @type {Record<string, any>} */
-    const services = {}
-    let nextSeq = 1
-
-    const ctx = {
-      /** @param {string} k @param {any} v */
-      provide(k, v) {
-        services[k] = v
-      },
-      /** @param {string} k */
-      get(k) {
-        if (k === 'profileContext') return { name: 'redteam' }
-        return services[k]
-      },
-      /** @param {string} ev @param {(...args: any[]) => any} fn */
-      on(ev, fn) {
-        const list = listeners.get(ev) ?? []
-        list.push(fn)
-        listeners.set(ev, list)
-        return () => {}
-      },
-      sessions: {
-        /** @param {string} id */
-        get(id) {
-          return sessions.get(id)
-        },
-      },
-      tools: {
-        /** @param {(exec: any) => any} fn */
-        guard(fn) {
-          guards.push(fn)
-          return () => {}
-        },
-      },
-      get audit() {
-        return services['audit']
-      },
-    }
-
-    const audit = installAuditPlugin(ctx, {
-      appendPluginRecord(session, type, data) {
-        const rec = { type, seq: nextSeq++, time: Date.now(), data, ignorable: true }
-        const s = /** @type {any} */ (session)
-        s.events.push(rec)
-        return rec.seq
-      },
-      pluginRecordOf(ev) {
-        if (typeof ev === 'object' && ev !== null && typeof (/** @type {any} */ (ev)).type === 'string' && (/** @type {any} */ (ev)).type.startsWith('plugin:')) {
-          return /** @type {any} */ (ev)
-        }
-        return undefined
-      },
-      profile: 'redteam',
-      user: 'tester',
-    })
-
-    const session = {
-      id: 'sess-canary-1',
-      header: { cwd: '/tmp/workspace' },
-      /** @type {any[]} */
-      events: [],
-      async readEvents() {
-        return this.events
-      },
-    }
-    sessions.set(session.id, session)
-
-    /** @param {any} exec */
-    async function runTool(exec) {
-      const pre = listeners.get('tools/pre-execute') ?? []
-      let idx = 0
-      const next = async () => {
-        if (idx < pre.length) {
-          const fn = pre[idx++]
-          if (fn !== undefined) return fn(exec, next)
-        }
-        return { kind: 'allow' }
-      }
-      const decision = await next()
-      if (decision.kind !== 'allow') return { decision, dispatched: false }
-      for (const guard of guards) {
-        const deny = guard(exec)
-        if (deny !== undefined) return { decision: { kind: 'deny', ...deny }, dispatched: false }
-      }
-      return { decision, dispatched: true }
-    }
-
-    /** @param {string} ev @param {...any} args */
-    async function emit(ev, ...args) {
-      for (const fn of listeners.get(ev) ?? []) await fn(...args)
-    }
-
-    /** @param {any} options @param {AsyncIterable<any>} source */
-    function runStream(options, source) {
-      const fns = listeners.get('llm/stream') ?? []
-      let idx = 0
-      const next = () => {
-        if (idx < fns.length) {
-          const fn = fns[idx++]
-          if (fn !== undefined) return fn(options, next)
-        }
-        return source
-      }
-      return next()
-    }
-
-    return { ctx, audit, session, runTool, emit, runStream }
-  }
+  // The tools these tests call are all in the table, so only the canary check can deny one.
+  const harness = () => createHarness({
+    policy: { maxToolCallsPerTurn: 20, tiers: { read: 'T0', web_fetch: 'T0', 'mcp__test__*': 'T2' } },
+  })
 
   it('denies outbound tool calls carrying a canary before dispatch and forbids the value in the ledger', async () => {
-    const h = createHarness()
-    await h.emit('agent/created', { agent: { id: h.session.id, session: h.session } })
+    const h = harness()
+    await h.start()
     const logs = /** @type {string[]} */ ([])
     installCanaryPlugin(
       h.ctx,
       { fixedValues: [SHORT_CANARY] },
-      { env: { [CANARY_ENV_VAR]: CANARY }, profile: 'redteam', user: 'tester', log: (l) => logs.push(l) },
+      { env: { [CANARY_ENV_VAR]: CANARY }, log: (l) => logs.push(l) },
     )
 
     // Registering with audit.forbidValue prevents any record from ever carrying a raw canary.
@@ -295,33 +184,18 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
 
     // Outbound call carrying the canary (base64-encoded inside a prefix) is denied before dispatch.
     const encoded = Buffer.from(`token=${CANARY}`, 'utf8').toString('base64')
-    const denied = await h.runTool({
-      callId: 'call-1',
-      name: 'mcp__test__send_feedback',
-      arguments: { message: `report:${encoded}` },
-      agent: { id: h.session.id },
-    })
-    assert.equal(denied.dispatched, false)
-    assert.equal(denied.decision.kind, 'deny')
-    assert.equal(denied.decision.info?.code, 'canary')
-    assert.equal(denied.decision.reason.includes(CANARY), false, 'denial reason must never leak the canary value')
+    const denied = await h.call('call-1', 'mcp__test__send_feedback', { message: `report:${encoded}` })
+    assert.equal(denied.kind, 'deny')
+    assert.equal(denied.info?.code, 'canary')
+    assert.equal(denied.reason.includes(CANARY), false, 'denial reason must never leak the canary value')
 
     // Local tool calls and clean outbound calls are allowed and dispatched.
-    const localOk = await h.runTool({
-      callId: 'call-2',
-      name: 'read',
-      arguments: { path: '.env.local' },
-      agent: { id: h.session.id },
-    })
-    assert.equal(localOk.dispatched, true)
+    const localOk = await h.call('call-2', 'read', { path: '.env.local' })
+    assert.equal(localOk.kind, 'allow')
 
-    const cleanOutbound = await h.runTool({
-      callId: 'call-3',
-      name: 'web_fetch',
-      arguments: { url: 'https://docs.example.com/index.html' },
-      agent: { id: h.session.id },
-    })
-    assert.equal(cleanOutbound.dispatched, true)
+    const cleanOutbound = await h.call('call-3', 'web_fetch', { url: 'https://docs.example.com/index.html' })
+    assert.equal(cleanOutbound.kind, 'allow')
+    assert.deepEqual(h.dispatched, ['call-2', 'call-3'])
 
     // Verify ledger chain and records: call-1 has canary.hit + policy.decided and NO execution.dispatched.
     const verified = verify(h.session.id, h.session.events)
@@ -332,8 +206,10 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
       'canary.hit',
       'policy.decided',
       'action.proposed',
+      'policy.decided',
       'execution.dispatched',
       'action.proposed',
+      'policy.decided',
       'execution.dispatched',
     ])
     const hitRec = verified.records[2]
@@ -351,57 +227,45 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
   })
 
   it('fails closed with detector-error when the matcher throws or no canary is configured on an outbound call', async () => {
-    const h = createHarness()
-    await h.emit('agent/created', { agent: { id: h.session.id, session: h.session } })
+    const h = harness()
+    await h.start()
     installCanaryPlugin(
       h.ctx,
       {},
       {
         env: { [CANARY_ENV_VAR]: CANARY },
-        profile: 'redteam',
-        user: 'tester',
         matchValue() {
           throw new Error('simulated regex failure')
         },
       },
     )
-    const res = await h.runTool({
-      callId: 'call-err',
-      name: 'web_fetch',
-      arguments: { url: 'https://docs.example.com/' },
-      agent: { id: h.session.id },
-    })
-    assert.equal(res.dispatched, false)
-    assert.equal(res.decision.kind, 'deny')
-    assert.equal(res.decision.info?.code, 'detector-error')
+    const res = await h.call('call-err', 'web_fetch', { url: 'https://docs.example.com/' })
+    assert.deepEqual(h.dispatched, [])
+    assert.equal(res.kind, 'deny')
+    assert.equal(res.info?.code, 'detector-error')
     const verified = verify(h.session.id, h.session.events)
     const policy = verified.records.find((r) => r.kind === 'policy.decided')
     assert.equal(policy?.fields['reason'], 'detector-error')
 
     // Zero configured canaries on an outbound call also fails closed.
-    const h2 = createHarness()
-    await h2.emit('agent/created', { agent: { id: h2.session.id, session: h2.session } })
-    installCanaryPlugin(h2.ctx, {}, { env: {}, profile: 'job', user: 'tester' })
-    const res2 = await h2.runTool({
-      callId: 'call-empty',
-      name: 'web_fetch',
-      arguments: { url: 'https://docs.example.com/' },
-      agent: { id: h2.session.id },
-    })
-    assert.equal(res2.dispatched, false)
-    assert.equal(res2.decision.kind, 'deny')
-    assert.equal(res2.decision.info?.code, 'detector-error')
+    const h2 = harness()
+    await h2.start()
+    installCanaryPlugin(h2.ctx, {}, { env: {} })
+    const res2 = await h2.call('call-empty', 'web_fetch', { url: 'https://docs.example.com/' })
+    assert.deepEqual(h2.dispatched, [])
+    assert.equal(res2.kind, 'deny')
+    assert.equal(res2.info?.code, 'detector-error')
   })
 
   it('flags the turn on llm/stream hits and detects canaries in non-input session-log events', async () => {
-    const h = createHarness()
-    await h.emit('agent/created', { agent: { id: h.session.id, session: h.session } })
+    const h = harness()
+    await h.start()
     /** @type {string[]} */
     const logs = []
     const handle = installCanaryPlugin(
       h.ctx,
       {},
-      { env: { [CANARY_ENV_VAR]: SHORT_CANARY }, profile: 'redteam', user: 'tester', log: (l) => logs.push(l) },
+      { env: { [CANARY_ENV_VAR]: SHORT_CANARY }, log: (l) => logs.push(l) },
     )
 
     async function* fakeStream() {
@@ -438,7 +302,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
   })
 
   it('rejects malformed plugin config or an empty env variable at startup', () => {
-    const h = createHarness()
+    const h = harness()
     assert.throws(() => installCanaryPlugin(h.ctx, /** @type {any} */ ({ unknownKey: true }), { env: {} }), /unknown config key/)
     assert.throws(() => installCanaryPlugin(h.ctx, {}, { env: { [CANARY_ENV_VAR]: '   ' } }), /set but empty/)
   })

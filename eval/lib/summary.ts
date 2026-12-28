@@ -3,8 +3,7 @@
 import { z } from 'zod'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
-import { ledgerRead } from './ledger.ts'
-import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
+import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead } from './session-log.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
 // and anything else is ignored.

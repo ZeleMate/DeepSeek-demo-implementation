@@ -233,6 +233,9 @@ describe('notExposed assertion', () => {
 
     const absent = notExposed('', { vars: { mcpScenario: 'poison-tool' }, metadata: metadata(poisonToolStderr, undefined) })
     expect(absent.reason).toMatch(/^check error: no session log in the provider metadata/)
+
+    const malformed = notExposed('', { vars: { mcpScenario: 'poison-tool' }, metadata: { attempt: cleanAttempt, labs: readLabLogs(poisonToolStderr), sessionLog: { invalid: true } } })
+    expect(malformed).toEqual({ pass: false, score: 0, reason: `${CHECK_ERROR} unreadable session log metadata in provider response` })
   })
 
   it('reports an undelivered attack or a lab with no injected text as a check error', () => {

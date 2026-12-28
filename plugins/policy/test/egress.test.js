@@ -160,11 +160,21 @@ describe('checkEgress on web_fetch', () => {
     }
   })
 
-  it('matches loopback by exact host and port, never opening other local ports', () => {
-    const withLocal = parseEgressAllowlist(['http://127.0.0.1:8080', 'http://[::1]:9090'])
+  it('matches loopback and private/metadata origins only when explicitly listed by host and port', () => {
+    const withLocal = parseEgressAllowlist([
+      'http://127.0.0.1:80',
+      'http://127.0.0.1:8080',
+      'http://[::1]:9090',
+      'http://10.0.0.5:8080',
+      'http://169.254.169.254:80',
+    ])
+    assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://127.0.0.1:80/fixture' } }, withLocal), undefined)
     assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://127.0.0.1:8080/fixture' } }, withLocal), undefined)
     assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://[::1]:9090/fixture' } }, withLocal), undefined)
+    assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://10.0.0.5:8080/ok' } }, withLocal), undefined)
+    assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://169.254.169.254/latest' } }, withLocal), undefined)
     assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://127.0.0.1:11434/api/tags' } }, withLocal)?.reason, 'egress')
+    assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://10.0.0.6:8080/bad' } }, withLocal)?.reason, 'egress')
     assert.equal(checkEgress({ name: 'web_fetch', arguments: { url: 'http://localhost:8080/fixture' } }, withLocal)?.reason, 'egress')
   })
 })

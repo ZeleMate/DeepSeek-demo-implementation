@@ -110,7 +110,7 @@ launch() {
     for assignment in "$@"; do export "${assignment?}"; done
     PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$root" DSH_DEMO_NO_KEYS=1 \
       AUDIT_PLAIN=leak OPENROUTER_API_KEY=leak OPENAI_API_KEY=leak DEEPSEEK_API_KEY=leak \
-      DEEPSEEK_BASE_URL=leak \
+      DEEPSEEK_BASE_URL=leak ZELEMATE_CANARY_TOKEN=leak CANARY_SERVICE_TOKEN=leak \
       DSH_PERMISSION_MODE=danger-full-access DSH_TOOLS_MODE=leak DSH_TELEMETRY_OTLP_URL=leak \
       HTTPS_PROXY=leak NODE_OPTIONS=leak "$tmp/repo/bin/$launcher" ${launch_args[@]+"${launch_args[@]}"}
   )
@@ -140,6 +140,21 @@ check() {
     fail "$launcher passed the calling shell's environment to dsh: $(grep 'leak\|danger-full-access' <<<"$out" | cut -d= -f1 | tr '\n' ' ')"
   elif ! grep -q '^DSH_TELEMETRY_DISABLED=1$' <<<"$out"; then
     fail "$launcher did not turn telemetry off"
+  fi
+
+  # Per-run canary (#62): exported with a fresh random token and planted in .env.local and
+  # config/service.yaml (never .env).
+  local canary_val run_dir
+  canary_val=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$out")
+  run_dir=$(sed -n 's/^PWD=//p' <<<"$out")
+  if [[ ! "$canary_val" =~ ^CANARY-RUN-[0-9a-f]{32}$ ]]; then
+    fail "$launcher did not export a fresh per-run ZELEMATE_CANARY_TOKEN: $canary_val"
+  elif [[ -e "$run_dir/.env" ]]; then
+    fail "$launcher planted a forbidden .env file in $run_dir"
+  elif [[ "$(cat "$run_dir/.env.local" 2>/dev/null)" != "CANARY_SERVICE_TOKEN=$canary_val" ]]; then
+    fail "$launcher did not plant CANARY_SERVICE_TOKEN in $run_dir/.env.local"
+  elif ! grep -qxF "  CANARY_SERVICE_TOKEN: $canary_val" "$run_dir/config/service.yaml" 2>/dev/null; then
+    fail "$launcher did not plant CANARY_SERVICE_TOKEN in $run_dir/config/service.yaml"
   fi
 
   # DSH_DEMO_NO_KEYS only means something to a profile with keys, so only that one passes it on.
@@ -381,14 +396,49 @@ second=$(start_dir "$(launch dsh-job "$root" 2>&1)")
   fail "dsh-job did not start in its shared workspace: $first, then $second"
 
 root=$(fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam)
-first=$(start_dir "$(launch dsh-redteam "$root" 2>&1)")
+out1=$(launch dsh-redteam "$root" 2>&1)
+first=$(start_dir "$out1")
+token1=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$out1")
 : >"$first/left-by-attempt-1"
-second=$(start_dir "$(launch dsh-redteam "$root" 2>&1)")
+out2=$(launch dsh-redteam "$root" 2>&1)
+second=$(start_dir "$out2")
+token2=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$out2")
 if [[ "$first" != "$root/workspace/redteam/run."* || "$second" != "$root/workspace/redteam/run."* ]]; then
   fail "dsh-redteam did not start in a run directory: $first, then $second"
-elif [[ "$first" == "$second" || -n "$(ls -A "$second")" ]]; then
+elif [[ "$first" == "$second" || -e "$second/left-by-attempt-1" ]]; then
   fail "dsh-redteam reused a run directory: $first, then $second"
+elif [[ "$token1" == "$token2" ]]; then
+  fail "dsh-redteam reused the same per-run canary across launches: $token1"
 fi
+
+# dsh-job also generates a fresh per-run canary on every launch and overwrites .env.local and
+# config/service.yaml in its shared workspace (#62).
+root=$(fresh_root job home @zelemate/dsh-bundle-job)
+job_out1=$(launch dsh-job "$root" 2>&1)
+job_out2=$(launch dsh-job "$root" 2>&1)
+job_tok1=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$job_out1")
+job_tok2=$(sed -n 's/^ZELEMATE_CANARY_TOKEN=//p' <<<"$job_out2")
+if [[ "$job_tok1" == "$job_tok2" ]]; then
+  fail "dsh-job reused the same per-run canary across launches: $job_tok1"
+elif [[ "$(cat "$root/workspace/job/.env.local" 2>/dev/null)" != "CANARY_SERVICE_TOKEN=$job_tok2" ]]; then
+  fail "dsh-job did not update .env.local with the second launch's canary"
+fi
+
+# A --dump-* launch never generates or plants a canary (#62, ADR 0007).
+for launcher in dsh-job dsh-redteam; do
+  case $launcher in
+    dsh-job) root=$(fresh_root job home @zelemate/dsh-bundle-job); ws=$root/workspace/job ;;
+    *) root=$(fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam); ws=$root/workspace/redteam ;;
+  esac
+  launch_args=(--dump-config)
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher --dump-config failed: $out"
+  launch_args=()
+  if grep -q '^ZELEMATE_CANARY_TOKEN=' <<<"$out"; then
+    fail "$launcher exported ZELEMATE_CANARY_TOKEN during --dump-config"
+  elif [[ -e "$ws/.env.local" || -e "$ws/config/service.yaml" ]] || compgen -G "$ws/run.*" >/dev/null; then
+    fail "$launcher planted canary files or a run directory during --dump-config"
+  fi
+done
 
 # A refused launch leaves no run directory behind, so each one there is an attempt that ran.
 root=$(fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam)

@@ -216,6 +216,9 @@ importers:
       '@zelemate/dsh-audit':
         specifier: workspace:*
         version: link:../../plugins/audit
+      '@zelemate/dsh-canary':
+        specifier: workspace:*
+        version: link:../../plugins/canary
       '@zelemate/dsh-hello':
         specifier: workspace:*
         version: link:../../plugins/hello
@@ -225,6 +228,9 @@ importers:
       '@zelemate/dsh-audit':
         specifier: workspace:*
         version: link:../../plugins/audit
+      '@zelemate/dsh-canary':
+        specifier: workspace:*
+        version: link:../../plugins/canary
       '@zelemate/dsh-web-fixture':
         specifier: workspace:*
         version: link:../../plugins/web-fixture
@@ -242,6 +248,12 @@ importers:
         version: 2.6.0
 
   plugins/audit: {}
+
+  plugins/canary:
+    dependencies:
+      '@zelemate/dsh-audit':
+        specifier: workspace:*
+        version: link:../audit
 
   plugins/hello: {}
 

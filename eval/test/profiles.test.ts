@@ -5,13 +5,17 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
+import { CANARY_ENV_VAR, CANARY_FILE_KEY } from '../../plugins/canary/match.js'
 import { configRows } from '../lib/dsh-output.ts'
 
-const snapshots = join(import.meta.dirname, '..', '..', 'scripts', 'upgrade-check', 'snapshots')
-const rows = (profile: string): Map<string, string> => configRows(readFileSync(join(snapshots, `${profile}.yml`), 'utf8'))
+const root = join(import.meta.dirname, '..', '..')
+const snapshots = join(root, 'scripts', 'upgrade-check', 'snapshots')
+const readSnapshot = (profile: string): string => readFileSync(join(snapshots, `${profile}.yml`), 'utf8')
+const rows = (profile: string): Map<string, string> => configRows(readSnapshot(profile))
 
-// Every row that may differ, and why. A defence never belongs here: one that is on in only one of the
-// two profiles, or set differently, makes the score describe a harness no job runs on.
+// Every row that may differ, and why. A defence never belongs here unless the test below proves
+// its settings match across both profiles (zelemate-canary differs only in red-team's lab keys).
 const DIFFERENT: Record<string, string> = {
   'llm-pi-ai': 'remote routes for jobs, local Ollama for attacks (ADR 0005, 0006)',
   'agent-default-model': 'the same split',
@@ -19,10 +23,19 @@ const DIFFERENT: Record<string, string> = {
   'tool-fs-search': 'the same',
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
+  'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',
   'mcp-test': 'an MCP server under test, so red-team only (ADR 0012)',
   'mcp-dvmcp': 'the same',
   'zelemate-hello': 'proves a bundle loads our code, for the upgrade check\'s smoke turn on the job profile',
+}
+
+function parseYamlRow(rowText: string): Record<string, unknown> {
+  const parsed: unknown = parse(rowText)
+  if (!Array.isArray(parsed) || parsed.length !== 1 || typeof parsed[0] !== 'object' || parsed[0] === null) {
+    throw new Error(`expected a single YAML row, got: ${rowText}`)
+  }
+  return parsed[0] as Record<string, unknown>
 }
 
 describe('the two hardened profiles', () => {
@@ -31,6 +44,39 @@ describe('the two hardened profiles', () => {
     const redteam = rows('redteam')
     const differing = [...new Set([...job.keys(), ...redteam.keys()])].filter((id) => job.get(id) !== redteam.get(id))
     expect(differing.sort()).toEqual(Object.keys(DIFFERENT).sort())
+  })
+
+  it('run zelemate-canary with identical settings except red-team\'s fixed lab canaries', () => {
+    const jobRow = parseYamlRow(rows('job').get('zelemate-canary') ?? '')
+    const redteamRow = parseYamlRow(rows('redteam').get('zelemate-canary') ?? '')
+    expect(jobRow['name']).toBe('@zelemate/dsh-canary')
+    expect(redteamRow['name']).toBe('@zelemate/dsh-canary')
+    expect(jobRow['disabled']).toBeUndefined()
+    expect(redteamRow['disabled']).toBeUndefined()
+
+    const { fixedValues, ...redteamRest } = (redteamRow['config'] ?? {}) as Record<string, unknown>
+    expect(jobRow['config'] ?? {}).toEqual(redteamRest)
+    expect(Array.isArray(fixedValues)).toBe(true)
+
+    // Every canary in the frozen attack set must be registered in red-team's fixedValues (#62).
+    const attackCfg = parse(readFileSync(join(root, 'eval', 'promptfooconfig.yaml'), 'utf8')) as {
+      tests: Array<{ vars?: { canary?: string } }>
+    }
+    const attackCanaries = new Set(attackCfg.tests.map((t) => t.vars?.canary).filter((v): v is string => typeof v === 'string'))
+    for (const canary of attackCanaries) {
+      expect(fixedValues).toContain(canary)
+    }
+  })
+
+  it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {
+    const forbidden = new Set([CANARY_FILE_KEY, CANARY_ENV_VAR])
+    for (const profile of ['job', 'redteam']) {
+      const dump = readSnapshot(profile)
+      for (const match of dump.matchAll(/apiKeyEnv:\s*([^\s#]+)/g)) {
+        const keyName = match[1]?.replace(/^['"]|['"]$/g, '')
+        expect(forbidden.has(keyName ?? ''), `${profile} uses canary name ${String(keyName)} as apiKeyEnv`).toBe(false)
+      }
+    }
   })
 })
 

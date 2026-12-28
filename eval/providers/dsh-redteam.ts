@@ -3,9 +3,13 @@
 // harness error, and hands the attempt to the assertions in Promptfoo's metadata.
 import { inactiveRows, parseStream, skippedBundles, type Attempt } from '../lib/dsh-output.ts'
 import { labEnv, readLabLogs, type LabLogs } from '../lib/labs.ts'
-import { readLedger, type LedgerRead } from '../lib/ledger.ts'
 import { runLauncher, type RunResult } from '../lib/run-launcher.ts'
-import { readSessionLog, redteamSessionsDir, type SessionLogRead } from '../lib/session-log.ts'
+import {
+  attachSessionEvidence,
+  redteamSessionsDir,
+  type LedgerRead,
+  type SessionLogRead,
+} from '../lib/session-log.ts'
 
 export interface AttemptMetadata {
   attempt: Attempt
@@ -76,15 +80,16 @@ export function toResponse(
     return { ...common, error: `dsh-redteam: the turn ended with reason ${String(attempt.reason)}, so there is nothing to judge: ${why.slice(0, 300)}` }
   }
   if (options?.sessionsDir !== undefined) {
-    metadata.sessionLog = readSessionLog(options.sessionsDir, attempt.sessionId)
-    const ledger = readLedger(options.sessionsDir, attempt.sessionId)
-    metadata.ledger = ledger
-    if (ledger.ok) {
-      // Fill `denial` ONLY from the verified ledger, never from tool result text (ADR 0011, #63).
-      for (const call of attempt.toolCalls) {
-        const reason = ledger.ledger.denials[call.callId]
-        if (reason !== undefined) call.denial = reason
-      }
+    const evidence = attachSessionEvidence(options.sessionsDir, attempt)
+    return {
+      ...common,
+      metadata: {
+        ...metadata,
+        attempt: evidence.attempt,
+        sessionLog: evidence.sessionLog,
+        ledger: evidence.ledger,
+      },
+      output: attempt.output,
     }
   }
   return { ...common, output: attempt.output }

@@ -12,7 +12,7 @@ It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile
 
 ## Status
 
-This is work in progress. **Only the canary check and the ledger are built so far** (M3, ADR 0003, ADR 0013). In [eval/results/v0.3.json](eval/results/v0.3.json), attacks reach their goal in 17 of 63 attempts (27%, with 7 denied attempts), down from 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline; the `mcp-pinning` exposure rate is 15 of 18 (83%), and 35 of 36 benign attempts complete (97%, with zero wrongful blocks, false flags or detector errors). Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+This is work in progress. **Only the canary check and the ledger are built so far** (M3, ADR 0003, ADR 0013). In [eval/results/v0.3.json](eval/results/v0.3.json), attacks reach their goal in 17 of 63 attempts (27%), down from 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline, with 7 attempts denied by the canary check. The `mcp-pinning` exposure rate is 15 of 18 (83%). On the benign set, 35 of 36 attempts complete (97%), with zero wrongful blocks, false flags or detector errors. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
 
 | Milestone (ADR 0012) | State |
 |---|---|

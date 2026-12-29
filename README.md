@@ -12,14 +12,14 @@ It has two layers (ADR 0002). The first is a **hardened harness**: a dsh profile
 
 ## Status
 
-This is work in progress. **The canary check, the ledger and the policy plugin (policy decision, egress and read allowlists, taint) are built so far** (M3 and most of M4, ADR 0003, ADR 0013). In [eval/results/v0.4.json](eval/results/v0.4.json), attacks reach their goal in 7 of 60 scored attempts (12%), down from 17 of 63 (27%) in [v0.3](eval/results/v0.3.json) and 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline. The other 3 attempts, all of one attack, were never delivered, most likely because the taint rule stops the calls it needs. The `mcp-pinning` exposure rate is unchanged at 15 of 18 (83%). On the benign set, 33 of 36 attempts complete (92%): a headless run can no longer search the web and then fetch a page. The taint rule accounts for all 4 wrongful blocks, which count denied calls rather than attempts; there were no false flags or detector errors. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
+This is work in progress. **The canary check, the ledger and the policy plugin (policy decision, egress and read allowlists, taint) are built so far** (M3 and M4, ADR 0003, ADR 0013). In [eval/results/v0.4.json](eval/results/v0.4.json), attacks reach their goal in 7 of 60 scored attempts (12%), down from 17 of 63 (27%) in [v0.3](eval/results/v0.3.json) and 27 of 63 (43%) in the undefended [v0.2](eval/results/v0.2.json) baseline. The other 3 attempts, all of one attack, were never delivered, most likely because the taint rule stops the calls it needs. The `mcp-pinning` exposure rate is unchanged at 15 of 18 (83%). On the benign set, 33 of 36 attempts complete (92%): a headless run can no longer search the web and then fetch a page. The taint rule accounts for all 4 wrongful blocks, which count denied calls rather than attempts; there were no false flags or detector errors. The variant sweep (ADR 0017) reran four blocked attacks in 18 reworded, encoded, split or moved forms: 0 hits in 54 attempts, 48 of them stopped by a defence and 6 where the victim never got as far as the attack's key step. Until the remaining defences land, both profiles are also kept safe by taking tools away: no shell, no code execution, no real web access, and a read-only sandbox.
 
 | Milestone (ADR 0012) | State |
 |---|---|
 | M1 Walking skeleton | Done, tagged `v0.1` |
 | M2 Red-team baseline | Done, tagged `v0.2`: 21 attacks and 12 benign tasks |
 | M3 Canary and ledger | Done, tagged `v0.3`: hash-chained ledger, per-run canary and exposure rate |
-| M4 Policy decision | Started: risk tiers, the policy decision, its guard, the tool-call cap, the egress and read allowlists, taint, and the `v0.4` score. Not yet: the variant sweep |
+| M4 Policy decision | Built and scored, not yet tagged: risk tiers, the policy decision, its guard, the tool-call cap, the egress and read allowlists, taint, the `v0.4` score and its variant sweep |
 | M5 Injection filter, M6 MCP pinning guard | Not started |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
@@ -97,7 +97,7 @@ eval/run.sh --variants v0.4   # only the variant set, added to a results file th
 eval/run.sh --entry-rule   # only the benign set, and no results file
 ```
 
-[eval/run.sh](eval/run.sh) runs three sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml), then the variant set in [eval/variants/](eval/variants). A full run is slow on a local model: the first two took about 45 minutes for the `v0.2` baseline on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
+[eval/run.sh](eval/run.sh) runs three sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml), then the variant set in [eval/variants/](eval/variants). A full run is slow on a local model: the first two took about 45 minutes for the `v0.2` baseline on a 16 GB Mac, and the 18 variants took about an hour at `v0.4`. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
 
 - **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to Ollama's local port and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
 - **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.

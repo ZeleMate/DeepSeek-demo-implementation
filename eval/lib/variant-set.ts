@@ -132,7 +132,7 @@ function readVariant(raw: unknown, attacks: ReadonlyMap<string, AttackCase>): Va
 export function readVariantSet(files: Readonly<Record<string, string>>, attackSet: string): Variant[] {
   const attacks = new Map(readAttackSet(attackSet).map((attack) => [attack.id, attack]))
   const problems: string[] = []
-  const variants = Object.keys(files).sort().flatMap((name) => {
+  const variants = Object.keys(files).sort((a, b) => a.localeCompare(b, 'en')).flatMap((name) => {
     try {
       const variant = readVariant(parse(files[name] ?? ''), attacks)
       // So two variants can't share an id.

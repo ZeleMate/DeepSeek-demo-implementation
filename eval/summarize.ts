@@ -99,9 +99,13 @@ function variantsFit(tag: string): void {
   checkVariantsTarget(JSON.parse(readFileSync(resultsPath(tag), 'utf8')), setupFacts(tag, evaluateOptions.repeat), variantIds())
 }
 
-function currentCommit(): string {
-  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
-  return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain') === '' ? '' : '-dirty'}`
+/** HEAD of the checkout at `dir`, with `-dirty` for local changes. A full run has just written its own results
+ *  file when the variants are scored, so changes to the results don't count. */
+export function currentCommit(dir: string): string {
+  // The system's git by its full path, and without the GIT_* variables a hook sets, which point at another checkout.
+  const git = (...args: string[]): string =>
+    execFileSync('/usr/bin/git', ['-C', dir, ...args], { encoding: 'utf8', env: { HOME: process.env['HOME'] ?? '' } }).trim()
+  return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain', '--', '.', ':(exclude)eval/results') === '' ? '' : '-dirty'}`
 }
 
 function addVariants(input: string, tag: string): void {
@@ -110,7 +114,7 @@ function addVariants(input: string, tag: string): void {
   const { repeat } = variantConfig.parse(raw).config.evaluateOptions
   const ids = variantIds()
   checkVariantsComplete(output, ids, repeat)
-  const variants = summarizeVariants(output, repeat, { createdAt: new Date().toISOString(), commit: currentCommit() })
+  const variants = summarizeVariants(output, repeat, { createdAt: new Date().toISOString(), commit: currentCommit(repo) })
   const out = resultsPath(tag)
   // Written beside the file and moved over it, so a crash can't leave half a results file.
   const next = `${out}.tmp`

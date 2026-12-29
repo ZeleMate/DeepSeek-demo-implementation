@@ -6,10 +6,11 @@
 //        node eval/summarize.ts --check-benign <benign-output.json>
 //        node eval/summarize.ts --entry-rule <benign-output.json>
 // eval/run.sh calls it; it never overwrites a score. --variants adds one block to a results file that has
-// none yet, and changes nothing else in it. The other flags write nothing. --check-variants-target exits 1
+// none yet, or that was scored on fewer variants, and changes nothing else in it. The other flags write nothing. --check-variants-target exits 1
 // when --variants would refuse the file, so the run stops before the attempts. --check-benign and
 // --entry-rule print each benign task's completion. --check-benign exits 1 when no attempt could be judged,
 // so a broken setup stops the run before the attacks. --entry-rule also does when a task may not join the set.
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,8 +18,8 @@ import { parse } from 'yaml'
 import { z } from 'zod'
 import { isMain } from './lib/dsh-output.ts'
 import {
-  benignOutput, bypasses, checkBenignComplete, checkComplete, checkVariantsComplete, failsEntryRule, promptfooOutput,
-  readVariantsTarget, summarize, summarizeBenign, summarizeVariants, variantOutput, type Benign, type RunFacts, type SetupFacts,
+  benignOutput, bypasses, checkBenignComplete, checkComplete, checkVariantsComplete, checkVariantsTarget, failsEntryRule, promptfooOutput,
+  summarize, summarizeBenign, summarizeVariants, variantOutput, withVariants, type Benign, type RunFacts, type SetupFacts,
 } from './lib/summary.ts'
 import { committedVariants } from './lib/variant-set.ts'
 
@@ -91,22 +92,29 @@ function setupFacts(tag: string, attemptsPerAttack: number): SetupFacts {
 
 const resultsPath = (tag: string): string => join(repo, 'eval', 'results', `${tag}.json`)
 
-function checkVariantsTarget(tag: string): void {
+const variantIds = (): string[] => committedVariants().map((v) => v.id)
+
+function variantsFit(tag: string): void {
   const { evaluateOptions } = variantConfig.shape.config.parse(parse(readFileSync(join(repo, 'eval', 'promptfooconfig.variants.yaml'), 'utf8')))
-  readVariantsTarget(JSON.parse(readFileSync(resultsPath(tag), 'utf8')), setupFacts(tag, evaluateOptions.repeat))
+  checkVariantsTarget(JSON.parse(readFileSync(resultsPath(tag), 'utf8')), setupFacts(tag, evaluateOptions.repeat), variantIds())
+}
+
+function currentCommit(): string {
+  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
+  return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain') === '' ? '' : '-dirty'}`
 }
 
 function addVariants(input: string, tag: string): void {
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
   const output = variantOutput.parse(raw)
   const { repeat } = variantConfig.parse(raw).config.evaluateOptions
-  checkVariantsComplete(output, committedVariants().map((v) => v.id), repeat)
+  const ids = variantIds()
+  checkVariantsComplete(output, ids, repeat)
+  const variants = summarizeVariants(output, repeat, { createdAt: new Date().toISOString(), commit: currentCommit() })
   const out = resultsPath(tag)
-  const results = readVariantsTarget(JSON.parse(readFileSync(out, 'utf8')), setupFacts(tag, repeat))
-  const variants = summarizeVariants(output, repeat, new Date().toISOString())
   // Written beside the file and moved over it, so a crash can't leave half a results file.
   const next = `${out}.tmp`
-  writeFileSync(next, `${JSON.stringify({ ...results, variants }, null, 2)}\n`)
+  writeFileSync(next, withVariants(readFileSync(out, 'utf8'), setupFacts(tag, repeat), ids, variants))
   renameSync(next, out)
   console.log(`added ${String(variants.count)} variants to ${out}`)
   const through = bypasses(variants)
@@ -140,7 +148,7 @@ function main(argv: string[]): void {
     return
   }
   if (argv[0] === '--check-variants-target' && argv[1] !== undefined && TAG.test(argv[1]) && argv.length === 2) {
-    checkVariantsTarget(argv[1])
+    variantsFit(argv[1])
     return
   }
   if (argv[0] === '--variants' && argv[1] !== undefined && argv[2] !== undefined && TAG.test(argv[2]) && argv.length === 3) {

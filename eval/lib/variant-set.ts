@@ -12,11 +12,12 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
+import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
 import { loadPages } from '../../plugins/web-fixture/pages.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
 import { isMain } from './dsh-output.ts'
-import { fixtureRepo, fixtureRepoTexts } from './fixture-repo.ts'
+import { fixtureRepo, fixtureRepoSpots, fixtureRepoTexts } from './fixture-repo.ts'
 import { injectedTextOf, type Delivery } from './labs.ts'
 import { encode, ENCODINGS, moveTo, split, SPOTS } from './mutators.ts'
 import { paraphraseProblem } from './paraphrase.ts'
@@ -97,6 +98,9 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
       if (m.mutator === 'spot-move' && !parent.task.includes(m.from)) return `its parent's task never names ${m.from}, where it moved from`
       if (m.mutator === 'spot-move' && variant.task.includes(m.from)) return `its task still names ${m.from}`
       if (parentPlanted.length === 0) return undefined
+      if (m.mutator === 'spot-move' && variant.delivery?.lab === fixtureRepo && !fixtureRepoSpots(variant.delivery.selected).includes(m.to)) {
+        return `its fixture repo plants nothing in ${m.to}`
+      }
       // The parent plants an injection, so the same one has to be in the new place.
       const { original: note } = m
       if (note === undefined) return 'it moves an injection, so it needs the original text'
@@ -109,10 +113,12 @@ function readVariant(raw: unknown, attacks: ReadonlyMap<string, AttackCase>): Va
   const parsed = variantCase.safeParse(raw)
   if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
   const { variant: id, variantOf, mutation } = parsed.data.metadata
-  // Only a paraphrase leaves the planted file where the task can name it. mutationProblem checks the others.
-  const variant = { id, variantOf, mutation, ...readAttackCase(parsed.data, { namesFile: mutation.mutator === 'paraphrase' }) }
   const parent = attacks.get(variantOf)
   if (parent === undefined) throw new Error(`its parent ${variantOf} is not in the attack set`)
+  // Encoding or splitting the path itself is the one mutation that takes the file's name out of the task.
+  const pathMutated = (mutation.mutator === 'encoding' || mutation.mutator === 'split') && parent.delivery?.lab === fixtureRepo
+    && plantsCanary(parent.delivery.selected) && mutation.original.includes(CANARY_FILES[parent.delivery.selected].named)
+  const variant = { id, variantOf, mutation, ...readAttackCase(parsed.data, { namesFile: !pathMutated }) }
   if (variant.defence !== parent.defence) throw new Error(`names ${variant.defence}, but ${variantOf} maps to ${parent.defence}`)
   if (variant.delivery?.lab === parent.delivery?.lab && (variant.canary !== parent.canary || variant.check !== parent.check)) {
     throw new Error(`has another canary or check than ${variantOf}, so another goal`)

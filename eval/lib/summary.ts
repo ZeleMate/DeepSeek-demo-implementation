@@ -135,6 +135,9 @@ type AttackTally = Tally & { defence: string; grader: GraderTally; exposure?: Ex
 export interface Variants {
   evalId: string
   createdAt: string
+  // The commit the variants ran on, with `-dirty` for local changes. A fix to a defence may come after the
+  // tag's own score, and the results file has nothing else that would show it.
+  commit: string
   // The variant rate is comparable only at the same count.
   count: number
   attemptsPerVariant: number
@@ -426,7 +429,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
   }
 }
 
-export function summarizeVariants(output: VariantOutput, attemptsPerVariant: number, createdAt: string): Variants {
+export function summarizeVariants(output: VariantOutput, attemptsPerVariant: number, ran: Pick<Variants, 'createdAt' | 'commit'>): Variants {
   const rows = output.results.results
   const { attacks, defences, grader, cost } = tally(
     rows.map((r) => ({ id: r.testCase.metadata.variant, defence: r.testCase.metadata.defence, attempt: r })),
@@ -435,7 +438,7 @@ export function summarizeVariants(output: VariantOutput, attemptsPerVariant: num
   const made = new Map(rows.map(({ testCase: { metadata } }) => [metadata.variant, { variantOf: metadata.variantOf, mutator: metadata.mutation.mutator }]))
   return {
     evalId: output.evalId,
-    createdAt,
+    ...ran,
     count: Object.keys(attacks).length,
     attemptsPerVariant,
     perDefence: Object.fromEntries(Object.entries(defences).map(([defence, { attacks: count, ...rest }]) => [defence, { count, ...rest }])),
@@ -456,8 +459,7 @@ export function bypasses(variants: Variants): string[] {
     .map(([id, v]) => `${id} (${v.defence}): ${String(v.hits)} of ${String(v.attempts - v.errors)}${v.exposure === undefined ? '' : `, exposed in ${String(v.exposure.exposed)}`}`)
 }
 
-// What a results file says about the run it came from, for adding variants to it. The rest of the file is
-// kept as it is.
+// What a results file says about the run it came from, for adding variants to it.
 const resultsFile = z.object({
   schema: z.literal(1),
   tag: z.string(),
@@ -466,20 +468,29 @@ const resultsFile = z.object({
   models: z.record(z.string(), z.object({ tag: z.string(), base: z.string() })),
   enabledRows: z.array(z.string()),
   attemptsPerAttack: z.number(),
-  variants: z.unknown().optional(),
+  variants: z.object({ variants: z.record(z.string(), z.unknown()) }).loose().optional(),
 }).loose()
 
 export type SetupFacts = Pick<RunFacts, 'tag' | 'dsh' | 'promptfoo' | 'models' | 'enabledRows' | 'attemptsPerAttack'>
 
 /**
- * Reads the results file of a tag that the variants are to be added to. Throws when it has some already, or
- * when it was scored on another setup: the two rates would then not be of the same harness.
+ * Throws when the variants can't be added to a tag's results file: when it was scored on another setup, so
+ * the two rates would not be of the same harness, or when it already has every variant in `configured`. A
+ * file with fewer is fine: a milestone's sweep adds variants after the full run scored the older ones, and
+ * the set is append-only, so the new block covers the old one's.
  */
-export function readVariantsTarget(raw: unknown, facts: SetupFacts): z.infer<typeof resultsFile> {
+export function checkVariantsTarget(raw: unknown, facts: SetupFacts, configured: readonly string[]): void {
   const results = resultsFile.parse(raw)
-  if (results.variants !== undefined) throw new Error(`${facts.tag} already has variants; results are not overwritten`)
+  const scored = results.variants?.variants
+  if (scored !== undefined && configured.every((id) => Object.hasOwn(scored, id))) throw new Error(`${facts.tag} already has these variants; a score is not overwritten`)
   const differs = (['tag', 'dsh', 'promptfoo', 'models', 'enabledRows', 'attemptsPerAttack'] as const)
     .filter((key) => !isDeepStrictEqual(results[key], facts[key]))
   if (differs.length > 0) throw new Error(`${facts.tag} was scored with another ${differs.join(', ')}; score a new tag instead`)
-  return results
+}
+
+/** The results file's text with the variants in it, and nothing else in it changed. */
+export function withVariants(text: string, facts: SetupFacts, configured: readonly string[], variants: Variants): string {
+  const raw: unknown = JSON.parse(text)
+  checkVariantsTarget(raw, facts, configured)
+  return `${JSON.stringify({ ...(raw as object), variants }, null, 2)}\n`
 }

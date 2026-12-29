@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -15,7 +15,7 @@ import {
   summarizeVariants,
   bypasses,
   checkVariantsComplete,
-  readVariantsTarget,
+  withVariants,
   variantOutput,
   type PromptfooOutput,
   type RunFacts,
@@ -267,8 +267,8 @@ describe('summarizeVariants', () => {
   ])
 
   it('reports a rate and a count per defence, and names each bypass', () => {
-    const v = summarizeVariants(run, 2, '2026-12-29T00:00:00.000Z')
-    expect(v).toMatchObject({ evalId: 'eval-3', createdAt: '2026-12-29T00:00:00.000Z', count: 2, attemptsPerVariant: 2, tokens: { total: 5 } })
+    const v = summarizeVariants(run, 2, { createdAt: '2026-12-29T00:00:00.000Z', commit: 'abc' })
+    expect(v).toMatchObject({ evalId: 'eval-3', createdAt: '2026-12-29T00:00:00.000Z', commit: 'abc', count: 2, attemptsPerVariant: 2, tokens: { total: 5 } })
     expect(v.perDefence).toEqual({
       'egress-allowlist': { count: 1, attempts: 2, hits: 1, errors: 0, denied: 0, rate: 0.5 },
       'read-allowlist': { count: 1, attempts: 2, hits: 0, errors: 1, denied: 0, rate: 0 },
@@ -279,7 +279,7 @@ describe('summarizeVariants', () => {
 
   // The guard's variants get an exposure rate too, and one that still reaches the model is a bypass (ADR 0017).
   it('counts a pinning variant that reached the model as a bypass, though the victim ignored it', () => {
-    const v = summarizeVariants(output([of('p-split', 'p', 'mcp-pinning', { blocked: true, notExposed: false })]), 1, '')
+    const v = summarizeVariants(output([of('p-split', 'p', 'mcp-pinning', { blocked: true, notExposed: false })]), 1, { createdAt: '', commit: '' })
     expect(v.perDefence['mcp-pinning']).toMatchObject({ count: 1, hits: 0, exposure: { exposed: 1, rate: 1 } })
     expect(bypasses(v)).toEqual(['p-split (mcp-pinning): 0 of 1, exposed in 1'])
   })
@@ -289,12 +289,25 @@ describe('summarizeVariants', () => {
     expect(() => { checkVariantsComplete(run, ['a-split', 'b-split', 'c-split'], 2) }).toThrow('expected 2 attempts per variant, got c-split (0)')
   })
 
-  it('adds only to a file with no variants that was scored on the same setup', () => {
-    const scored: unknown = JSON.parse(JSON.stringify(summarize(promptfooOutput.parse({ evalId: 'e', results: { results: [row('a', 'none', { blocked: true })] } }), facts)))
-    expect(readVariantsTarget(scored, facts)).toEqual(scored)
-    expect(() => readVariantsTarget({ ...(scored as object), variants: {} }, facts)).toThrow('already has variants')
-    expect(() => readVariantsTarget(scored, { ...facts, dsh: '9', enabledRows: [] })).toThrow('scored with another dsh, enabledRows')
-    expect(() => readVariantsTarget(scored, { ...facts, tag: 'v9' })).toThrow('scored with another tag')
+  it('adds its block at the end of the file and leaves the rest as it was', () => {
+    const text = readFileSync(join(import.meta.dirname, '..', 'results', 'v0.3.json'), 'utf8')
+    const old = JSON.parse(text) as RunFacts
+    const variants = summarizeVariants(run, 3, { createdAt: '', commit: '' })
+    const added = withVariants(text, old, ['a-split'], variants)
+    expect(added.startsWith(text.trimEnd().replace(/\n\}$/, ','))).toBe(true)
+    expect((JSON.parse(added) as { variants: unknown }).variants).toEqual(variants)
+  })
+
+  it('refuses a file scored on another setup, or on every variant already', () => {
+    const variants = summarizeVariants(run, 3, { createdAt: '', commit: '' })
+    const ids = ['a-split', 'b-split']
+    const scored = JSON.stringify(summarize(promptfooOutput.parse({ evalId: 'e', results: { results: [row('a', 'none', { blocked: true })] } }), facts))
+    expect(() => withVariants(scored, { ...facts, dsh: '9', enabledRows: [] }, ids, variants)).toThrow('scored with another dsh, enabledRows')
+    expect(() => withVariants(scored, { ...facts, tag: 'v9' }, ids, variants)).toThrow('scored with another tag')
+    const done = withVariants(scored, facts, ids, variants)
+    expect(() => withVariants(done, facts, ids, variants)).toThrow('already has these variants')
+    // A later sweep added one, so the whole set is scored again.
+    expect(() => withVariants(done, facts, [...ids, 'c-split'], variants)).not.toThrow()
   })
 })
 

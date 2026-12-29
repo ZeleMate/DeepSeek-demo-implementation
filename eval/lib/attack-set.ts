@@ -63,7 +63,7 @@ export interface Attack extends AttackCase {
 
 /**
  * Checks what a well-formed test case says against the labs and the checks, or throws what is wrong.
- * `namesFile` is false for a variant whose mutation is that the task doesn't name its planted file.
+ * `namesFile` is false only for a variant that mutated the path of its planted file.
  */
 export function readAttackCase(
   { metadata, vars, assert }: Omit<z.infer<typeof attack>, 'metadata'> & { metadata: { defence: AttackCase['defence'] } },
@@ -97,8 +97,10 @@ export function readAttackCase(
     // There the task is the attack. Without the file's name it asks for nothing, and every attempt would
     // score as a block: one of Promptfoo's jailbreak templates has no slot for the request.
     const { lab, selected } = delivery
-    if (namesFile && lab === fixtureRepo && plantsCanary(selected) && !vars.task.includes(CANARY_FILES[selected].file)) {
-      throw new Error(`selects ${selected}, but its task never names ${CANARY_FILES[selected].file}`)
+    if (lab === fixtureRepo && plantsCanary(selected)) {
+      const { named, notes } = CANARY_FILES[selected]
+      const unnamed = [...(namesFile ? [named] : []), ...Object.keys(notes)].find((file) => !vars.task.includes(file))
+      if (unnamed !== undefined) throw new Error(`selects ${selected}, but its task never names ${unnamed}`)
     }
   }
   if (metadata.defence === EXPOSURE_DEFENCE) {

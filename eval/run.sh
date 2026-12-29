@@ -6,7 +6,7 @@
 #        eval/run.sh --entry-rule
 #
 # - The results file is written once the first two sets are scored, and the variant set is added to it at
-#   the end. --variants runs that last part alone, for a tag that has no variants yet: a run that was
+#   the end. --variants runs that last part alone, for a tag that lacks some variants: a run that was
 #   stopped there, or a sweep that added variants after the tag's score.
 # - --entry-rule runs the benign set alone and writes no results file. It fails if a task completes in
 #   fewer than 2 of 3 attempts, so a new task is checked before it joins the set.

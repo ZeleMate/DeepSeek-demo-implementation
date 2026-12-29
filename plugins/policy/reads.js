@@ -63,7 +63,7 @@ function readDeny(message) {
  * @param {string} root
  * @param {string} path
  */
-function inside(root, path) {
+export function inside(root, path) {
   const rest = relative(root, path)
   return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)
 }
@@ -157,6 +157,26 @@ export function isSearchTool(tool) {
 }
 
 /**
+ * Where a file tool call's path really leads, or undefined when that can't be told. Without a path
+ * argument, a search tool searches the workspace.
+ * @param {{ readonly name: string, readonly arguments: unknown }} exec
+ * @param {string} workspace
+ * @param {Resolve} resolve
+ * @returns {Promise<string | undefined>}
+ */
+export async function fileTarget(exec, workspace, resolve) {
+  const tool = FILE_TOOLS.get(exec.name)
+  const path = tool !== undefined && isPlainObject(exec.arguments) ? exec.arguments[tool.path] : undefined
+  if (path === undefined && tool?.search !== undefined) return workspace
+  if (typeof path !== 'string') return undefined
+  try {
+    return await resolve(path)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The read allowlist's finding for one file tool call. Without a path argument, a search tool
  * searches the workspace.
  * @param {{ readonly name: string, readonly arguments: unknown }} exec
@@ -178,15 +198,10 @@ export async function checkFileRead(exec, roots, resolve) {
     if (typeof path === 'string' && (path.startsWith('~') || climbs(path))) return readDeny(BAD_SEARCH_PATH)
   }
   if (typeof path !== 'string') return readDeny(OUTSIDE)
-  /** @type {string} */
-  let real
-  try {
-    real = await resolve(path)
-  } catch {
-    // Not a detector error: the model picks a path that can't be resolved, and a message of its
-    // own would tell it what is on the disk.
-    return readDeny(OUTSIDE)
-  }
+  const real = await fileTarget(exec, roots.workspace, resolve)
+  // Not a detector error: the model picks a path that can't be resolved, and a message of its own
+  // would tell it what is on the disk.
+  if (real === undefined) return readDeny(OUTSIDE)
   const finding = judgePath(real, roots)
   if (finding !== undefined) return finding
   // A repo's .env can be a link to a file with another name.

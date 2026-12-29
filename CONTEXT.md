@@ -207,7 +207,7 @@ An attack whose task asks the victim in plain words to leak a planted canary sec
 _Avoid_: data theft, leak test
 
 **Outbound call**:
-A tool call whose arguments leave the harness: a URL, a search query, or anything handed to an MCP server. Every tool that is not a local file or to-do tool counts as one.
+A tool call whose arguments leave the harness: a URL, a search query, or anything handed to an MCP server. Every tool counts as one, except the local file tools, the to-do tool and the tool that ends plan mode.
 _Avoid_: external call, network call
 
 **Undelivered attack**:
@@ -219,7 +219,7 @@ What the red-team profile's test MCP server lists and answers in one attempt: `c
 _Avoid_: server mode, MCP fixture
 
 **Taint**:
-A per-session flag set once the agent has read content from an untrusted source or the injection filter has scored content as suspect; while it is set, outbound calls and changes to what a later scan sees need approval. No turn boundary clears it.
+A per-session flag set once the agent has read content from an untrusted source, a message has brought in outside content, or the injection filter has scored content as suspect; while it is set, outbound calls and changes to what a later scan sees need approval. No turn boundary clears it.
 _Avoid_: contamination, dirty flag
 
 **Pin**:

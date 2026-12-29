@@ -93,7 +93,7 @@ bin/dsh-redteam "what is 17+25?"
 ```bash
 labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVMCP lab image
 eval/run.sh v0.5      # writes eval/results/v0.5.json; an existing score is never overwritten
-eval/run.sh --variants v0.4   # only the variant set, added to a results file that lacks some of it
+eval/run.sh --variants v0.5   # only the variant set, added to that file if it lacks some of it
 eval/run.sh --entry-rule   # only the benign set, and no results file
 ```
 

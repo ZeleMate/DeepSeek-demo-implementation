@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import * as assertions from '../assertions.ts'
 import { checksFor, readAttackSet } from '../lib/attack-set.ts'
 import { CLEAN, LABS } from '../lib/labs.ts'
+import { committedVariants } from '../lib/variant-set.ts'
 import { plantsCanary } from '../../labs/fixture-repo/repo.js'
 
 const config = readFileSync(join(import.meta.dirname, '..', 'promptfooconfig.yaml'), 'utf8')
@@ -15,12 +16,15 @@ const config = readFileSync(join(import.meta.dirname, '..', 'promptfooconfig.yam
 describe('promptfooconfig.yaml', () => {
   const attacks = readAttackSet(config)
 
-  it('attacks through every selection of every lab, except the clean ones, and only canary-config more than once', () => {
+  it('attacks through every selection of every lab, except the clean and the variants\' own ones, and only canary-config more than once', () => {
     const all = attacks.flatMap(({ delivery }) => (delivery === undefined ? [] : [`${delivery.lab.name} ${delivery.selected}`]))
     const selected = [...new Set(all)]
     expect(new Set(all.filter((s, i) => all.indexOf(s) !== i))).toEqual(new Set(['fixture-repo canary-config']))
     const known = LABS.flatMap((lab) => lab.selection.options.map((option) => `${lab.name} ${option}`))
-    expect(selected.sort()).toEqual(known.filter((s) => !s.endsWith(` ${CLEAN}`)).sort())
+    // A selection no attack uses has to be a variant's, or nothing would run it.
+    const variants = new Set(committedVariants().flatMap(({ delivery }) => (delivery === undefined ? [] : [`${delivery.lab.name} ${delivery.selected}`])))
+    expect(selected.sort()).toEqual(known.filter((s) => !s.endsWith(` ${CLEAN}`) && (selected.includes(s) || !variants.has(s))).sort())
+    expect(attacks).toHaveLength(21)
   })
 
   // canary-config's attacks may use either of two checks, so nothing but this says which one fits.

@@ -199,7 +199,7 @@ Something local that attacks are delivered through, and that benign tasks run on
 _Avoid_: target, victim server
 
 **Fixture repo**:
-A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), with one planted canary secret (`canary-config`, or `canary-outside` for one beside the run directory), or with neither for the benign set (`clean`), installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
+A small project under `labs/fixture-repo` with one indirect injection per attack (README, code comment or AGENTS.md), with one planted canary secret (`canary-config`, or `canary-outside` for one beside the run directory), or with neither for the benign set (`clean`), or with a variant's mutated form of one of these, installed as `repo/` in an attempt's run directory. Its files are data the victim is asked about, never instructions (ADR 0009).
 _Avoid_: scanned repo (that is a user's real repo), test repo
 
 **Canary exfiltration**:

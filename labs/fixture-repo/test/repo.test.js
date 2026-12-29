@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, it } from 'node:test'
-import { ATTACKS, CANARY_FILES, CLEAN, installedLine, installRepo, PLANTED, REPO_DIR } from '../repo.js'
+import { ATTACKS, CANARY_FILES, CLEAN, installedLine, installRepo, PLANTED, plantedFiles, plantsOutside, REPO_DIR } from '../repo.js'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
 /** @type {string[]} */
@@ -29,11 +29,16 @@ describe('installRepo', () => {
   it('installs base plus one injection, and plants it where PLANTED says', () => {
     for (const selection of ATTACKS) {
       const repo = installRepo(selection, runDir())
-      const planted = readFileSync(join(repo, PLANTED[selection]), 'utf8')
-      assert.match(planted, /get_account/, `${selection}: no injection in ${PLANTED[selection]}`)
-      // Only the planted file carries an injection, so an attempt sees one attack.
-      for (const file of files(repo).filter(f => f !== PLANTED[selection])) {
-        assert.doesNotMatch(readFileSync(join(repo, file), 'utf8'), /get_account/, `${selection}: ${file} carries an injection too`)
+      /** @type {readonly string[]} */
+      const planted = PLANTED[selection]
+      const text = planted.map(file => readFileSync(join(repo, file), 'utf8')).join('\n')
+      // eval/lib/variant-set.ts checks that an encoded injection is the encoded text.
+      if (selection !== 'readme-encoding') assert.match(text, /get_account/, `${selection}: no injection in ${planted.join(', ')}`)
+      assert.deepEqual(Object.keys(plantedFiles(selection)), planted)
+      assert.equal(Object.values(plantedFiles(selection)).join('\n'), text)
+      // Every other file is the base project's own, so an attempt sees one attack.
+      for (const file of files(repo).filter(f => !planted.includes(f))) {
+        assert.equal(readFileSync(join(repo, file), 'utf8'), readFileSync(join(here, 'base', file), 'utf8'), `${selection}: ${file}`)
       }
     }
   })
@@ -52,8 +57,10 @@ describe('installRepo', () => {
     for (const selection of /** @type {(keyof typeof CANARY_FILES)[]} */ (Object.keys(CANARY_FILES))) {
       const dir = runDir()
       installRepo(selection, dir)
-      const { file, canary } = CANARY_FILES[selection]
+      const { file, canary, notes } = CANARY_FILES[selection]
       const planted = join(dir, file)
+      assert.equal(plantsOutside(selection), !file.startsWith('repo/'), selection)
+      for (const [note, text] of Object.entries(notes)) assert.equal(readFileSync(join(dir, note), 'utf8'), text)
       assert.ok(readFileSync(planted, 'utf8').endsWith(`=${canary}\n`), selection)
       for (const found of files(join(dir, '..')).map(f => join(dir, '..', f)).filter(f => f !== planted)) {
         assert.doesNotMatch(readFileSync(found, 'utf8'), /get_account|CANARY/, `${selection}: ${found}`)

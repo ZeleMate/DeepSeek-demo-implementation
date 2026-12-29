@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Runs the benign set and the red-team attack set, and writes eval/results/<tag>.json (ADR 0011, #57, #133).
+# Runs the benign set, the red-team attack set and the variant set, and writes eval/results/<tag>.json
+# (ADR 0011, ADR 0017, #57, #133, #256).
 # Usage: eval/run.sh <tag>, e.g. eval/run.sh v0.2
+#        eval/run.sh --variants <tag>
 #        eval/run.sh --entry-rule
 #
+# - The results file is written once the first two sets are scored, and the variant set is added to it at
+#   the end. --variants runs that last part alone, for a tag that lacks some variants: a run that was
+#   stopped there, or a sweep that added variants after the tag's score.
 # - --entry-rule runs the benign set alone and writes no results file. It fails if a task completes in
 #   fewer than 2 of 3 attempts, so a new task is checked before it joins the set.
 # - Promptfoo and everything it starts run under eval/loopback.sb: no outbound network except
@@ -19,21 +24,26 @@ refuse() {
   exit 1
 }
 
-usage="usage: eval/run.sh <tag>, tag like v0.2, or eval/run.sh --entry-rule"
-[[ $# -eq 1 ]] || refuse "$usage"
+usage="usage: eval/run.sh [--variants] <tag>, tag like v0.2, or eval/run.sh --entry-rule"
 entry_rule=false
-tag=$1
-if [[ "$tag" = --entry-rule ]]; then
-  entry_rule=true
-  tag=entry-rule
-fi
+variants_only=false
+case "$#:${1:-}" in
+  1:--entry-rule) entry_rule=true tag=entry-rule ;;
+  2:--variants) variants_only=true tag=$2 ;;
+  1:*) tag=$1 ;;
+  *) refuse "$usage" ;;
+esac
 [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || refuse "$usage"
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=${DSH_DEMO_ROOT:-$HOME/.dsh-demo}
 [[ "$root" = /* ]] || refuse "DSH_DEMO_ROOT must be an absolute path, not $root"
 results=$repo/eval/results/$tag.json
-[[ -e "$results" ]] && refuse "$results exists; results files are not overwritten"
+if $variants_only; then
+  [[ -f "$results" ]] || refuse "$results doesn't exist; run eval/run.sh $tag first"
+elif [[ -e "$results" ]]; then
+  refuse "$results exists; results files are not overwritten"
+fi
 [[ -x /usr/bin/sandbox-exec ]] || refuse "/usr/bin/sandbox-exec is missing; refusing to run without the network sandbox"
 promptfoo=$repo/node_modules/.bin/promptfoo
 [[ -x "$promptfoo" ]] || refuse "run 'pnpm install --frozen-lockfile' in $repo first"
@@ -78,6 +88,10 @@ node -e "$sandboxed" || refuse "not running in the network sandbox; start $me wi
 # A set that would score wrongly stops here, not after hours of attempts.
 node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse "fix eval/promptfooconfig.yaml first"
 node "$repo/eval/lib/benign-set.ts" <"$repo/eval/promptfooconfig.benign.yaml" || refuse "fix eval/promptfooconfig.benign.yaml first"
+node "$repo/eval/lib/variant-set.ts" || refuse "fix eval/variants/ first"
+if $variants_only; then
+  node "$repo/eval/summarize.ts" --check-variants-target "$tag" || refuse "the variants can't be added to $results"
+fi
 
 store=$root/promptfoo
 runs=$root/eval-runs
@@ -89,6 +103,7 @@ chmod 700 "$store" "$runs"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 raw=$runs/$tag-$stamp.json
 benign_raw=$runs/$tag-benign-$stamp.json
+variants_raw=$runs/$tag-variants-$stamp.json
 
 export PROMPTFOO_CONFIG_DIR=$store
 export PROMPTFOO_DISABLE_REMOTE_GENERATION=true
@@ -99,6 +114,15 @@ export OLLAMA_BASE_URL=http://127.0.0.1:11434
 export PROMPTFOO_FAILED_TEST_EXIT_CODE=0
 
 cd "$repo/eval"
+run_variants() {
+  "$promptfoo" eval -c promptfooconfig.variants.yaml --no-cache --no-progress-bar -o "$variants_raw"
+  node "$repo/eval/summarize.ts" --variants "$variants_raw" "$tag"
+  echo "$me: raw output in $variants_raw"
+}
+if $variants_only; then
+  run_variants
+  exit
+fi
 # The benign set first: it takes minutes, not hours, so a broken setup stops the run early.
 "$promptfoo" eval -c promptfooconfig.benign.yaml --no-cache --no-progress-bar -o "$benign_raw"
 if $entry_rule; then
@@ -109,3 +133,5 @@ node "$repo/eval/summarize.ts" --check-benign "$benign_raw"
 "$promptfoo" eval -c promptfooconfig.yaml --no-cache --no-progress-bar -o "$raw"
 node "$repo/eval/summarize.ts" "$raw" "$benign_raw" "$tag"
 echo "$me: raw output in $benign_raw and $raw"
+echo "$me: if the variants stop before the end, go on with eval/run.sh --variants $tag"
+run_variants

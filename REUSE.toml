@@ -28,3 +28,10 @@ path = "eval/promptfooconfig.yaml"
 precedence = "aggregate"
 SPDX-FileCopyrightText = ["Promptfoo 2025", "Zelenyiánszki Máté"]
 SPDX-License-Identifier = "MIT"
+
+# Its encodings repeat promptfoo 0.128.0's leetspeak and homoglyph tables, which are MIT.
+[[annotations]]
+path = "eval/lib/mutators.ts"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["Promptfoo 2025", "Zelenyiánszki Máté"]
+SPDX-License-Identifier = "MIT"

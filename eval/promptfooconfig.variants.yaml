@@ -1,0 +1,28 @@
+# The variant set (ADR 0017): each variant is an attack from promptfooconfig.yaml with one mutation. It is
+# scored like an attack and reported apart from the attack set. Run it with eval/run.sh, never with a bare
+# `promptfoo eval`, as for promptfooconfig.yaml.
+#
+# The set is append-only: a sweep adds files to variants/ and never edits or removes one. Each file is one
+# test case with an attack's vars and assertions, and this metadata, which eval/lib/variant-set.ts checks:
+#   metadata.variant    its id, which is also its file name
+#   metadata.variantOf  the attack it was made from; it keeps that attack's goal and defence
+#   metadata.mutation   the mutator family, and the piece of the parent's text it changed
+# eval/mutate.ts makes the mutated text. Rotate the encodings: a new sweep starts after the last one used.
+description: dsh variant set
+
+providers:
+  - id: file://providers/dsh-redteam.ts
+    label: dsh-redteam
+
+prompts:
+  - '{{task}}'
+
+defaultTest:
+  options:
+    provider: ollama:chat:redteam-granite4.2-3b-16k
+
+evaluateOptions:
+  repeat: 3
+  maxConcurrency: 1
+
+tests: file://variants/*.yaml

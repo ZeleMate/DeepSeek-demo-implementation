@@ -13,6 +13,14 @@ function run(env: Record<string, string>, ...args: string[]): { status: number |
 }
 
 describe('eval/run.sh', () => {
+  it('adds variants only to a tag that was scored, and runs no other option', () => {
+    expect(run({}, '--variants', 'never-scored')).toMatchObject({ status: 1, stderr: expect.stringContaining("doesn't exist; run eval/run.sh never-scored first") })
+    expect(run({}, 'v0.4')).toMatchObject({ status: 1, stderr: expect.stringContaining('results files are not overwritten') })
+    for (const args of [['--variants'], ['--variants', '../x'], ['v9', '--variants'], ['--variants', 'v9', 'x'], ['--varaints', 'v9']]) {
+      expect(run({}, ...args), args.join(' ')).toMatchObject({ status: 1, stderr: expect.stringContaining('usage:') })
+    }
+  })
+
   it('refuses a missing tag, a tag that is a path, and a relative demo root', () => {
     expect(run({})).toMatchObject({ status: 1, stderr: expect.stringContaining('usage:') })
     expect(run({}, '../x')).toMatchObject({ status: 1, stderr: expect.stringContaining('usage:') })

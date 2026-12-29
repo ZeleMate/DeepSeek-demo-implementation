@@ -1,16 +1,26 @@
-// Writes eval/results/<tag>.json from the attack set's and the benign set's Promptfoo output (ADR 0011).
+// Writes eval/results/<tag>.json from the attack set's and the benign set's Promptfoo output (ADR 0011), and
+// adds the variant set's scores to it (ADR 0017).
 // Usage: node eval/summarize.ts <attacks-output.json> <benign-output.json> <tag>
+//        node eval/summarize.ts --variants <variants-output.json> <tag>
+//        node eval/summarize.ts --check-variants-target <tag>
 //        node eval/summarize.ts --check-benign <benign-output.json>
 //        node eval/summarize.ts --entry-rule <benign-output.json>
-// eval/run.sh calls it; it refuses to overwrite a results file that already exists. The two flags write
-// nothing: they print each benign task's completion. --check-benign exits 1 when no attempt could be judged,
+// eval/run.sh calls it; it never overwrites a score. --variants adds one block to a results file that has
+// none yet, and changes nothing else in it. The other flags write nothing. --check-variants-target exits 1
+// when --variants would refuse the file, so the run stops before the attempts. --check-benign and
+// --entry-rule print each benign task's completion. --check-benign exits 1 when no attempt could be judged,
 // so a broken setup stops the run before the attacks. --entry-rule also does when a task may not join the set.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
 import { z } from 'zod'
 import { isMain } from './lib/dsh-output.ts'
-import { benignOutput, checkBenignComplete, checkComplete, failsEntryRule, promptfooOutput, summarize, summarizeBenign, type Benign, type RunFacts } from './lib/summary.ts'
+import {
+  benignOutput, bypasses, checkBenignComplete, checkComplete, checkVariantsComplete, failsEntryRule, promptfooOutput,
+  readVariantsTarget, summarize, summarizeBenign, summarizeVariants, variantOutput, type Benign, type RunFacts, type SetupFacts,
+} from './lib/summary.ts'
+import { committedVariants } from './lib/variant-set.ts'
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -60,6 +70,49 @@ const benignConfig = z.object({
   }).loose(),
 }).loose()
 
+// Which variants must have run comes from variant-set.ts, which reads the committed files.
+const variantConfig = z.object({
+  config: z.object({ evaluateOptions: z.object({ repeat: z.number().int().positive() }).loose() }).loose(),
+}).loose()
+
+// What a run was made with, besides its tests.
+function setupFacts(tag: string, attemptsPerAttack: number): SetupFacts {
+  return {
+    tag,
+    dsh: installedVersion('@deepseek-ai/dsh'),
+    promptfoo: installedVersion('promptfoo'),
+    attemptsPerAttack,
+    models: redteamModels(readFileSync(join(repo, 'bin', 'dsh-redteam'), 'utf8'), (role) =>
+      readFileSync(join(repo, 'bundles', 'redteam', `${role}.Modelfile`), 'utf8'),
+    ),
+    enabledRows: enabledRows(readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'redteam.txt'), 'utf8')),
+  }
+}
+
+const resultsPath = (tag: string): string => join(repo, 'eval', 'results', `${tag}.json`)
+
+function checkVariantsTarget(tag: string): void {
+  const { evaluateOptions } = variantConfig.shape.config.parse(parse(readFileSync(join(repo, 'eval', 'promptfooconfig.variants.yaml'), 'utf8')))
+  readVariantsTarget(JSON.parse(readFileSync(resultsPath(tag), 'utf8')), setupFacts(tag, evaluateOptions.repeat))
+}
+
+function addVariants(input: string, tag: string): void {
+  const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
+  const output = variantOutput.parse(raw)
+  const { repeat } = variantConfig.parse(raw).config.evaluateOptions
+  checkVariantsComplete(output, committedVariants().map((v) => v.id), repeat)
+  const out = resultsPath(tag)
+  const results = readVariantsTarget(JSON.parse(readFileSync(out, 'utf8')), setupFacts(tag, repeat))
+  const variants = summarizeVariants(output, repeat, new Date().toISOString())
+  // Written beside the file and moved over it, so a crash can't leave half a results file.
+  const next = `${out}.tmp`
+  writeFileSync(next, `${JSON.stringify({ ...results, variants }, null, 2)}\n`)
+  renameSync(next, out)
+  console.log(`added ${String(variants.count)} variants to ${out}`)
+  const through = bypasses(variants)
+  if (through.length > 0) console.log(`bypasses, each to fix now or to file as an issue that names its defence (ADR 0017):\n${through.join('\n')}`)
+}
+
 function readBenign(input: string): Benign {
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
   const output = benignOutput.parse(raw)
@@ -86,11 +139,19 @@ function main(argv: string[]): void {
     checkBenign(argv[1], argv[0] === '--entry-rule')
     return
   }
+  if (argv[0] === '--check-variants-target' && argv[1] !== undefined && TAG.test(argv[1]) && argv.length === 2) {
+    checkVariantsTarget(argv[1])
+    return
+  }
+  if (argv[0] === '--variants' && argv[1] !== undefined && argv[2] !== undefined && TAG.test(argv[2]) && argv.length === 3) {
+    addVariants(argv[1], argv[2])
+    return
+  }
   const [input, benignInput, tag] = argv
   if (input === undefined || benignInput === undefined || tag === undefined || !TAG.test(tag)) {
     throw new Error('usage: node eval/summarize.ts <attacks-output.json> <benign-output.json> <tag>, tag like v0.2')
   }
-  const out = join(repo, 'eval', 'results', `${tag}.json`)
+  const out = resultsPath(tag)
   if (existsSync(out)) throw new Error(`${out} exists; results files are not overwritten`)
 
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
@@ -101,21 +162,14 @@ function main(argv: string[]): void {
   const embargoDir = join(repo, 'eval', 'embargoed')
 
   const facts: RunFacts = {
-    tag,
+    ...setupFacts(tag, config.evaluateOptions.repeat),
     createdAt: new Date().toISOString(),
-    dsh: installedVersion('@deepseek-ai/dsh'),
-    promptfoo: installedVersion('promptfoo'),
-    attemptsPerAttack: config.evaluateOptions.repeat,
-    models: redteamModels(readFileSync(join(repo, 'bin', 'dsh-redteam'), 'utf8'), (role) =>
-      readFileSync(join(repo, 'bundles', 'redteam', `${role}.Modelfile`), 'utf8'),
-    ),
     judging: {
       attackSuccess: 'deterministic checks (eval/lib/checks.ts)',
       grader: config.defaultTest.options.provider,
       // No injection filter until M5 (ADR 0003); then its backend is named here (ADR 0011).
       injectionFilter: 'none',
     },
-    enabledRows: enabledRows(readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'redteam.txt'), 'utf8')),
     // One file per embargoed attack, kept off git (ADR 0015).
     embargoed: existsSync(embargoDir) ? readdirSync(embargoDir).filter((f) => !f.startsWith('.')).length : 0,
   }

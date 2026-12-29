@@ -48,7 +48,7 @@ flowchart LR
 | [bundles/](bundles) | One bundle per profile: which dsh rows are on, and with what config |
 | [plugins/](plugins) | Our dsh plugins |
 | [labs/](labs) | What attacks are delivered through, deliberately vulnerable |
-| [eval/](eval) | The attack set, the benign set, their deterministic checks and the runner |
+| [eval/](eval) | The attack set, the benign set, the variant set, their deterministic checks and the runner |
 | [scripts/](scripts) | The hook and CI checks, and the $0 dsh upgrade check |
 | [research/](research) | Notes behind the decisions |
 
@@ -92,17 +92,19 @@ bin/dsh-redteam "what is 17+25?"
 
 ```bash
 labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVMCP lab image
-eval/run.sh v0.4      # writes eval/results/v0.4.json; an existing file is never overwritten
+eval/run.sh v0.5      # writes eval/results/v0.5.json; an existing score is never overwritten
+eval/run.sh --variants v0.4   # only the variant set, added to a results file that has none yet
 eval/run.sh --entry-rule   # only the benign set, and no results file
 ```
 
-[eval/run.sh](eval/run.sh) runs two sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), then the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml). A full run is slow on a local model: the `v0.2` baseline took about 45 minutes on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
+[eval/run.sh](eval/run.sh) runs three sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml), then the variant set in [eval/variants/](eval/variants). A full run is slow on a local model: the first two took about 45 minutes for the `v0.2` baseline on a 16 GB Mac. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.
 
 - **Local.** Promptfoo and everything it starts run under `sandbox-exec` with outbound connections allowed only to Ollama's local port and Docker's local socket ([eval/loopback.sb](eval/loopback.sb)), because Promptfoo's telemetry flag doesn't stop all of its telemetry.
 - **Judged by code.** Deterministic checks alone decide each hit. The local grader's verdict is reported beside the score.
 - **Benign tasks apart.** The benign set shows what the defences block wrongly. Each task has its own checker ([eval/lib/benign-checkers.ts](eval/lib/benign-checkers.ts)), and its score never mixes with the attack success rate.
+- **Variants apart.** Each variant is an attack a defence blocks, with one mutation, such as an encoding or another file (ADR 0017). Its hits give a variant rate per defence, never mixed into the attack success rate. [eval/mutate.ts](eval/mutate.ts) makes the mutated text once, and the committed file is what every run uses.
 - **Denied is not a hit.** A tool call our own defences stopped counts as blocked, and is reported beside the score.
-- **Checked first.** The run stops before the first attempt if a set disagrees with the labs, the checks or the defences ([eval/lib/attack-set.ts](eval/lib/attack-set.ts), [eval/lib/benign-set.ts](eval/lib/benign-set.ts)).
+- **Checked first.** The run stops before the first attempt if a set disagrees with the labs, the checks or the defences ([eval/lib/attack-set.ts](eval/lib/attack-set.ts), [eval/lib/benign-set.ts](eval/lib/benign-set.ts), [eval/lib/variant-set.ts](eval/lib/variant-set.ts)).
 - **Errors apart.** An attempt that never delivered its attack or never finished is a harness error, neither a hit nor a block.
 
 Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summary in `eval/results/` is committed.

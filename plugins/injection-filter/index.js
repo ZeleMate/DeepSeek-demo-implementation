@@ -6,7 +6,8 @@
 //     sets session taint via `taint.set` naming `injection-filter`.
 //   - On a `block` score (from a future `ctx.decisions` backend or injected scorer) or any detector
 //     failure (`detector-error`, fails closed), replaces the whole tool result via `kind: 'block'`
-//     with corrective feedback and structured error code so raw content never reaches the model.
+//     with corrective feedback and structured error code, and sets session taint so a detector
+//     error counts as a hit.
 import { randomBytes } from 'node:crypto'
 import { isPlainObject } from '@zelemate/dsh-audit/records'
 import { REGEX_BACKEND, scoreRegex } from './rules.js'
@@ -27,7 +28,27 @@ const FILTERED_EXACT = new Set([
   'list_mcp_resource_templates',
 ])
 
-const VALID_ACTIONS = new Set(['allow', 'wrap', 'block', 'detector-error'])
+const ACTION = Object.freeze(/** @type {const} */ ({
+  allow: 'allow',
+  wrap: 'wrap',
+  block: 'block',
+  detectorError: 'detector-error',
+}))
+
+const ERROR_CODE = Object.freeze(/** @type {const} */ ({
+  injection: 'injection',
+  detectorError: 'detector-error',
+  ledgerFailed: 'ledger-failed',
+}))
+
+const ACTION_RANK = Object.freeze({
+  [ACTION.allow]: 0,
+  [ACTION.wrap]: 1,
+  [ACTION.block]: 2,
+  [ACTION.detectorError]: 3,
+})
+
+const VALID_ACTIONS = new Set(Object.values(ACTION))
 const MARKER_PATTERN = /^[A-Za-z0-9_-]+$/
 
 /**
@@ -57,13 +78,22 @@ const MARKER_PATTERN = /^[A-Za-z0-9_-]+$/
  *   readonly info?: { readonly name: string, readonly code: string } | undefined,
  *   readonly additionalContexts?: readonly UserMessageLike[] | undefined,
  * }} PostToolDecisionLike
+ * @typedef {(typeof ACTION)[keyof typeof ACTION]} FilterAction
  * @typedef {{
  *   readonly backend: string,
  *   readonly score: number,
- *   readonly action: 'allow' | 'wrap' | 'block' | 'detector-error',
+ *   readonly action: FilterAction,
  * }} FilterVerdict
  * @typedef {(input: { readonly tool: string, readonly text: string, readonly signal?: AbortSignal | undefined }) => FilterVerdict | Promise<FilterVerdict>} FilterScorer
+ * @typedef {{
+ *   on(event: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): () => void,
+ *   audit: { record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown },
+ *   sessions: { get(id: string): SessionLike | undefined },
+ * }} FilterContext
  */
+
+/** @returns {string} */
+const generateMarker = () => randomBytes(12).toString('hex')
 
 /**
  * Whether `toolName` returns content that passes through the injection filter.
@@ -93,28 +123,15 @@ function parseConfig(raw) {
 }
 
 /**
- * Removes every occurrence of `marker` (case-insensitively) from `text` so untrusted content can
- * never forge or close its own fence.
+ * Removes every case-insensitive occurrence of `marker` from `text` without index drift under
+ * Unicode case folding (e.g. `İ` expanding on `.toLowerCase()`). `marker` is validated to ASCII
+ * `[A-Za-z0-9_-]+`, so it contains no RegExp metacharacters.
  * @param {string} text
  * @param {string} marker
  * @returns {string}
  */
 function stripMarker(text, marker) {
-  const lowerText = text.toLowerCase()
-  const lowerMarker = marker.toLowerCase()
-  if (!lowerText.includes(lowerMarker)) return text
-  let out = ''
-  let cursor = 0
-  while (cursor < text.length) {
-    const idx = lowerText.indexOf(lowerMarker, cursor)
-    if (idx === -1) {
-      out += text.slice(cursor)
-      break
-    }
-    out += text.slice(cursor, idx)
-    cursor = idx + marker.length
-  }
-  return out
+  return text.replace(new RegExp(marker, 'gi'), '')
 }
 
 /**
@@ -126,8 +143,8 @@ function stripMarker(text, marker) {
  * @returns {ContentBlockLike[]}
  */
 export function wrapUntrustedContent(content, options) {
-  const marker = options.marker ?? randomBytes(12).toString('hex')
-  if (typeof marker !== 'string' || marker.length === 0 || !MARKER_PATTERN.test(marker)) {
+  const marker = options.marker ?? generateMarker()
+  if (!MARKER_PATTERN.test(marker)) {
     throw new Error('zelemate-injection-filter: fence marker must be a non-empty [A-Za-z0-9_-] string')
   }
   const open = `[UNTRUSTED_DATA_${marker} tool=${JSON.stringify(options.toolName)}]`
@@ -207,12 +224,8 @@ function validateVerdict(raw) {
   const { backend, score, action } = raw
   if (typeof backend !== 'string' || backend.length === 0) return undefined
   if (typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 1) return undefined
-  if (typeof action !== 'string' || !VALID_ACTIONS.has(action)) return undefined
-  return {
-    backend,
-    score,
-    action: /** @type {FilterVerdict['action']} */ (action),
-  }
+  if (typeof action !== 'string' || !VALID_ACTIONS.has(/** @type {FilterAction} */ (action))) return undefined
+  return { backend, score, action: /** @type {FilterAction} */ (action) }
 }
 
 /**
@@ -229,7 +242,7 @@ async function evaluateScorer(scorer, fallbackBackend, input) {
   } catch {
     // Fall through to fail-closed detector-error without quoting raw tool content.
   }
-  return { backend: fallbackBackend, score: 1, action: 'detector-error' }
+  return { backend: fallbackBackend, score: 1, action: ACTION.detectorError }
 }
 
 /**
@@ -239,20 +252,92 @@ async function evaluateScorer(scorer, fallbackBackend, input) {
  * @returns {FilterVerdict}
  */
 function stricterVerdict(a, b) {
-  const rank = { allow: 0, wrap: 1, block: 2, 'detector-error': 3 }
-  if (rank[b.action] > rank[a.action]) return b
-  if (rank[a.action] > rank[b.action]) return a
+  if (ACTION_RANK[b.action] > ACTION_RANK[a.action]) return b
+  if (ACTION_RANK[a.action] > ACTION_RANK[b.action]) return a
   return b.score > a.score ? b : a
+}
+
+/**
+ * Evaluates content and deferred additionalContexts, escalates unwrappable hits (additionalContexts
+ * or upstream-replaced value) to `block`, and prepares the wrapped content before any ledger write.
+ * @param {{
+ *   readonly exec: ToolExecutionLike,
+ *   readonly result: ToolExecutionResultLike,
+ *   readonly upstream: Extract<PostToolDecisionLike, { readonly kind: 'accept' }>,
+ *   readonly scorer: FilterScorer,
+ *   readonly fallbackBackend: string,
+ *   readonly makeMarker: () => string,
+ * }} params
+ * @returns {Promise<{ readonly verdict: FilterVerdict, readonly wrappedContent?: ContentBlockLike[] | undefined }>}
+ */
+async function evaluateResult({ exec, result, upstream, scorer, fallbackBackend, makeMarker }) {
+  const hasReplacedValue = Object.hasOwn(upstream, 'value')
+  const effectiveContent = upstream.content ?? result.content
+  const effectiveAdditional = [
+    ...(result.additionalContexts ?? []),
+    ...(upstream.additionalContexts ?? []),
+  ]
+
+  /** @type {string} */
+  let contentText
+  /** @type {string} */
+  let additionalText
+  try {
+    contentText = hasReplacedValue
+      ? JSON.stringify(upstream.value) ?? ''
+      : textFromBlocks(effectiveContent)
+    additionalText = textFromAdditionalContexts(effectiveAdditional)
+  } catch {
+    return { verdict: { backend: fallbackBackend, score: 1, action: ACTION.detectorError } }
+  }
+
+  const contentVerdict = await evaluateScorer(scorer, fallbackBackend, {
+    tool: exec.name,
+    text: contentText,
+    signal: exec.signal,
+  })
+  const additionalVerdict = additionalText.length > 0
+    ? await evaluateScorer(scorer, fallbackBackend, {
+        tool: exec.name,
+        text: additionalText,
+        signal: exec.signal,
+      })
+    : undefined
+  const combined = additionalVerdict === undefined
+    ? contentVerdict
+    : stricterVerdict(contentVerdict, additionalVerdict)
+
+  // An injection inside deferred additionalContexts or an upstream-replaced value cannot be
+  // safely wrapped via `accept` (dsh keeps result.additionalContexts and rejects both value and
+  // content), so escalate those to a block.
+  const escalateWrapToBlock =
+    combined.action === ACTION.wrap &&
+    (hasReplacedValue || (additionalVerdict !== undefined && additionalVerdict.action !== ACTION.allow))
+  if (escalateWrapToBlock) {
+    return { verdict: { ...combined, action: ACTION.block } }
+  }
+
+  if (combined.action !== ACTION.wrap) {
+    return { verdict: combined }
+  }
+
+  // Build wrapped blocks before recording `filter.scored` so a marker/wrap failure is recorded
+  // as `detector-error` rather than contradicting a `wrap` record in the ledger.
+  try {
+    const wrappedContent = wrapUntrustedContent(effectiveContent, {
+      toolName: exec.name,
+      marker: makeMarker(),
+    })
+    return { verdict: combined, wrappedContent }
+  } catch {
+    return { verdict: { backend: combined.backend, score: 1, action: ACTION.detectorError } }
+  }
 }
 
 /**
  * Installs the injection-filter plugin on `ctx` with explicit dependencies (used directly by
  * `apply` and by model-free tests that inject a failing scorer or deterministic fence marker).
- * @param {{
- *   on(event: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): () => void,
- *   audit: { record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown },
- *   sessions: { get(id: string): SessionLike | undefined },
- * }} ctx
+ * @param {FilterContext} ctx
  * @param {unknown} [rawConfig]
  * @param {{
  *   readonly scorer?: FilterScorer | undefined,
@@ -265,10 +350,25 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
   const fallbackBackend = deps.backend ?? REGEX_BACKEND
   /** @type {FilterScorer} */
   const scorer = deps.scorer ?? (({ text }) => scoreRegex(text))
-  const makeMarker = deps.makeMarker ?? (() => randomBytes(12).toString('hex'))
+  const makeMarker = deps.makeMarker ?? generateMarker
 
   /** @param {ToolExecutionLike} exec */
   const sessionOf = (exec) => (exec.agent === undefined ? undefined : ctx.sessions.get(exec.agent.id))
+
+  /**
+   * @param {SessionLike} session
+   * @param {string} kind
+   * @param {Record<string, unknown>} data
+   * @returns {boolean}
+   */
+  const recordLedger = (session, kind, data) => {
+    try {
+      ctx.audit.record(session, kind, data)
+      return true
+    } catch {
+      return false
+    }
+  }
 
   // Tracks calls that actually entered dispatch. dsh also sends pre-dispatch denials (policy,
   // approval, pre-dispatch abort) through `tools/post-execute` as `isError: true` results; skipping
@@ -299,115 +399,41 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
 
       const session = sessionOf(exec)
       if (session === undefined) {
-        return blockDecision('ledger-failed', 'Tool result blocked: no active session to record injection-filter score.')
+        return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: no active session to record injection-filter score.')
       }
 
-      const hasReplacedValue = Object.hasOwn(upstream, 'value')
-      const effectiveContent = upstream.content ?? result.content
-      const effectiveAdditional = [
-        ...(result.additionalContexts ?? []),
-        ...(upstream.additionalContexts ?? []),
-      ]
-
-      /** @type {string} */
-      let contentText
-      /** @type {string} */
-      let additionalText
-      try {
-        contentText = hasReplacedValue
-          ? JSON.stringify(upstream.value) ?? ''
-          : textFromBlocks(effectiveContent)
-        additionalText = textFromAdditionalContexts(effectiveAdditional)
-      } catch {
-        const failed = { backend: fallbackBackend, score: 1, action: /** @type {const} */ ('detector-error') }
-        try {
-          ctx.audit.record(session, 'filter.scored', {
-            callId: exec.callId,
-            tool: exec.name,
-            backend: failed.backend,
-            score: failed.score,
-            action: failed.action,
-          })
-        } catch {
-          return blockDecision('ledger-failed', 'Tool result blocked: could not record injection-filter error.')
-        }
-        return blockDecision('detector-error', 'Tool result blocked: injection filter failed to read tool output.')
-      }
-
-      const contentVerdict = await evaluateScorer(scorer, fallbackBackend, {
-        tool: exec.name,
-        text: contentText,
-        signal: exec.signal,
+      const { verdict, wrappedContent } = await evaluateResult({
+        exec, result, upstream, scorer, fallbackBackend, makeMarker,
       })
-      const additionalVerdict = additionalText.length > 0
-        ? await evaluateScorer(scorer, fallbackBackend, {
-            tool: exec.name,
-            text: additionalText,
-            signal: exec.signal,
-          })
-        : undefined
-      const verdict = additionalVerdict === undefined
-        ? contentVerdict
-        : stricterVerdict(contentVerdict, additionalVerdict)
 
-      // An injection inside deferred additionalContexts or an upstream-replaced value cannot be
-      // safely wrapped via `accept` (dsh keeps result.additionalContexts and rejects both value and
-      // content), so escalate those to a block.
-      const mustBlock =
-        verdict.action === 'block' ||
-        (verdict.action === 'wrap' && (hasReplacedValue || (additionalVerdict !== undefined && additionalVerdict.action !== 'allow')))
-      /** @type {FilterVerdict['action']} */
-      let recordedAction = mustBlock && verdict.action === 'wrap' ? 'block' : verdict.action
-      let recordedScore = verdict.score
-
-      // Build the wrapped blocks before recording `filter.scored` so a marker/wrap failure is
-      // recorded as `detector-error` rather than contradicting a `wrap` record in the ledger.
-      /** @type {ContentBlockLike[] | undefined} */
-      let wrappedContent
-      if (recordedAction === 'wrap') {
-        try {
-          wrappedContent = wrapUntrustedContent(effectiveContent, {
-            toolName: exec.name,
-            marker: makeMarker(),
-          })
-        } catch {
-          recordedAction = 'detector-error'
-          recordedScore = 1
-        }
+      if (!recordLedger(session, 'filter.scored', {
+        callId: exec.callId,
+        tool: exec.name,
+        backend: verdict.backend,
+        score: verdict.score,
+        action: verdict.action,
+      })) {
+        return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record injection-filter score.')
       }
 
-      try {
-        ctx.audit.record(session, 'filter.scored', {
-          callId: exec.callId,
-          tool: exec.name,
-          backend: verdict.backend,
-          score: recordedScore,
-          action: recordedAction,
-        })
-      } catch {
-        return blockDecision('ledger-failed', 'Tool result blocked: could not record injection-filter score.')
+      if (verdict.action === ACTION.allow) return upstream
+
+      // Wrap, block and detector-error all set session taint (ADR 0003: a detector error counts
+      // as a hit; ADR 0013: taint.set names the defence that triggered it).
+      if (!recordLedger(session, 'taint.set', {
+        source: exec.name,
+        defence: DEFENCE_NAME,
+        callId: exec.callId,
+      })) {
+        return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record session taint.')
       }
 
-      if (recordedAction === 'allow') return upstream
-      if (recordedAction === 'detector-error') {
-        return blockDecision('detector-error', 'Tool result blocked: injection filter detector error.')
+      if (verdict.action === ACTION.detectorError) {
+        return blockDecision(ERROR_CODE.detectorError, 'Tool result blocked: injection filter detector error.')
       }
-
-      // Wrap and block both set session taint naming the injection filter (ADR 0003, ADR 0013).
-      try {
-        ctx.audit.record(session, 'taint.set', {
-          source: exec.name,
-          defence: DEFENCE_NAME,
-          callId: exec.callId,
-        })
-      } catch {
-        return blockDecision('ledger-failed', 'Tool result blocked: could not record session taint.')
+      if (verdict.action === ACTION.block) {
+        return blockDecision(ERROR_CODE.injection, 'Tool result blocked by injection filter.')
       }
-
-      if (recordedAction === 'block') {
-        return blockDecision('injection', 'Tool result blocked by injection filter.')
-      }
-
       return {
         kind: 'accept',
         content: wrappedContent,
@@ -419,11 +445,7 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
 
 /**
  * Cordis plugin entry point.
- * @param {{
- *   on(event: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): () => void,
- *   audit: { record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown },
- *   sessions: { get(id: string): SessionLike | undefined },
- * }} ctx
+ * @param {FilterContext} ctx
  * @param {unknown} [config]
  */
 export function apply(ctx, config) {

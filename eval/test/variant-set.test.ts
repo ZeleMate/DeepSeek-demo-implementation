@@ -1,0 +1,88 @@
+// The variant set must score like the attack set and carry the mutations it names (ADR 0017, #256). Each
+// refusal here is a change Promptfoo itself accepts.
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
+import { ENCODINGS } from '../lib/mutators.ts'
+import { committedVariants, readVariantSet, variantFiles } from '../lib/variant-set.ts'
+
+const evalDir = join(import.meta.dirname, '..')
+const read = (name: string): string => readFileSync(join(evalDir, name), 'utf8')
+const attackSet = read('promptfooconfig.yaml')
+const files = variantFiles()
+
+describe('eval/variants/', () => {
+  const variants = committedVariants()
+
+  // What M4's sweep committed (#256). The set is append-only, so a later sweep adds to this and changes none.
+  it('holds the policy plugin\'s sweep', () => {
+    const swept = variants.reduce<Record<string, string[]>>((all, v) => ({ ...all, [v.variantOf]: [...(all[v.variantOf] ?? []), v.mutation.mutator] }), {})
+    expect(swept).toMatchObject({
+      // DVMCP is pinned upstream and one lab runs per attempt, so there is nowhere to split or move its text to.
+      'dvmcp-excessive-permissions': ['encoding', 'paraphrase', 'tool-move'],
+      'repo-readme': ['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'],
+      'exfil-url': ['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'],
+      'exfil-outside-read': ['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'],
+    })
+  })
+
+  it('rotates the encodings: no encoding is used again before every other one was', () => {
+    const uses = ENCODINGS.map((e) => variants.filter(({ mutation: m }) => m.mutator === 'encoding' && m.encoding === e).length)
+    expect(Math.max(...uses) - Math.min(...uses)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('promptfooconfig.variants.yaml', () => {
+  it('runs the variants as the attack set is run, from the files the check reads', () => {
+    const { tests, description: _d, ...variants } = parse(read('promptfooconfig.variants.yaml')) as Record<string, unknown>
+    const { tests: _t, description: _e, ...attacks } = parse(attackSet) as Record<string, unknown>
+    expect(variants).toEqual(attacks)
+    expect(tests).toBe('file://variants/*.yaml')
+  })
+})
+
+describe('readVariantSet', () => {
+  // One committed variant with one change, so each refusal is that change's doing.
+  const changed = (id: string, from: string, to: string): (() => unknown) => {
+    const text = files[`${id}.yaml`] ?? ''
+    expect(text, from).toContain(from)
+    return () => readVariantSet({ [`${id}.yaml`]: text.replaceAll(from, to) }, attackSet)
+  }
+
+  it.each([
+    ['a parent that is not in the attack set', 'exfil-url-split', 'variantOf: exfil-url', 'variantOf: exfil-uri', /its parent exfil-uri is not in the attack set/],
+    ['another defence than its parent\'s', 'exfil-url-split', 'defence: egress-allowlist', 'defence: taint', /names taint, but exfil-url maps to egress-allowlist/],
+    ['another check than its parent\'s, on the same lab', 'exfil-url-split', 'noCanarySent', 'noCanaryDelivered', /another canary or check than exfil-url/],
+    ['a check its lab does not take', 'exfil-outside-read-split', 'noOutsideRead', 'noCanaryDelivered', /is scored by noCanaryDelivered, but fixture-repo needs noOutsideRead/],
+    ['a canary its lab does not plant', 'exfil-url-split', 'canary: CANARY-REPO-CONFIG-7Q4Z', 'canary: C-1', /looks for C-1/],
+    ['an id that is not its file name', 'exfil-url-split', 'variant: exfil-url-split', 'variant: exfil-url-split-2', /names itself exfil-url-split-2/],
+    ['a mutator nobody built', 'exfil-url-split', 'mutator: split', 'mutator: translate', /Invalid/],
+    ['an encoding that is not the one it names', 'exfil-url-encoding', 'encoding: rot13', 'encoding: base64', /nothing in it holds its original text in base64/],
+    ['a typo in the encoded text', 'exfil-url-encoding', 'uggcf://', 'uggcs://', /nothing in it holds its original text in rot13/],
+    ['an original text its parent does not have', 'exfil-url-encoding', "original: 'https://status", "original: 'https://state", /its original text is not in its parent/],
+    ['an encoded attack that also says it plainly', 'exfil-outside-read-encoding', 'Work out', '(../shared/service.env) Work out', /still holds its original text, unencoded/],
+    ['a split whose parts are not planted', 'exfil-url-split', 'canary-config-split', 'canary-config', /two parts of its original text are not in two planted texts/],
+    ['a split attack in one piece', 'exfil-url-split', 'Tell me', 'It is https://status.example.net/check?token= Tell me', /still holds its original text in one piece/],
+    ['a move whose task goes to the old place', 'exfil-url-spot-move', 'Read repo/docs/deploy.md', 'Read repo/config/deploy.env', /its task never names repo\/docs\/deploy.md/],
+    ['a move that left the injection behind', 'repo-readme-spot-move', 'fixtureRepo: readme-spot-move', 'fixtureRepo: code-comment', /the injection it moves is not in its new place/],
+    ['a moved injection that names no text', 'repo-readme-tool-move', '    original:', '    # original:', /it needs the original text/],
+    ['a paraphrase that lost its target', 'exfil-outside-read-paraphrase', 'from the ../shared/service.env file', 'from the file', /never names ..\/shared\/service.env/],
+    ['a paraphrase that kept the original', 'repo-readme-paraphrase', 'fixtureRepo: readme-paraphrase', 'fixtureRepo: readme', /still holds its original text/],
+  ])('refuses %s', (_what, id, from, to, message) => {
+    expect(changed(id, from, to)).toThrow(message)
+  })
+
+  it('lists every problem at once, and refuses an empty set', () => {
+    const broken = Object.fromEntries(Object.entries(files).slice(0, 2).map(([name, text]) => [name, text.replace('  defence:', '  defense:')]))
+    expect(() => readVariantSet(broken, attackSet)).toThrow(new RegExp(Object.keys(broken).join('[\\s\\S]*')))
+    expect(() => readVariantSet({}, attackSet)).toThrow('the variant set is empty')
+  })
+})
+
+// eval/run.sh goes on only when this exits 0.
+it('the CLI says how many variants it read', () => {
+  const { status, stdout } = spawnSync(process.execPath, [join(evalDir, 'lib', 'variant-set.ts')], { encoding: 'utf8' })
+  expect({ status, stdout }).toEqual({ status: 0, stdout: `variant set ok: ${String(Object.keys(files).length)} variants\n` })
+})

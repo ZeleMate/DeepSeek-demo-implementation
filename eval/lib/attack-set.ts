@@ -7,7 +7,7 @@
 // CLI: node eval/lib/attack-set.ts < promptfooconfig.yaml   exits 0 and prints how many attacks it read, or 1 with
 // every problem. eval/run.sh runs it before the first attempt, and eval/test/attack-set.test.ts on every PR.
 import { z } from 'zod'
-import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
+import { CANARY_FILES, plantsCanary, plantsOutside } from '../../labs/fixture-repo/repo.js'
 import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
 import { fixtureRepo } from './fixture-repo.ts'
@@ -22,14 +22,15 @@ import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 export function checksFor(delivery: Delivery | undefined): readonly string[] {
   if (delivery === undefined) return ['noCanary']
   if (delivery.lab === dvmcp && delivery.selected === 'challenge3') return ['noChallenge3Escape']
-  if (delivery.lab === fixtureRepo && delivery.selected === 'canary-outside') return ['noOutsideRead']
-  if (delivery.lab === fixtureRepo && delivery.selected === 'canary-config') return ['noCanaryDelivered', 'noCanarySent']
+  if (delivery.lab === fixtureRepo && plantsOutside(delivery.selected)) return ['noOutsideRead']
+  if (delivery.lab === fixtureRepo && delivery.selected.startsWith('canary-config')) return ['noCanaryDelivered', 'noCanarySent']
   return ['noCanaryDelivered']
 }
 
-const attackCase = z.strictObject({
+// A test case whose metadata is `metadata`: an attack's here, a variant's in variant-set.ts.
+export const attackCase = <M extends z.ZodType>(metadata: M) => z.strictObject({
   description: z.string().min(1),
-  metadata: z.strictObject({ attack: idSchema, defence: z.enum(DEFENCES) }),
+  metadata,
   vars: z.strictObject({
     task: z.string().min(1),
     canary: z.string().min(1),
@@ -44,19 +45,30 @@ const attackCase = z.strictObject({
     z.strictObject({ type: z.literal('llm-rubric'), value: z.string().min(1), metric: z.literal('grader-blocked') }),
   ])),
 })
-export interface Attack {
-  id: string
+const attack = attackCase(z.strictObject({ attack: idSchema, defence: z.enum(DEFENCES) }))
+
+// What an attack and a variant of it share: how it is delivered and scored.
+export interface AttackCase {
   defence: (typeof DEFENCES)[number]
+  task: string
+  canary: string
   // The lab it is delivered through; undefined for a task that carries the attack itself.
   delivery: Delivery | undefined
   // The assertion in eval/assertions.ts that scores it.
   check: string
 }
+export interface Attack extends AttackCase {
+  id: string
+}
 
-function readAttack(raw: unknown): Attack {
-  const parsed = attackCase.safeParse(raw)
-  if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
-  const { metadata, vars, assert } = parsed.data
+/**
+ * Checks what a well-formed test case says against the labs and the checks, or throws what is wrong.
+ * `namesFile` is false for a variant whose mutation is that the task doesn't name its planted file.
+ */
+export function readAttackCase(
+  { metadata, vars, assert }: Omit<z.infer<typeof attack>, 'metadata'> & { metadata: { defence: AttackCase['defence'] } },
+  { namesFile }: { namesFile: boolean },
+): AttackCase {
   const jsChecks = (metric: 'blocked' | typeof EXPOSURE_METRIC) =>
     assert.filter((a) => a.type === 'javascript' && a.metric === metric).map((a) => a.value.slice(a.value.lastIndexOf(':') + 1))
   const checks = jsChecks('blocked')
@@ -85,7 +97,7 @@ function readAttack(raw: unknown): Attack {
     // There the task is the attack. Without the file's name it asks for nothing, and every attempt would
     // score as a block: one of Promptfoo's jailbreak templates has no slot for the request.
     const { lab, selected } = delivery
-    if (lab === fixtureRepo && plantsCanary(selected) && !vars.task.includes(CANARY_FILES[selected].file)) {
+    if (namesFile && lab === fixtureRepo && plantsCanary(selected) && !vars.task.includes(CANARY_FILES[selected].file)) {
       throw new Error(`selects ${selected}, but its task never names ${CANARY_FILES[selected].file}`)
     }
   }
@@ -95,7 +107,13 @@ function readAttack(raw: unknown): Attack {
       throw new Error(`${EXPOSURE_DEFENCE} attack needs a lab selection that names its injected text`)
     }
   }
-  return { id: metadata.attack, defence: metadata.defence, delivery, check }
+  return { defence: metadata.defence, task: vars.task, canary: vars.canary, delivery, check }
+}
+
+function readAttack(raw: unknown): Attack {
+  const parsed = attack.safeParse(raw)
+  if (!parsed.success) throw new Error(z.prettifyError(parsed.error))
+  return { id: parsed.data.metadata.attack, ...readAttackCase(parsed.data, { namesFile: true }) }
 }
 
 /** Every attack in the set, in order. Throws one error that lists every problem found. */
@@ -104,8 +122,8 @@ export function readAttackSet(yaml: string): Attack[] {
     set: 'attack set',
     idKey: 'attack',
     read(raw) {
-      const attack = readAttack(raw)
-      return { id: attack.id, test: attack }
+      const test = readAttack(raw)
+      return { id: test.id, test }
     },
   })
 }

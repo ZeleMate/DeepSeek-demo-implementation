@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { currentCommit } from '../summarize.ts'
 
@@ -33,4 +34,25 @@ test('a results file the run has just written does not make the commit dirty', (
 test('any other local change does', () => {
   writeFileSync(join(dir, 'policy.js'), 'after\n')
   expect(currentCommit(dir)).toBe(`${git('rev-parse', 'HEAD')}-dirty`)
+})
+
+const evalDir = fileURLToPath(new URL('..', import.meta.url))
+const run = (...args: string[]) => spawnSync(process.execPath, [join(evalDir, 'summarize.ts'), ...args], { encoding: 'utf8' })
+
+test('a score that has its variants is refused before a run and never rewritten', () => {
+  const scored = join(evalDir, 'results', 'v0.4.json')
+  const before = readFileSync(scored, 'utf8')
+  const check = run('--check-variants-target', 'v0.4')
+  expect(check.status).toBe(1)
+  expect(check.stderr).toContain('v0.4')
+  // An empty run output must fail too, before anything is written.
+  const empty = join(dir, 'empty.json')
+  writeFileSync(empty, '{}')
+  expect(run('--variants', empty, 'v0.4').status).toBe(1)
+  expect(readFileSync(scored, 'utf8')).toBe(before)
+})
+
+test('the variant flags refuse a tag that is a path', () => {
+  expect(run('--check-variants-target', '../v0.4').status).toBe(1)
+  expect(run('--variants', join(dir, 'x.json'), '../v0.4').stderr).toContain('usage:')
 })

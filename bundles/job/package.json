@@ -16,6 +16,7 @@
     "@zelemate/dsh-audit": "workspace:*",
     "@zelemate/dsh-canary": "workspace:*",
     "@zelemate/dsh-hello": "workspace:*",
+    "@zelemate/dsh-injection-filter": "workspace:*",
     "@zelemate/dsh-policy": "workspace:*"
   }
 }

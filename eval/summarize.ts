@@ -112,8 +112,8 @@ function main(argv: string[]): void {
     judging: {
       attackSuccess: 'deterministic checks (eval/lib/checks.ts)',
       grader: config.defaultTest.options.provider,
-      // No injection filter until M5 (ADR 0003); then its backend is named here (ADR 0011).
-      injectionFilter: 'none',
+      // Regex injection filter (#67, ADR 0003); #68 names the ctx.decisions backend beside it (ADR 0011).
+      injectionFilter: 'regex',
     },
     enabledRows: enabledRows(readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'redteam.txt'), 'utf8')),
     // One file per embargoed attack, kept off git (ADR 0015).

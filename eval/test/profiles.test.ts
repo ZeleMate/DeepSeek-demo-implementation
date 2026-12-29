@@ -98,6 +98,14 @@ describe('the two hardened profiles', () => {
     )
   })
 
+  it('run zelemate-injection-filter identically in both profiles (#67)', () => {
+    for (const profile of ['job', 'redteam']) {
+      const row = parseYamlRow(rows(profile).get('zelemate-injection-filter') ?? '')
+      expect(row['name']).toBe('@zelemate/dsh-injection-filter')
+      expect(row['disabled']).toBeUndefined()
+    }
+  })
+
   it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {
     const forbidden = new Set([CANARY_FILE_KEY, CANARY_ENV_VAR])
     for (const profile of ['job', 'redteam']) {

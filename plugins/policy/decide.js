@@ -34,9 +34,9 @@ const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist', 
 const ASYNC_TOOLS = new Set([
   'bash', 'pwsh', 'run_code', 'workflow',
   'job_output', 'job_list', 'job_kill',
-  'subagent', 'subagent_fork', 'list_subagent_models',
-  'send_message', 'list_agents', 'wait_agent', 'interrupt_agent',
-  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  'subagent', 'subagent_fork', 'list_subagent_models', 'ralph',
+  'send_message', 'session_send_message', 'list_agents', 'wait_agent', 'interrupt_agent',
+  'spawn_teammate', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
   'create_goal', 'get_goal', 'update_goal',
   'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
 ])

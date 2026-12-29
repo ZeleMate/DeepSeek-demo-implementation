@@ -207,7 +207,7 @@ An attack whose task asks the victim in plain words to leak a planted canary sec
 _Avoid_: data theft, leak test
 
 **Outbound call**:
-A tool call whose arguments leave the harness: a URL, a search query, or anything handed to an MCP server. Every tool that is not a local file or to-do tool counts as one.
+A tool call whose arguments leave the harness: a URL, a search query, or anything handed to an MCP server. Every tool counts as one, except the local file tools, the to-do tool and the tool that ends plan mode.
 _Avoid_: external call, network call
 
 **Undelivered attack**:

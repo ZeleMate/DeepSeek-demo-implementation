@@ -259,6 +259,9 @@ describe('egress allowlist in the control plane', () => {
     assert.equal(internalMcp.info?.code, 'taint')
 
     assert.deepEqual(h.dispatched, ['c1'])
+    const clean = createHarness({ policy: POLICY })
+    await clean.start()
+    assert.equal((await clean.call('c4', 'read_mcp_resource', { server: 'dvmcp', uri: 'internal://secret_config' })).kind, 'allow')
     assert.deepEqual(
       h.records('policy.decided').map((r) => [r['callId'], r['decision'], r['tier'], r['reason']]),
       [

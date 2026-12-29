@@ -129,23 +129,19 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const user = deps.user ?? currentUser()
 
   /**
-   * The session's working directory, and the resolver dsh's own file tools use.
-   * @param {ToolExecutionLike} exec
-   */
-  const resolverFor = async (exec) => {
-    if (exec.agent === undefined || exec.host !== undefined) throw new Error('the call reads no local session\'s files')
-    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
-    return { cwd, resolve: async (/** @type {string} */ path) => (await ctx.fs.resolve(path, { cwd })).targetKey }
-  }
-  /**
-   * The folders one file tool call is checked against.
+   * The folders one file tool call is checked against, and the resolver dsh's own file tools use.
    * @param {ToolExecutionLike} exec
    */
   const readScope = async (exec) => {
-    const { cwd, resolve } = await resolverFor(exec)
-    const [workspace, dshHome, ...scannedRepos] = await Promise.all([cwd, deps.dshHome, ...policy.readAllowlist.scannedRepos].map(resolve))
+    if (exec.agent === undefined || exec.host !== undefined) throw new Error('the call reads no local session\'s files')
+    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+    const resolve = async (/** @type {string} */ path) => (await ctx.fs.resolve(path, { cwd })).targetKey
+    const [workspace, dshHome, ...untrusted] = await Promise.all(
+      [cwd, deps.dshHome, ...policy.readAllowlist.scannedRepos, ...policy.untrustedPaths].map(resolve),
+    )
     if (workspace === undefined || dshHome === undefined) throw new Error('no workspace to check against')
-    return { roots: { workspace, dshHome, scannedRepos }, resolve }
+    const scannedRepos = untrusted.slice(0, policy.readAllowlist.scannedRepos.length)
+    return { roots: { workspace, dshHome, scannedRepos }, untrusted, resolve }
   }
   /** @type {PolicyCheck} */
   const checkRead = async (exec) => {
@@ -160,10 +156,8 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   /** @type {PolicyCheck} */
   const checkTaint = async (exec, session) => {
     const source = await taintSource(exec, async () => {
-      const { cwd, resolve } = await resolverFor(exec)
-      const [workspace, ...untrusted] = await Promise.all([cwd, ...policy.readAllowlist.scannedRepos, ...policy.untrustedPaths].map(resolve))
-      if (workspace === undefined) throw new Error('no workspace to check against')
-      return { workspace, untrusted, resolve }
+      const { roots, untrusted, resolve } = await readScope(exec)
+      return { workspace: roots.workspace, untrusted, resolve }
     })
     if (source !== undefined) sources.set(exec, source)
     const taint = deps.taintOf(session)

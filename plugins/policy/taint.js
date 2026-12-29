@@ -15,6 +15,7 @@ import { fileTarget, inside, isFileTool, isSearchTool } from './reads.js'
  */
 
 const TAINT_RECORD = `${RECORD_PREFIX}taint.set`
+const DISPATCH_RECORD = `${RECORD_PREFIX}execution.dispatched`
 
 // Tools that only touch the session's own state: they bring nothing in and take nothing out.
 const SESSION_TOOLS = new Set(['todo_write', 'exit_plan_mode'])
@@ -32,7 +33,6 @@ const TRUSTED_MESSAGES = new Set([
   'todo-reminder',
   'repeat-tool-reminder',
   'user-approval',
-  'tool-registry',
   // A summary of this same session, whose flag is already in the log.
   'compact-checkpoint',
 ])
@@ -82,8 +82,10 @@ export async function taintSource(exec, scope) {
 const CLEAN = Object.freeze({ source: null, recorded: false })
 
 /**
- * The host-only projection unit. dsh checkpoints its state and folds the rest of the log on resume.
+ * The host-only projection unit. A resumed session folds its whole log again.
  * The ledger's own `taint.set` record is what sets it, so a filter that records one sets taint too.
+ * The guard always writes one before it dispatches a source, so a dispatch without one is from a session
+ * older than this rule. A file tool's dispatch names no path, so an old file read stays unseen.
  */
 export const taintProjection = {
   key: 'zelemateTaint',
@@ -95,7 +97,8 @@ export const taintProjection = {
     parse(value) {
       if (isPlainObject(value)) {
         const { source, recorded } = value
-        if ((source === null || typeof source === 'string') && typeof recorded === 'boolean') return { source, recorded }
+        if (source === null && recorded === false) return CLEAN
+        if (typeof source === 'string' && typeof recorded === 'boolean') return { source, recorded }
       }
       throw new Error('zelemate-policy: unreadable taint state')
     },
@@ -111,7 +114,12 @@ export const taintProjection = {
     if (state.recorded) return state
     const data = isPlainObject(event.data) ? event.data : {}
     if (event.type === TAINT_RECORD) return { source: String(data['source']), recorded: true }
-    if (event.type !== 'user/message' || state.source !== null) return state
+    if (state.source !== null) return state
+    if (event.type === DISPATCH_RECORD) {
+      const tool = String(data['tool'])
+      return raisedByTaint(tool) ? { source: tool, recorded: false } : state
+    }
+    if (event.type !== 'user/message') return state
     const kind = isPlainObject(data['source']) ? data['source']['kind'] : undefined
     return typeof kind === 'string' && TRUSTED_MESSAGES.has(kind) ? state : { source: `message:${String(kind)}`, recorded: false }
   },

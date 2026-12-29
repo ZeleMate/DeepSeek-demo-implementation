@@ -99,7 +99,9 @@ export function createHarness(options = {}) {
     },
     /** @param {number} turn */
     async startTurn(turn) {
-      await harness.emit('session/event', session, { type: 'turn/start', data: { turn } })
+      const event = { type: 'turn/start', data: { turn } }
+      session.events.push(event)
+      await harness.emit('session/event', session, event)
     },
     /** @param {any} options @param {AsyncIterable<any>} source */
     runStream(options, source) {
@@ -157,9 +159,13 @@ export function createHarness(options = {}) {
       await harness.emit('tools/result', Object.freeze(exec), {})
       return decision
     },
+    /** The whole ledger, verified. The session log also holds dsh's own events. */
+    verified() {
+      return verify(session.id, session.events.filter((/** @type {any} */ e) => e.type.startsWith('plugin:')))
+    },
     /** The verified ledger, as `[kind, fields]` pairs without `run.started`. */
     ledger() {
-      return verify(session.id, session.events.filter((/** @type {any} */ e) => e.type.startsWith('plugin:'))).records.slice(1)
+      return harness.verified().records.slice(1)
     },
     /** @param {string} kind @param {string} [callId] @returns {Array<Record<string, any>>} */
     records(kind, callId) {

@@ -9,6 +9,14 @@ import { parsePolicy } from '../decide.js'
 import { taintProjection } from '../taint.js'
 import { createHarness } from './harness.js'
 
+// Every name #121 and #66 deny, written out so that dropping one from decide.js fails here.
+const ASYNC = [
+  'bash', 'pwsh', 'run_code', 'workflow', 'job_output', 'job_list', 'job_kill',
+  'subagent', 'subagent_fork', 'list_subagent_models', 'ralph',
+  'send_message', 'session_send_message', 'list_agents', 'wait_agent', 'interrupt_agent',
+  'spawn_teammate', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  'create_goal', 'get_goal', 'update_goal', 'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+]
 const PAGE = 'https://docs.example.com/index.html'
 const POLICY = {
   maxToolCallsPerTurn: 50,
@@ -18,7 +26,7 @@ const POLICY = {
   tiers: {
     read: 'T0', read_image: 'T0', glob: 'T0', grep: 'T0', todo_write: 'T0', exit_plan_mode: 'T0', web_fetch: 'T0', web_search: 'T0',
     'mcp__test__*': 'T2', read_mcp_resource: 'T2', list_mcp_resources: 'T2', list_mcp_resource_templates: 'T2',
-    gitleaks: 'T0', bash: 'T0', job_output: 'T0', send_message: 'T0', create_goal: 'T0', team_task_get: 'T0', schedule_create: 'T0',
+    gitleaks: 'T0', ...Object.fromEntries(ASYNC.map((tool) => [tool, 'T0'])),
   },
 }
 
@@ -162,16 +170,25 @@ describe('taint rule in the control plane', () => {
 
 describe('taintProjection', () => {
   it('treats a message of an unknown or missing kind as untrusted', () => {
-    for (const data of [{ source: { kind: 'brand-new' } }, { source: {} }, {}, undefined]) {
+    for (const data of [{ source: { kind: 'brand-new' } }, { source: { kind: 'subagent-settled' } }, { source: { kind: 'agent-message' } }, { source: {} }, {}, undefined]) {
       assert.notEqual(taintProjection.apply(taintProjection.init(), { type: 'user/message', data }).source, null)
     }
+  })
+
+  it('taints a session from before this rule that ran an outbound tool, and records it at the next call', async () => {
+    const h = await started()
+    h.audit.record(h.session, 'execution.dispatched', { callId: 'old', tool: 'web_fetch', canonicalHash: 'a'.repeat(64) })
+    assert.equal((await h.call('c1', 'web_fetch', { url: PAGE })).info?.code, 'unavailable')
+    assert.deepEqual(h.records('taint.set'), [{ source: 'web_fetch', defence: 'taint' }])
+    const file = { type: 'plugin:zelemate-audit/execution.dispatched', data: { tool: 'read' } }
+    assert.equal(taintProjection.apply(taintProjection.init(), file).source, null)
   })
 
   it('returns the same state for an event it does not use, and refuses an unreadable checkpoint', () => {
     const state = taintProjection.init()
     assert.equal(taintProjection.apply(state, { type: 'turn/start', data: { turn: 2 } }), state)
     assert.deepEqual(taintProjection.stateSchema.parse({ source: 'web_fetch', recorded: true }), { source: 'web_fetch', recorded: true })
-    for (const bad of [null, {}, { source: 1, recorded: true }, { source: null }]) assert.throws(() => taintProjection.stateSchema.parse(bad), /unreadable/)
+    for (const bad of [null, {}, { source: 1, recorded: true }, { source: null }, { source: null, recorded: true }]) assert.throws(() => taintProjection.stateSchema.parse(bad), /unreadable/)
   })
 })
 
@@ -179,7 +196,7 @@ describe('async tools', () => {
   it('denies each one with async-disabled, even when the table allows it', async () => {
     const h = await started()
     h.approvalOutcome = 'allowed-once'
-    for (const tool of ['bash', 'job_output', 'send_message', 'create_goal', 'team_task_get', 'schedule_create', 'subagent', 'wait_agent']) {
+    for (const tool of ASYNC) {
       assert.equal((await h.call(tool, tool)).info?.code, 'async-disabled', tool)
     }
     assert.deepEqual(h.dispatched, [])

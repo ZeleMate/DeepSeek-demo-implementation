@@ -370,6 +370,9 @@ describe('on the pinned dsh', () => {
     assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1'])
     assert.deepEqual(run.summary.denials, { egress: 2, taint: 1 })
     const errors = run.log.filter((r) => r['type'] === 'tool/result').map((r) => r['data']?.error?.code)
-    assert.deepEqual(errors.slice(0, 3), [undefined, 'egress', 'egress'])
+    assert.deepEqual(errors, [undefined, 'egress', 'egress', 'APPROVAL_UNAVAILABLE'])
+
+    const clean = await runPolicyBundle('redteam', [[{ id: 'c1', name: 'mcp__test__get_weather', args: { city: 'Oslo' } }]])
+    assert.deepEqual(clean.records('execution.dispatched').map((r) => r['callId']), ['c1'])
   })
 })

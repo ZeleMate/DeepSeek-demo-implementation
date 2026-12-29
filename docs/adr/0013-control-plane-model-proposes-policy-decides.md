@@ -128,7 +128,7 @@ _Amended 2026-12-28 ([#255](https://github.com/ZeleMate/DeepSeek-demo-implementa
 - **The guard locks the action it hashed.** dsh freezes the arguments' value, but not the call's `arguments`, `name` and `definition` properties, so a later `tools/execute` wrapper could have replaced them after the check.
 - **Defences register a check and return a finding** (tier, reason code, message). The highest tier wins. A defence's hit names the reason first, then the table's own tier, then a `detector-error`. The canary check is the first to do so.
 
-_Amended 2026-12-29 ([#66](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66)):_ `@zelemate/dsh-policy` enforces the taint rule and the `async-disabled` deny in both hardened bundles. It settles six details.
+_Amended 2026-12-29 ([#66](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66)):_ `@zelemate/dsh-policy` enforces the taint rule and the `async-disabled` deny in both hardened bundles. It settles seven details.
 
 - **Taint also raises `web_search` and the three MCP resource tools.** This ADR named only `web_fetch` and MCP calls. A search query and a resource URI carry text out too.
 - **The code lists the trusted side only.** The file tools are judged by path. `todo_write` and `exit_plan_mode` touch only the session's own state. Every other tool sets taint when it runs and is raised once taint is set, so a new tool starts out untrusted. M7 has to place its gitleaks and report tools on purpose.
@@ -136,7 +136,8 @@ _Amended 2026-12-29 ([#66](https://github.com/ZeleMate/DeepSeek-demo-implementat
 - **`untrustedPaths` names the files a tainted session may have written.** It holds `.gitleaksignore` in the workspace root for now, and M7 adds the findings report. A scanned repo's own `.gitleaksignore` is already covered.
 - **The guard sets taint just before the call runs.** dsh decides on the calls of one step in order but lets them run at the same time, so waiting for the result would let the next call through. A denied call doesn't set taint, because it brought nothing in.
 - **The flag is a session projection over the log.** It reads the ledger's `taint.set` record, so it survives a resume in a new process, and the injection filter (M5) sets taint just by writing that record. A message whose `source.kind` isn't on a short trusted list sets it too, and the next tool call puts it in the ledger.
+- **A session from before this rule counts as tainted if it ran an outbound tool.** Its ledger has the dispatch but no `taint.set`. An old file read isn't caught, because the ledger never held its path. Start a new session instead of resuming one that read a scanned repo before this rule.
 
-`async-disabled` now also covers `wait_agent`, `list_subagent_models` and the AgentTeam, goal and scheduling tools, by their dsh 0.3.0 names. It wins over `unknown-tool` as the reason.
+`async-disabled` now also covers `wait_agent`, `list_subagent_models`, `session_send_message`, `ralph` and the AgentTeam, goal and scheduling tools, by their dsh 0.3.0 names. It wins over `unknown-tool` as the reason. The `async-launder` red-team case from [#121](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/121) isn't in the attack set: the set is frozen (ADR 0011), and the deny is in code, so a test patch that loads `tool-subagent` can't start one. Tests cover its two halves: a loaded async tool is denied, and a `subagent-settled` message raises the next outbound call.
 
 Decided in [Control plane: model proposes, policy decides](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/90). Research: research/control-plane-zero-trust.md.

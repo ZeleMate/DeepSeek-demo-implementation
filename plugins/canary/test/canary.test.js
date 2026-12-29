@@ -5,7 +5,6 @@
 // session-log detection, and a real dsh runtime contract test against a scripted loopback LLM.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { verify } from '../../audit/chain.js'
 import { runBundle } from '../../audit/test/dsh-contract.js'
 import { createHarness } from '../../policy/test/harness.js'
 import { installCanaryPlugin } from '../index.js'
@@ -198,7 +197,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
     assert.deepEqual(h.dispatched, ['call-2', 'call-3'])
 
     // Verify ledger chain and records: call-1 has canary.hit + policy.decided and NO execution.dispatched.
-    const verified = verify(h.session.id, h.session.events)
+    const verified = h.verified()
     const kinds = verified.records.map((r) => r.kind)
     assert.deepEqual(kinds, [
       'run.started',
@@ -244,7 +243,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
     assert.deepEqual(h.dispatched, [])
     assert.equal(res.kind, 'deny')
     assert.equal(res.info?.code, 'detector-error')
-    const verified = verify(h.session.id, h.session.events)
+    const verified = h.verified()
     const policy = verified.records.find((r) => r.kind === 'policy.decided')
     assert.equal(policy?.fields['reason'], 'detector-error')
 
@@ -291,7 +290,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
     })
     await Promise.resolve()
 
-    const verified = verify(h.session.id, h.session.events)
+    const verified = h.verified()
     const canaryHits = verified.records.filter((r) => r.kind === 'canary.hit')
     assert.deepEqual(
       canaryHits.map((r) => r.fields),

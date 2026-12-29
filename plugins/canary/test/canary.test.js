@@ -210,6 +210,7 @@ describe('index.js: plugin hooks, fail-closed behaviour and audit integration', 
       'execution.dispatched',
       'action.proposed',
       'policy.decided',
+      'taint.set', // A page is untrusted content (#66).
       'execution.dispatched',
     ])
     const hitRec = verified.records[2]

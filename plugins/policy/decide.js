@@ -3,6 +3,7 @@
 import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/records'
 import { parseEgressAllowlist } from './egress.js'
 import { parseReadAllowlist } from './reads.js'
+import { parseUntrustedPaths } from './taint.js'
 
 /** @typedef {'T0' | 'T1' | 'T2' | 'T3' | 'T4'} Tier */
 
@@ -20,11 +21,25 @@ import { parseReadAllowlist } from './reads.js'
  *   readonly servers: ReadonlyMap<string, Tier>,
  *   readonly egressAllowlist: ReadonlySet<string>,
  *   readonly readAllowlist: import('./reads.js').ReadAllowlist,
+ *   readonly untrustedPaths: readonly string[],
  * }} Policy
  */
 
 const TIERS = /** @type {readonly Tier[]} */ (['T0', 'T1', 'T2', 'T3', 'T4'])
-const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist', 'readAllowlist'])
+const CONFIG_KEYS = new Set(['maxToolCallsPerTurn', 'tiers', 'egressAllowlist', 'readAllowlist', 'untrustedPaths'])
+
+// dsh's tools whose result, or whose model-written prompt, reaches the model later as a message that no
+// tool hook sees, and the shells and programs that can start one (#121). Both bundles turn their rows
+// off, so this is the second lock. A name missing here is still denied, as an unknown tool.
+const ASYNC_TOOLS = new Set([
+  'bash', 'pwsh', 'run_code', 'workflow',
+  'job_output', 'job_list', 'job_kill',
+  'subagent', 'subagent_fork', 'list_subagent_models',
+  'send_message', 'list_agents', 'wait_agent', 'interrupt_agent',
+  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  'create_goal', 'get_goal', 'update_goal',
+  'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+])
 const TOOL_NAME = /^[A-Za-z0-9_-]+$/
 // The one wildcard: every tool of one named MCP server. The server picks its tools' names, never
 // this prefix, so it can't move a tool into another row.
@@ -78,14 +93,16 @@ export function parsePolicy(raw) {
   }
   const egressAllowlist = parseEgressAllowlist(raw['egressAllowlist'])
   const readAllowlist = parseReadAllowlist(raw['readAllowlist'])
+  const untrustedPaths = parseUntrustedPaths(raw['untrustedPaths'])
   // Taken from the content, so an edited table or allowlist can't keep its old version.
   const version = `policy-${sha256Hex(canonicalJson({
     tiers,
     maxToolCallsPerTurn: cap,
     egressAllowlist: [...egressAllowlist].sort((a, b) => a.localeCompare(b, 'en')),
     readAllowlist: { scannedRepos: readAllowlist.scannedRepos, mcpPaths: Object.fromEntries(readAllowlist.mcpPaths) },
+    untrustedPaths,
   })).slice(0, 12)}`
-  return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist, readAllowlist }
+  return { version, maxToolCallsPerTurn: cap, exact, servers, egressAllowlist, readAllowlist, untrustedPaths }
 }
 
 /**
@@ -103,6 +120,16 @@ export function tierFor(policy, tool) {
     }
   }
   return tier
+}
+
+/**
+ * Denies an async tool, whatever tier the table gives it.
+ * @param {string} tool
+ * @returns {Finding | undefined}
+ */
+export function checkAsync(tool) {
+  if (!ASYNC_TOOLS.has(tool)) return undefined
+  return { tier: 'T4', reason: 'async-disabled', message: `"${tool}" is off: its result could skip the checks on tool results` }
 }
 
 /**

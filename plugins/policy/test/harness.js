@@ -5,6 +5,7 @@ import { posix } from 'node:path'
 import { verify } from '../../audit/chain.js'
 import { installAuditPlugin } from '../../audit/index.js'
 import { installPolicyPlugin } from '../index.js'
+import { taintProjection } from '../taint.js'
 
 /**
  * @param {{
@@ -62,6 +63,8 @@ export function createHarness(options = {}) {
   if (options.policy !== undefined) {
     installPolicyPlugin(ctx, options.policy, {
       user: 'tester', executorVersion: options.executorVersion ?? 'dsh-test', dshHome: '/home/tester/.dsh-demo/home',
+      // dsh folds as events arrive; folding the whole log on each read gives the same state.
+      taintOf: (session) => /** @type {any} */ (session).events.reduce(taintProjection.apply, taintProjection.init()),
     })
   }
 
@@ -143,7 +146,8 @@ export function createHarness(options = {}) {
             if (wrapper !== undefined) return wrapper(exec, () => run(i + 1))
             harness.dispatched.push(callId)
             harness.dispatchedExecs.push(exec)
-            return { isError: false, value: {} }
+            // Empty lists, so a search result passes the read allowlist's filter.
+            return { isError: false, value: { paths: [], matches: [] } }
           }
           await run(0)
         } catch (err) {
@@ -155,7 +159,7 @@ export function createHarness(options = {}) {
     },
     /** The verified ledger, as `[kind, fields]` pairs without `run.started`. */
     ledger() {
-      return verify(session.id, session.events).records.slice(1)
+      return verify(session.id, session.events.filter((/** @type {any} */ e) => e.type.startsWith('plugin:'))).records.slice(1)
     },
     /** @param {string} kind @param {string} [callId] @returns {Array<Record<string, any>>} */
     records(kind, callId) {

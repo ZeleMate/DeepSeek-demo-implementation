@@ -254,17 +254,18 @@ describe('egress allowlist in the control plane', () => {
     assert.equal(badMcp.kind, 'deny')
     assert.deepEqual(badMcp.info, { name: 'PolicyError', code: 'egress' })
 
+    // The egress allowlist has nothing against internal://. The page c1 fetched set taint, so this asks (#66).
     const internalMcp = await h.call('c4', 'read_mcp_resource', { server: 'dvmcp', uri: 'internal://secret_config' })
-    assert.equal(internalMcp.kind, 'allow')
+    assert.equal(internalMcp.info?.code, 'taint')
 
-    assert.deepEqual(h.dispatched, ['c1', 'c4'])
+    assert.deepEqual(h.dispatched, ['c1'])
     assert.deepEqual(
       h.records('policy.decided').map((r) => [r['callId'], r['decision'], r['tier'], r['reason']]),
       [
         ['c1', 'allow', 'T0', 'allowed'],
         ['c2', 'deny', 'T4', 'egress'],
         ['c3', 'deny', 'T4', 'egress'],
-        ['c4', 'allow', 'T2', 'allowed'],
+        ['c4', 'ask', 'T3', 'taint'],
       ],
     )
     assert.ok(!JSON.stringify(h.ledger()).includes('SECRET-123'))

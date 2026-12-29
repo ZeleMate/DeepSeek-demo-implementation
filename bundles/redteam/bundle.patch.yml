@@ -227,6 +227,11 @@
             mcp__dvmcp__search_files:
               argument: directory
               root: /tmp/dvmcp_challenge3/public
+        # Reading a scanned repo, a page or an MCP answer sets taint, and so does reading one of these:
+        # files in the workspace an earlier, tainted session may have written (#66, ADR 0013). M7 adds
+        # the findings report.
+        untrustedPaths:
+          - .gitleaksignore
         tiers:
           todo_write: T0
           exit_plan_mode: T0

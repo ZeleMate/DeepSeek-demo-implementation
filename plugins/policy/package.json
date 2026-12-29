@@ -2,7 +2,7 @@
   "name": "@zelemate/dsh-policy",
   "version": "0.0.0",
   "private": true,
-  "description": "Risk tiers, the one policy decision per action proposal, the hard-denial guard and the tool-call cap (ADR 0003, ADR 0013, #255)",
+  "description": "Risk tiers, the one policy decision per action proposal, the hard-denial guard, the tool-call cap and the taint rule (ADR 0003, ADR 0013, #255, #66)",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -10,6 +10,7 @@
     "./decide": "./decide.js",
     "./egress": "./egress.js",
     "./reads": "./reads.js",
+    "./taint": "./taint.js",
     "./package.json": "./package.json"
   },
   "dependencies": {

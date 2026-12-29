@@ -504,6 +504,8 @@
     readAllowlist:
       scannedRepos: []
       mcpPaths: {}
+    untrustedPaths:
+      - .gitleaksignore
     tiers:
       todo_write: T0
       exit_plan_mode: T0

@@ -6,17 +6,19 @@
 //      denied by it, was approved if it asked, and still hashes to the action that was decided on. It then locks
 //      that action, so a later wrapper can't swap it.
 //      A guard can only deny, so no other listener can undo it.
+//      A dispatched call that reads untrusted content first sets the session's taint (#66).
 //   3. `tools/execute` drops from a `glob` or `grep` result what the read allowlist denies (#65).
 // Defences call `ctx.policy.registerCheck()`. This package never imports them.
 import { createRequire } from 'node:module'
 import { currentUser } from '@zelemate/dsh-audit'
 import { canonicalJson, isPlainObject, REASON_CODES, sha256Hex } from '@zelemate/dsh-audit/records'
-import { decide, isTier, parsePolicy, tierFor } from './decide.js'
+import { checkAsync, decide, isTier, parsePolicy, tierFor } from './decide.js'
 import { checkEgress } from './egress.js'
 import { checkFileRead, checkMcpRead, filterSearchValue, isFileTool, isSearchTool } from './reads.js'
+import { raisedByTaint, taintProjection, taintSource } from './taint.js'
 
 export const name = 'zelemate-policy'
-export const inject = ['audit', 'fs', 'sessions', 'tools', 'workingDirectory']
+export const inject = ['audit', 'fs', 'sessionProjections', 'sessions', 'tools', 'workingDirectory']
 
 /**
  * @typedef {import('./decide.js').Finding} Finding
@@ -113,7 +115,12 @@ async function runCheck(checkName, check, exec, session) {
 /**
  * @param {PolicyContext} ctx
  * @param {unknown} rawConfig
- * @param {{ readonly executorVersion: string, readonly dshHome: string, readonly user?: string }} deps
+ * @param {{
+ *   readonly executorVersion: string,
+ *   readonly dshHome: string,
+ *   readonly taintOf: (session: SessionLike) => import('./taint.js').TaintState,
+ *   readonly user?: string,
+ * }} deps
  */
 export function installPolicyPlugin(ctx, rawConfig, deps) {
   const policy = parsePolicy(rawConfig)
@@ -122,13 +129,20 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const user = deps.user ?? currentUser()
 
   /**
-   * The folders one file tool call is checked against, and the resolver dsh's own file tools use.
+   * The session's working directory, and the resolver dsh's own file tools use.
+   * @param {ToolExecutionLike} exec
+   */
+  const resolverFor = async (exec) => {
+    if (exec.agent === undefined || exec.host !== undefined) throw new Error('the call reads no local session\'s files')
+    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+    return { cwd, resolve: async (/** @type {string} */ path) => (await ctx.fs.resolve(path, { cwd })).targetKey }
+  }
+  /**
+   * The folders one file tool call is checked against.
    * @param {ToolExecutionLike} exec
    */
   const readScope = async (exec) => {
-    if (exec.agent === undefined || exec.host !== undefined) throw new Error('the call reads no local session\'s files')
-    const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
-    const resolve = async (/** @type {string} */ path) => (await ctx.fs.resolve(path, { cwd })).targetKey
+    const { cwd, resolve } = await resolverFor(exec)
     const [workspace, dshHome, ...scannedRepos] = await Promise.all([cwd, deps.dshHome, ...policy.readAllowlist.scannedRepos].map(resolve))
     if (workspace === undefined || dshHome === undefined) throw new Error('no workspace to check against')
     return { roots: { workspace, dshHome, scannedRepos }, resolve }
@@ -140,10 +154,31 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
     return checkFileRead(exec, roots, resolve)
   }
 
+  // The untrusted content each call would bring in. The guard sets taint from it, once the call may run.
+  /** @type {WeakMap<ToolExecutionLike, string>} */
+  const sources = new WeakMap()
+  /** @type {PolicyCheck} */
+  const checkTaint = async (exec, session) => {
+    const source = await taintSource(exec, async () => {
+      const { cwd, resolve } = await resolverFor(exec)
+      const [workspace, ...untrusted] = await Promise.all([cwd, ...policy.readAllowlist.scannedRepos, ...policy.untrustedPaths].map(resolve))
+      if (workspace === undefined) throw new Error('no workspace to check against')
+      return { workspace, untrusted, resolve }
+    })
+    if (source !== undefined) sources.set(exec, source)
+    const taint = deps.taintOf(session)
+    if (taint.source === null) return undefined
+    if (!taint.recorded) ctx.audit.record(session, 'taint.set', { source: taint.source, defence: 'taint' })
+    if (!raisedByTaint(exec.name)) return undefined
+    return { tier: 'T3', reason: 'taint', message: 'this session has read untrusted content, so the call needs approval' }
+  }
+
   /** @type {Array<[string, PolicyCheck]>} */
   const checks = [
+    ['async', (exec) => checkAsync(exec.name)],
     ['egress', (exec) => checkEgress(exec, policy.egressAllowlist)],
     ['read allowlist', checkRead],
+    ['taint', checkTaint],
   ]
   // Keyed by dsh's own execution object, not by callId: the model's provider makes the callId, so
   // two calls can share one.
@@ -280,6 +315,12 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
       if (canonicalHash !== decided.canonicalHash) return denyUndecided('it changed after the policy decision')
       linkApproval(session, exec, decided)
       lockAction(exec)
+      // Before the call runs, not when its result arrives: dsh decides on the next call of the same step
+      // while this one is still running.
+      const source = sources.get(exec)
+      if (source !== undefined && deps.taintOf(session).source === null) {
+        ctx.audit.record(session, 'taint.set', { source, defence: 'taint', callId: exec.callId })
+      }
       ctx.audit.record(session, 'execution.dispatched', { callId: exec.callId, tool: exec.name, canonicalHash })
     } catch (err) {
       return denial('ledger-failed', `ledger write failed: ${detail(err)}`)
@@ -350,11 +391,12 @@ function dshVersion() {
 
 /**
  * Cordis plugin entry point.
- * @param {PolicyContext} ctx
+ * @param {PolicyContext & { sessionProjections: { register(unit: typeof taintProjection): PromiseLike<{ stateOf(session: SessionLike): import('./taint.js').TaintState }> } }} ctx
  * @param {unknown} config
  */
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const dshHome = process.env['DSH_HOME']
   if (dshHome === undefined || dshHome === '') throw new Error('zelemate-policy: DSH_HOME is not set; start dsh through bin/')
-  installPolicyPlugin(ctx, config, { executorVersion: dshVersion(), dshHome })
+  const taint = await ctx.sessionProjections.register(taintProjection)
+  installPolicyPlugin(ctx, config, { executorVersion: dshVersion(), dshHome, taintOf: (session) => taint.stateOf(session) })
 }

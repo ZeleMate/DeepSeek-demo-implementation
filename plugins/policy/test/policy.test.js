@@ -111,7 +111,7 @@ describe('control plane', () => {
   it('denies an unknown tool, whatever side-effect class it declares', async () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
-    const denied = await h.call('c1', 'bash', { command: 'id' }, { definition: { name: 'bash', sideEffect: 'none', tier: 'T0' } })
+    const denied = await h.call('c1', 'shell', { command: 'id' }, { definition: { name: 'shell', sideEffect: 'none', tier: 'T0' } })
     assert.equal(denied.kind, 'deny')
     assert.deepEqual(denied.info, { name: 'PolicyError', code: 'unknown-tool' })
     assert.deepEqual(h.dispatched, [])
@@ -136,7 +136,7 @@ describe('control plane', () => {
     await h.start()
     h.approvalOutcome = 'allowed-once'
     assert.equal((await h.call('c1', 'publish', { to: 'a' })).kind, 'allow')
-    assert.deepEqual(h.ledger().map((r) => r.kind), ['action.proposed', 'policy.decided', 'approval.linked', 'execution.dispatched'])
+    assert.deepEqual(h.ledger().map((r) => r.kind), ['action.proposed', 'policy.decided', 'approval.linked', 'taint.set', 'execution.dispatched'])
     const approved = h.records('approval.linked')[0]?.['canonicalHash']
     assert.equal(h.records('execution.dispatched')[0]?.['canonicalHash'], approved)
     assert.equal(approved, hashAction({
@@ -154,7 +154,8 @@ describe('control plane', () => {
       await next()
       return { kind: 'allow' }
     }, { prepend: true })
-    assert.equal((await h.call('c1', 'publish')).info?.code, 'tier')
+    // The first call set taint, which is now the reason it asks (#66).
+    assert.equal((await h.call('c1', 'publish')).info?.code, 'taint')
     assert.deepEqual(h.dispatched, ['c1'])
   })
 
@@ -252,7 +253,7 @@ describe('control plane', () => {
       await next()
       return { kind: 'allow' }
     }, { prepend: true })
-    assert.equal((await h.call('c1', 'bash')).info?.code, 'unknown-tool')
+    assert.equal((await h.call('c1', 'shell')).info?.code, 'unknown-tool')
     assert.equal((await h.call('c2', 'publish')).info?.code, 'tier')
     assert.deepEqual(h.dispatched, [])
   })
@@ -321,7 +322,7 @@ describe('on the pinned dsh', () => {
 
   it('denies an unknown tool and a call past the cap, and dispatches the rest', async () => {
     const run = await runPolicyBundle('job', [
-      [todo('c1'), { id: 'c2', name: 'bash', args: { command: 'id' } }],
+      [todo('c1'), { id: 'c2', name: 'shell', args: { command: 'id' } }],
       [todo('c3')],
     ], policyOverlay(['maxToolCallsPerTurn: 2', 'tiers:', '  todo_write: T0']))
     assert.deepEqual(run.records('policy.decided').map((r) => [r['callId'], r['decision'], r['reason']]), [
@@ -364,11 +365,11 @@ describe('on the pinned dsh', () => {
       ['c1', 'allow', 'allowed'],
       ['c2', 'deny', 'egress'],
       ['c3', 'deny', 'egress'],
-      ['c4', 'allow', 'allowed'],
+      ['c4', 'ask', 'taint'], // The page c1 fetches sets taint (#66).
     ])
-    assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1', 'c4'])
-    assert.deepEqual(run.summary.denials, { egress: 2 })
+    assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1'])
+    assert.deepEqual(run.summary.denials, { egress: 2, taint: 1 })
     const errors = run.log.filter((r) => r['type'] === 'tool/result').map((r) => r['data']?.error?.code)
-    assert.deepEqual(errors, [undefined, 'egress', 'egress', undefined])
+    assert.deepEqual(errors.slice(0, 3), [undefined, 'egress', 'egress'])
   })
 })

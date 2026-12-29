@@ -1,5 +1,5 @@
 ---
-status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131); dsh freezes a call's arguments before policy runs, checked 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255); ledger kinds, hash chain, summary and short reason codes settled 2026-12-28 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63); tiers, guard, approval hash and a cap of 20 built 2026-12-28 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255)
+status: accepted; async tools named 2026-11-07 (#121); guard deny and per-session taint land with #66; taint sources and raised actions settled 2026-11-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/131); dsh freezes a call's arguments before policy runs, checked 2026-12-25 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255); ledger kinds, hash chain, summary and short reason codes settled 2026-12-28 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/63); tiers, guard, approval hash and a cap of 20 built 2026-12-28 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/255); taint and the `async-disabled` deny built, `web_search` and the MCP resource tools raised too 2026-12-29 (https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66)
 ---
 
 # The model proposes, a control plane decides, an executor acts
@@ -127,5 +127,16 @@ _Amended 2026-12-28 ([#255](https://github.com/ZeleMate/DeepSeek-demo-implementa
 - **The policy version is a hash of the table and the cap,** so an edited table can't keep its old version. The executor version is the pinned dsh's version. An MCP tool's is `unpinned` until M6 gives it a pin hash.
 - **The guard locks the action it hashed.** dsh freezes the arguments' value, but not the call's `arguments`, `name` and `definition` properties, so a later `tools/execute` wrapper could have replaced them after the check.
 - **Defences register a check and return a finding** (tier, reason code, message). The highest tier wins. A defence's hit names the reason first, then the table's own tier, then a `detector-error`. The canary check is the first to do so.
+
+_Amended 2026-12-29 ([#66](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/66)):_ `@zelemate/dsh-policy` enforces the taint rule and the `async-disabled` deny in both hardened bundles. It settles six details.
+
+- **Taint also raises `web_search` and the three MCP resource tools.** This ADR named only `web_fetch` and MCP calls. A search query and a resource URI carry text out too.
+- **The code lists the trusted side only.** The file tools are judged by path. `todo_write` and `exit_plan_mode` touch only the session's own state. Every other tool sets taint when it runs and is raised once taint is set, so a new tool starts out untrusted. M7 has to place its gitleaks and report tools on purpose.
+- **A search counts by where it looks.** `grep` or `glob` over a folder that holds a scanned repo sets taint, even if nothing in the repo matches.
+- **`untrustedPaths` names the files a tainted session may have written.** It holds `.gitleaksignore` in the workspace root for now, and M7 adds the findings report. A scanned repo's own `.gitleaksignore` is already covered.
+- **The guard sets taint just before the call runs.** dsh decides on the calls of one step in order but lets them run at the same time, so waiting for the result would let the next call through. A denied call doesn't set taint, because it brought nothing in.
+- **The flag is a session projection over the log.** It reads the ledger's `taint.set` record, so it survives a resume in a new process, and the injection filter (M5) sets taint just by writing that record. A message whose `source.kind` isn't on a short trusted list sets it too, and the next tool call puts it in the ledger.
+
+`async-disabled` now also covers `wait_agent`, `list_subagent_models` and the AgentTeam, goal and scheduling tools, by their dsh 0.3.0 names. It wins over `unknown-tool` as the reason.
 
 Decided in [Control plane: model proposes, policy decides](https://github.com/ZeleMate/DeepSeek-demo-implementation/issues/90). Research: research/control-plane-zero-trust.md.

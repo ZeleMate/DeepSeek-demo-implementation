@@ -35,6 +35,8 @@ The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013).
 
 **Taint** (`#66`): a session is tainted once it reads a scanned repo, a page, a search result, an MCP answer or a file in the row's `untrustedPaths`, or gets a message that neither the user nor dsh wrote. From then on every outbound call needs approval, and no new turn or resume clears that. The async and goal tools are denied with `async-disabled`, even if a bundle loads them.
 
+**Injection filter** (`#67`): `@zelemate/dsh-injection-filter` inspects dispatched results from `web_fetch`, `web_search`, `read`, `grep`, `glob`, `mcp__*` and the three MCP resource tools on `tools/post-execute`. Matching text is fenced as untrusted data with a random per-result marker and sets session taint; detector or ledger errors fail closed by blocking the whole result. Images from `read_image` or MCP image content are a known limit.
+
 Rules:
 
 - Default deny: an agent only gets the tools its task needs, and a tool missing from the table is denied.

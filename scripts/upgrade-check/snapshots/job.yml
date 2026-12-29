@@ -517,5 +517,7 @@
       edit: T4
 - id: zelemate-canary
   name: '@zelemate/dsh-canary'
+- id: zelemate-injection-filter
+  name: '@zelemate/dsh-injection-filter'
 - id: zelemate-hello
   name: '@zelemate/dsh-hello'

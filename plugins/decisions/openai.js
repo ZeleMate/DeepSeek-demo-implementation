@@ -29,8 +29,9 @@ export function createOpenAiBackend(
     async decide(input, questions, signal) {
       const key = env[apiKeyEnv]
       if (key === undefined || key === '') {
-        // Without this line, a missing key looks like a filter that blocks every read.
-        if (!warned) log(`[zelemate-decisions] ${apiKeyEnv} is not set, so every decision is an error and fails closed (ADR 0007)`)
+        // Without this line, a missing key looks like a filter that blocks every read. It leaves out what the
+        // setting holds, in case someone put the key itself there.
+        if (!warned) log('[zelemate-decisions] the variable that apiKeyEnv names is not set, so every decision is an error and fails closed (ADR 0007)')
         warned = true
         return questions.map((question) => errorAnswer(question, 'unreachable'))
       }

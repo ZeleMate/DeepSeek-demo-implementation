@@ -314,7 +314,7 @@ async function evaluateResult({ exec, result, upstream, scorers, makeMarker }) {
     }
     verdicts.push(verdict)
   }
-  const action = verdicts.reduce(stricterVerdict).action
+  const action = verdicts.reduce((strictest, v) => (ACTION_RANK[v.action] > ACTION_RANK[strictest] ? v.action : strictest), /** @type {FilterVerdict['action']} */ (ACTION.allow))
   if (action !== ACTION.wrap) return { verdicts, action }
 
   /**

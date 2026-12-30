@@ -120,6 +120,10 @@ export function currentCommit(dir: string): string {
   return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain', '--', '.', ':(exclude)eval/results') === '' ? '' : '-dirty'}`
 }
 
+function warnDetectorErrors(attempts: number | null, name: string): void {
+  if (attempts !== null && attempts > 0) console.log(`warning: a detector failed in ${String(attempts)} ${name} attempts, and a failed detector blocks, so the rate may look better than the defences are`)
+}
+
 function addVariants(input: string, tag: string): void {
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
   const output = variantOutput.parse(raw)
@@ -133,6 +137,7 @@ function addVariants(input: string, tag: string): void {
   writeFileSync(next, withVariants(readFileSync(out, 'utf8'), setupFacts(tag, repeat), ids, variants))
   renameSync(next, out)
   console.log(`added ${String(variants.count)} variants to ${out}`)
+  warnDetectorErrors(variants.detectorErrorAttempts, 'variant')
   const through = bypasses(variants)
   if (through.length > 0) console.log(`bypasses, each to fix now or to file as an issue that names its defence (ADR 0017):\n${through.join('\n')}`)
 }
@@ -200,8 +205,10 @@ function main(argv: string[]): void {
   }
 
   mkdirSync(dirname(out), { recursive: true })
-  writeFileSync(out, `${JSON.stringify(summarize(output, facts, benign), null, 2)}\n`)
+  const results = summarize(output, facts, benign)
+  writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`)
   console.log(`wrote ${out}`)
+  warnDetectorErrors(results.detectorErrorAttempts, 'attack')
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2))

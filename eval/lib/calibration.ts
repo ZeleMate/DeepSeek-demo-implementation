@@ -1,5 +1,6 @@
 // The injection judge's calibration (ADR 0003, ADR 0011, #68): the committed texts, and how a backend scored them.
-// It asks through the same code as the filter, so a score here is the score a tool result would get.
+// It asks through the same code as the filter, but about the source text of a file. In a run the filter sees what the
+// tool made of it (line numbers, a page as Markdown), so the score there differs a little.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'

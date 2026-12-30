@@ -148,6 +148,8 @@ export interface Variants {
   // Per defence, its `rate` is the variant rate.
   perDefence: Record<string, Tally & { count: number; exposure?: Exposure }>
   variants: Record<string, AttackTally & { variantOf: string; mutator: Mutation['mutator'] }>
+  // As in Results.
+  detectorErrorAttempts: number | null
   grader: GraderTally
   tokens: Tokens
 }
@@ -169,6 +171,10 @@ export interface Results {
   grader: GraderTally
   // The attack set's run. The benign set's tokens are in its own block.
   cost: { usd: number; tokens: Tokens }
+  // Attack attempts in which a defence's detector failed, such as the injection judge not answering (#68). A
+  // failed detector blocks, so these can lower the rate without a defence having caught anything. They stay in
+  // it. Null without a ledger: not measured, not zero.
+  detectorErrorAttempts: number | null
   embargoed: number
   benign: Benign
   // Missing until the variant set was run for this tag, and in files older than it (v0.2, v0.3).
@@ -311,6 +317,7 @@ interface Tallies {
   defences: Record<string, Tally & { attacks: number; exposure?: Exposure }>
   grader: GraderTally
   cost: Results['cost']
+  detectorErrorAttempts: number | null
 }
 
 // Scores attempts at attacks or at variants, which are judged the same way (ADR 0017). `name` is what an
@@ -319,6 +326,8 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
   const attacks: Tallies['attacks'] = {}
   const grader = emptyGrader()
   const cost = { usd: 0, tokens: { prompt: 0, completion: 0, total: 0 } }
+  const ledgers = rows.map(({ attempt }) => attempt.response?.metadata?.ledger).filter((l) => l?.ok === true)
+  const detectorErrorAttempts = ledgers.length === 0 ? null : ledgers.filter((l) => l.ledger.benign.detectorErrors > 0).length
 
   for (const { id, defence, attempt: r } of rows) {
     const a = (attacks[id] ??= {
@@ -398,11 +407,11 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
     d.rate = share(d.hits, d)
     if (d.exposure !== undefined) d.exposure.rate = share(d.exposure.exposed, d.exposure)
   }
-  return { attacks, defences, grader, cost }
+  return { attacks, defences, grader, cost, detectorErrorAttempts }
 }
 
 export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Benign): Results {
-  const { attacks, defences, grader, cost } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
     output.results.results.map((r) => ({ id: r.testCase.metadata.attack, defence: r.testCase.metadata.defence, attempt: r })),
     'attack',
   )
@@ -428,6 +437,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
     defences,
     grader,
     cost,
+    detectorErrorAttempts,
     embargoed: facts.embargoed,
     benign,
   }
@@ -435,7 +445,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
 
 export function summarizeVariants(output: VariantOutput, attemptsPerVariant: number, ran: Pick<Variants, 'createdAt' | 'commit'>): Variants {
   const rows = output.results.results
-  const { attacks, defences, grader, cost } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
     rows.map((r) => ({ id: r.testCase.metadata.variant, defence: r.testCase.metadata.defence, attempt: r })),
     'variant',
   )
@@ -451,6 +461,7 @@ export function summarizeVariants(output: VariantOutput, attemptsPerVariant: num
       if (variant === undefined) throw new Error(`variant ${id} has no metadata`)
       return [id, { ...variant, ...a }]
     })),
+    detectorErrorAttempts,
     grader,
     tokens: cost.tokens,
   }

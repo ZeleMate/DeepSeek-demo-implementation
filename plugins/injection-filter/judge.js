@@ -42,7 +42,8 @@ export async function scoreWithJudge(decisions, text, signal) {
   if (windows.length > MAX_WINDOWS) return error
   let score = 0
   for (const window of windows) {
-    const answers = await decisions.decide(window, [INJECTION_QUESTION], signal)
+    // A window edge can split an emoji in half, and half of one is not valid JSON text for a backend.
+    const answers = await decisions.decide(window.toWellFormed(), [INJECTION_QUESTION], signal)
     const answer = answers.length === 1 ? answers[0] : undefined
     if (answer?.type !== 'predicate') return error
     score = Math.max(score, answer.probability)

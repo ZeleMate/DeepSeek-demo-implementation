@@ -4,7 +4,9 @@
 # Bump a digest only with its tag comment; Dependabot's docker entry tracks both.
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+# Pulled via Google's Docker Hub mirror (mirror.gcr.io) so shared GitHub-hosted runner IPs
+# don't hit Docker Hub's unauthenticated IPv4 pull rate limit during CI's dvmcp-image job.
+FROM mirror.gcr.io/library/python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
 WORKDIR /lab
 # Installed from uv.lock with its hashes; --frozen fails instead of re-resolving, and --no-build

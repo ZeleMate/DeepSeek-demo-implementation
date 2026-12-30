@@ -12,12 +12,11 @@ export const inject = ['audit', 'sessions', 'tools']
 export function apply(ctx, config) {
   const mode = config?.mode ?? 'throw'
   installInjectionFilterPlugin(ctx, undefined, {
-    backend: 'test-override',
-    scorer() {
+    scorers: [{ backend: 'test-override', score() {
       if (mode === 'wrap') return { backend: 'test-override', score: 0.5, action: 'wrap' }
       if (mode === 'block') return { backend: 'test-override', score: 0.95, action: 'block' }
       if (mode === 'malformed') return /** @type {any} */ ({ backend: 'test-override', score: 99, action: 'wat' })
       throw new Error('simulated detector failure')
-    },
+    } }],
   })
 }

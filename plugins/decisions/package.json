@@ -1,0 +1,15 @@
+{
+  "name": "@zelemate/dsh-decisions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ctx.decisions seam: typed yes-or-no answers with a probability, from local Ollama or the OpenAI Decisions API (ADR 0003, ADR 0011, #68)",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@zelemate/dsh-audit": "workspace:*"
+  }
+}

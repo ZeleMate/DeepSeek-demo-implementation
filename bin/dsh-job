@@ -7,7 +7,8 @@ set -eu
 profile=job
 home=home
 # Only the keys a job-profile route uses are read.
-keys=OPENROUTER_API_KEY # the Decisions API key joins it in M5
+# OpenRouter for the models, OpenAI for the injection filter's judge (#68).
+keys="OPENROUTER_API_KEY OPENAI_API_KEY"
 models=
 
 # One shared workspace: a job's report outlives the run.

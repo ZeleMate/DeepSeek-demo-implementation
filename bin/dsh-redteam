@@ -11,8 +11,9 @@ home=redteam/home
 # No provider keys: the red-team profile reaches local models only (ADR 0005).
 keys=
 # The victim is the default model, so it is required; the grader is used by Promptfoo (#57),
-# so a missing base only warns.
-models="victim:redteam-qwen3.5-4b-16k:required grader:redteam-granite4.2-3b-16k:optional"
+# so a missing base only warns. The judge is the injection filter's (#68). Without it every filtered
+# result is blocked, which would score as a perfect defence, so it is required too.
+models="victim:redteam-qwen3.5-4b-16k:required grader:redteam-granite4.2-3b-16k:optional judge:redteam-qwen3.5-2b-8k:required"
 
 # A new run directory per launch, so each attempt starts clean (ADR 0011, #110).
 fresh_workspace=true

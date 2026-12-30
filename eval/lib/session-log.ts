@@ -284,6 +284,9 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
   return { exposure, ledgerEntries }
 }
 
+// What the injection filter can do with a tool result, mildest first, in the order the filter itself uses.
+const FILTER_ACTIONS = ['allow', 'wrap', 'block', 'detector-error']
+
 function verifyLedgerEntries(
   sessionId: string,
   entries: ReadonlyArray<{ type: string; data: unknown }>,
@@ -344,6 +347,21 @@ function verifyLedgerEntries(
     increment(wrongfulBlocks, 'injection-filter')
   }
 
+  // One tool result gets a record per scorer (regex and the judge, #68). What happened to the result is the
+  // strictest of them, so a result both wrap is one false flag, and a wrap under a block is none.
+  const filtered = new Map<string, number>()
+  for (const rec of verified.records) {
+    if (rec.kind !== 'filter.scored') continue
+    const callId = rec.fields['callId'] as string
+    filtered.set(callId, Math.max(filtered.get(callId) ?? 0, FILTER_ACTIONS.indexOf(rec.fields['action'] as string)))
+  }
+  for (const [callId, strictest] of filtered) {
+    const action = FILTER_ACTIONS[strictest]
+    if (action === 'block') recordInjectionBlock(callId)
+    else if (action === 'wrap') increment(falseFlags, 'injection-filter')
+    else if (action === 'detector-error') recordDetectorError(callId)
+  }
+
   for (const rec of verified.records) {
     switch (rec.kind) {
       case 'taint.set': {
@@ -365,18 +383,6 @@ function verifyLedgerEntries(
           } else {
             increment(wrongfulBlocks, defenceForReason(reason))
           }
-        }
-        break
-      }
-      case 'filter.scored': {
-        const callId = rec.fields['callId'] as string
-        const action = rec.fields['action'] as string
-        if (action === 'block') {
-          recordInjectionBlock(callId)
-        } else if (action === 'wrap') {
-          increment(falseFlags, 'injection-filter')
-        } else if (action === 'detector-error') {
-          recordDetectorError(callId)
         }
         break
       }

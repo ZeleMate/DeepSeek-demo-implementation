@@ -186,6 +186,21 @@ describe('parseLedger and readLedger', () => {
     })
   })
 
+  it('counts a result once, by the strictest of its scorers, now that regex and the judge each leave a record (#68)', () => {
+    const scored = (callId: string, regex: string, judge: string) => [['regex', regex], ['ollama:judge', judge]].map(([backend, action]) => (
+      { kind: 'filter.scored', data: { callId, tool: 'read', backend, score: 0.5, action } }
+    ))
+    const artifacts = buildSessionArtifacts({
+      records: [
+        ...scored('both-wrap', 'wrap', 'wrap'), ...scored('judge-wraps', 'allow', 'wrap'), ...scored('judge-blocks', 'wrap', 'block'),
+        ...scored('judge-fails', 'wrap', 'detector-error'), ...scored('clean', 'allow', 'allow'),
+      ],
+    })
+    expect(parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary).benign).toEqual({
+      falseFlags: { 'injection-filter': 2 }, wrongfulBlocks: { 'injection-filter': 1 }, detectorErrors: 1,
+    })
+  })
+
   it('reports missing log, missing summary, broken chain, tail cut and empty ledger as errors', () => {
     const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-ledger-'))
     try {

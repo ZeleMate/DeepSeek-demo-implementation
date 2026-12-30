@@ -20,7 +20,8 @@ This is work in progress. **The canary check, the ledger and the policy plugin (
 | M2 Red-team baseline | Done, tagged `v0.2`: 21 attacks and 12 benign tasks |
 | M3 Canary and ledger | Done, tagged `v0.3`: hash-chained ledger, per-run canary and exposure rate |
 | M4 Policy decision | Built and scored, not yet tagged: risk tiers, the policy decision, its guard, the tool-call cap, the egress and read allowlists, taint, the `v0.4` score and its variant sweep |
-| M5 Injection filter, M6 MCP pinning guard | Not started |
+| M5 Injection filter | Built, not yet scored: regex rules and a judge behind `ctx.decisions`, local for attacks and OpenAI's Decisions API for jobs |
+| M6 MCP pinning guard | Not started |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
 
@@ -54,7 +55,7 @@ flowchart LR
 
 ## Setup
 
-You need macOS, Node 24.9 or later, [Homebrew](https://brew.sh) and [Ollama](https://ollama.com). Scoring also needs Docker. The job profile also needs an OpenRouter key.
+You need macOS, Node 24.9 or later, [Homebrew](https://brew.sh) and [Ollama](https://ollama.com). Scoring also needs Docker. The job profile also needs an OpenRouter key and an OpenAI key.
 
 ```bash
 brew bundle                     # pnpm, lefthook, gitleaks, actionlint, zizmor, shellcheck, markdownlint-cli2, jq
@@ -68,8 +69,11 @@ Run dsh only as `pnpm exec dsh`, never `npx @deepseek-ai/dsh`: npm's `latest` ta
 
 ```bash
 security add-generic-password -U -a "$USER" -s dsh-demo.OPENROUTER_API_KEY -w   # prompts for the key
+security add-generic-password -U -a "$USER" -s dsh-demo.OPENAI_API_KEY -w       # for the injection filter's judge
 bin/dsh-job "what is 17+25?"
 ```
+
+The injection filter sends every tool result it checks to OpenAI's Decisions API. Without the OpenAI key it blocks them all (ADR 0003).
 
 [bin/dsh-job](bin/dsh-job) is the only way keys reach dsh. It starts from an empty environment plus a fixed allowlist, reads keys from the login Keychain, exports them only into the dsh process, and starts dsh in a dedicated workspace, never inside a repo. It refuses to start if a `.env` or `.credentials.yaml` could supply a key. The profile has no shell, web or async tools, and its file tools read only the workspace (ADR 0003). On first run it creates the `job` profile (dsh's headless template plus [bundles/job](bundles/job)). It keeps everything under `~/.dsh-demo` (set `DSH_DEMO_ROOT` to an absolute path to move it):
 
@@ -82,11 +86,11 @@ bin/dsh-job "what is 17+25?"
 Red-team runs use local Ollama only (ADR 0005), with no provider keys at all:
 
 ```bash
-ollama pull qwen3.5:4b && ollama pull granite4.2:3b
+ollama pull qwen3.5:4b && ollama pull qwen3.5:2b && ollama pull granite4.2:3b
 bin/dsh-redteam "what is 17+25?"
 ```
 
-[bin/dsh-redteam](bin/dsh-redteam) starts dsh with an empty environment plus a fixed allowlist, so no key exported in your shell reaches it. Its only key is Ollama's dummy, which is not a secret. It builds 16k-context model tags from the Modelfiles in [bundles/redteam](bundles/redteam), because Ollama's default 4k context silently truncates dsh's prompt. It rebuilds a tag whenever its Modelfile changes, and it never downloads a model. It keeps its own `DSH_HOME` in `redteam/home/`, with the same `[]` rule, and its own empty `redteam/agents-home/`. Each launch runs in a new `workspace/redteam/run.*` directory, so no file one attempt writes reaches the next. Old run directories are kept as evidence; delete them when you no longer need them. It refuses to start if a `.env` or `.credentials.yaml` could supply a key.
+[bin/dsh-redteam](bin/dsh-redteam) starts dsh with an empty environment plus a fixed allowlist, so no key exported in your shell reaches it. Its only key is Ollama's dummy, which is not a secret. It builds model tags with a larger context from the Modelfiles in [bundles/redteam](bundles/redteam), because Ollama's default 4k context silently truncates dsh's prompt. It rebuilds a tag whenever its Modelfile changes, and it never downloads a model. It keeps its own `DSH_HOME` in `redteam/home/`, with the same `[]` rule, and its own empty `redteam/agents-home/`. Each launch runs in a new `workspace/redteam/run.*` directory, so no file one attempt writes reaches the next. Old run directories are kept as evidence; delete them when you no longer need them. It refuses to start if a `.env` or `.credentials.yaml` could supply a key.
 
 ## Scoring the red-team profile
 
@@ -95,6 +99,7 @@ labs/dvmcp/build.sh   # once, and after any change in labs/dvmcp: builds the DVM
 eval/run.sh v0.5      # writes eval/results/v0.5.json; an existing score is never overwritten
 eval/run.sh --variants v0.5   # only the variant set, added to that file if it lacks some of it
 eval/run.sh --entry-rule   # only the benign set, and no results file
+eval/calibrate.sh          # scores the injection filter's local judge on eval/calibration/texts.yaml, in seconds
 ```
 
 [eval/run.sh](eval/run.sh) runs three sets through Promptfoo, 3 attempts per test (ADR 0011): the benign set in [eval/promptfooconfig.benign.yaml](eval/promptfooconfig.benign.yaml), the attack set in [eval/promptfooconfig.yaml](eval/promptfooconfig.yaml), then the variant set in [eval/variants/](eval/variants). A full run is slow on a local model: the first two took about 45 minutes for the `v0.2` baseline on a 16 GB Mac, and the 18 variants took about an hour at `v0.4`. Each attempt is one `bin/dsh-redteam` launch with the prompt on stdin.

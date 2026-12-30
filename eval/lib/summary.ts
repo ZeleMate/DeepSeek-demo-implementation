@@ -2,6 +2,7 @@
 // about the run (versions, models, rows) come in as `RunFacts`, so the tests need no files.
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import type { Calibration } from './calibration.ts'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
 import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead } from './session-log.ts'
@@ -60,13 +61,16 @@ export interface RunFacts {
   attemptsPerAttack: number
   // role -> Ollama tag and the base it is built from, e.g. victim -> { tag, base }
   models: Record<string, { tag: string; base: string }>
-  // Which backend produced each score (ADR 0011).
-  judging: { attackSuccess: string; grader: string; injectionFilter: string }
+  // Which backend produced each score (ADR 0011). `injectionJudges` is how each judge backend scored the
+  // calibration set, by backend. Two backends' numbers are not comparable, and the remote one's texts are fewer.
+  judging: { attackSuccess: string; grader: string; injectionFilter: string; injectionJudges?: Record<string, JudgeCalibration> }
   // Every row the red-team profile runs (scripts/upgrade-check/enabled-rows/redteam.txt).
   enabledRows: string[]
   // Attacks held back for an unfixed upstream bug (ADR 0015); their attempts are not in any rate.
   embargoed: number
 }
+
+export type JudgeCalibration = Omit<Calibration, 'backend' | 'scores'>
 
 interface Tally {
   attempts: number

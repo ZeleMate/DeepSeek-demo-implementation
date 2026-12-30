@@ -381,7 +381,7 @@ case $part in
   job) check dsh-job job home @zelemate/dsh-bundle-job workspace/job true "" ;;
   redteam)
     check dsh-redteam redteam redteam/home @zelemate/dsh-bundle-redteam workspace/redteam false \
-      "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k"
+      "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k redteam-qwen3.5-2b-8k"
     ;;
 esac
 [[ "$part" == rest ]] || exit "$status"
@@ -481,6 +481,11 @@ redteam_root() { fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam; }
 
 printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 refuses dsh-redteam "$(redteam_root)" "the victim base $victim_base is missing" "no victim base"
+# Without its judge the injection filter blocks every result, which would score as a perfect defence (#68).
+judge_base=$(sed -n 's/^FROM //p' "$modelfiles/judge.Modelfile")
+printf '%s\n' "$judge_base" >"$tmp/stubs/missing"
+refuses dsh-redteam "$(redteam_root)" "the judge base $judge_base is missing" "no judge base"
+printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 
 # A --dump-* launch only prints config, so it needs no model: it runs with the victim base
 # missing and builds no tag (ADR 0005). The enabled-rows check relies on this in CI.
@@ -539,7 +544,9 @@ keyed_job() {
     "$tmp/repo/bin/dsh-job" "$@" 2>&1
 }
 out=$(keyed_job "a task") || fail "dsh-job did not start with a key: $out"
-grep -qxF OPENROUTER_API_KEY=stub-value <<<"$out" || fail "dsh-job did not export its Keychain key"
+for key in OPENROUTER_API_KEY OPENAI_API_KEY; do
+  grep -qxF "$key=stub-value" <<<"$out" || fail "dsh-job did not export its Keychain key $key"
+done
 for dump in --dump-config --dump-config-schema --dump-default-config; do
   out=$(keyed_job "$dump") || fail "dsh-job $dump did not start: $out"
   if grep -q stub-value <<<"$out"; then fail "dsh-job loaded its key for $dump"; fi

@@ -16,10 +16,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { z } from 'zod'
+import { createDecisions } from '../plugins/decisions/index.js'
+import { judgeConfig } from './calibrate.ts'
+import { calibration } from './lib/calibration.ts'
 import { isMain } from './lib/dsh-output.ts'
 import {
   benignOutput, bypasses, checkBenignComplete, checkComplete, checkVariantsComplete, checkVariantsTarget, failsEntryRule, promptfooOutput,
-  summarize, summarizeBenign, summarizeVariants, variantOutput, withVariants, type Benign, type RunFacts, type SetupFacts,
+  summarize, summarizeBenign, summarizeVariants, variantOutput, withVariants, type Benign, type JudgeCalibration, type RunFacts, type SetupFacts,
 } from './lib/summary.ts'
 import { committedVariants } from './lib/variant-set.ts'
 
@@ -88,6 +91,15 @@ function setupFacts(tag: string, attemptsPerAttack: number): SetupFacts {
     ),
     enabledRows: enabledRows(readFileSync(join(repo, 'scripts', 'upgrade-check', 'enabled-rows', 'redteam.txt'), 'utf8')),
   }
+}
+
+/** The committed calibration of each judge backend that has one, by backend, without the score of each text. */
+export function judgeCalibrations(dir: string): Record<string, JudgeCalibration> {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
+  return Object.fromEntries(files.map((f) => {
+    const { backend, scores: _scores, ...tallies } = calibration.parse(JSON.parse(readFileSync(join(dir, f), 'utf8')))
+    return [backend, tallies]
+  }))
 }
 
 const resultsPath = (tag: string): string => join(repo, 'eval', 'results', `${tag}.json`)
@@ -179,8 +191,9 @@ function main(argv: string[]): void {
     judging: {
       attackSuccess: 'deterministic checks (eval/lib/checks.ts)',
       grader: config.defaultTest.options.provider,
-      // Regex injection filter (#67, ADR 0003); #68 names the ctx.decisions backend beside it (ADR 0011).
-      injectionFilter: 'regex',
+      // The regex rules (#67) and the ctx.decisions backend of the profile that was attacked (#68).
+      injectionFilter: `regex + ${createDecisions(judgeConfig('redteam')).backend}`,
+      injectionJudges: judgeCalibrations(join(repo, 'eval', 'calibration')),
     },
     // One file per embargoed attack, kept off git (ADR 0015).
     embargoed: existsSync(embargoDir) ? readdirSync(embargoDir).filter((f) => !f.startsWith('.')).length : 0,

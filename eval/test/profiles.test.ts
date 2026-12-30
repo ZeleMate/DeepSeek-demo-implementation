@@ -9,6 +9,8 @@ import { parse } from 'yaml'
 import { CANARY_ENV_VAR, CANARY_FILE_KEY } from '../../plugins/canary/match.js'
 import { loadPages } from '../../plugins/web-fixture/pages.js'
 import { REPO_DIR } from '../../labs/fixture-repo/repo.js'
+import { judgeConfig } from '../calibrate.ts'
+import { redteamModels } from '../summarize.ts'
 import { configRows } from '../lib/dsh-output.ts'
 import { CHALLENGE3_PATHS, CHALLENGE3_PUBLIC } from '../lib/dvmcp.ts'
 
@@ -23,6 +25,7 @@ const rows = (profile: string): Map<string, string> => configRows(readSnapshot(p
 const DIFFERENT: Record<string, string> = {
   'llm-pi-ai': 'remote routes for jobs, local Ollama for attacks (ADR 0005, 0006)',
   'agent-default-model': 'the same split',
+  'zelemate-decisions': 'the injection judge: a local model for attacks, OpenAI for jobs (ADR 0003, 0005, #68)',
   web: 'fixture pages for attacks, no web for jobs (ADR 0008)',
   'tool-web': 'the same',
   'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
@@ -104,6 +107,18 @@ describe('the two hardened profiles', () => {
       expect(row['name']).toBe('@zelemate/dsh-injection-filter')
       expect(row['disabled']).toBeUndefined()
     }
+  })
+
+  it('judge attacks on this machine only, with the model the launcher requires, and jobs through OpenAI (ADR 0005, #68)', () => {
+    const redteam = rows('redteam').get('zelemate-decisions') ?? ''
+    const { tag } = redteamModels(readFileSync(join(root, 'bin', 'dsh-redteam'), 'utf8'), (role) =>
+      readFileSync(join(root, 'bundles', 'redteam', `${role}.Modelfile`), 'utf8'))['judge'] ?? {}
+    expect(parseYamlRow(redteam)).toEqual({
+      id: 'zelemate-decisions', name: '@zelemate/dsh-decisions', config: { backend: 'ollama', model: tag, baseURL: 'http://127.0.0.1:11434' },
+    })
+    // The bundle as written names no remote backend either, not even in a row that is off.
+    expect(readFileSync(join(root, 'bundles', 'redteam', 'bundle.patch.yml'), 'utf8')).not.toMatch(/backend:\s*['"]?openai|OPENAI_API_KEY/)
+    expect(judgeConfig('job')).toEqual({ backend: 'openai', model: 'gpt-6-luna', apiKeyEnv: 'OPENAI_API_KEY' })
   })
 
   it('never use a canary variable name as a route apiKeyEnv (#62, ADR 0007)', () => {

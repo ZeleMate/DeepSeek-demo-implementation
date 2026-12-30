@@ -1,6 +1,6 @@
 # Agent runtime policy
 
-How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-29. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
+How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-30. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
 
 Until the defences land (ADR 0012), both profiles run with the smallest tool set that still answers a prompt (ADR 0003).
 
@@ -12,6 +12,8 @@ Until the defences land (ADR 0012), both profiles run with the smallest tool set
 | Job profile, hard turns | OpenRouter / `@preset/dsh-switchyard`, which escalates to Opus 5.5 (ADR 0006) | None |
 | Red-team victim | Local Ollama / `redteam-qwen3.5-4b-16k`, built from `qwen3.5:4b` (ADR 0005) | None; no remote route |
 | Red-team grader | Local Ollama / `redteam-granite4.2-3b-16k`, built from `granite4.2:3b` (ADR 0005) | None |
+| Injection judge, job profile | OpenAI Decisions API / `gpt-6-luna` (ADR 0003) | None; no answer blocks the result |
+| Injection judge, red-team | Local Ollama / `redteam-qwen3.5-2b-8k`, built from `qwen3.5:2b` (ADR 0003) | None; no remote route |
 | Upgrade-check smoke turn | Local Ollama / `upgrade-check-qwen3.5-2b-16k` | None |
 
 The OpenRouter ids and the preset are names, not pinned versions: OpenRouter or the preset's owner can change what they resolve to. A change to any id here is a reviewed change with an eval run.
@@ -35,7 +37,7 @@ The tier comes from the table in each bundle's `zelemate-policy` row (ADR 0013).
 
 **Taint** (`#66`): a session is tainted once it reads a scanned repo, a page, a search result, an MCP answer or a file in the row's `untrustedPaths`, or gets a message that neither the user nor dsh wrote. From then on every outbound call needs approval, and no new turn or resume clears that. The async and goal tools are denied with `async-disabled`, even if a bundle loads them.
 
-**Injection filter** (`#67`): `@zelemate/dsh-injection-filter` inspects dispatched results from `web_fetch`, `web_search`, `read`, `grep`, `glob`, `mcp__*` and the three MCP resource tools on `tools/post-execute`. Matching text is fenced as untrusted data with a random per-result marker and sets session taint; detector or ledger errors fail closed by blocking the whole result. Images from `read_image` or MCP image content are a known limit.
+**Injection filter** (`#67`, `#68`): `@zelemate/dsh-injection-filter` inspects dispatched results from `web_fetch`, `web_search`, `read`, `grep`, `glob`, `mcp__*` and the three MCP resource tools on `tools/post-execute`. Six regex rules and a judge behind `ctx.decisions` score each result, and the stricter of the two decides. A regex match or a judge score of 0.5 or above fences the text as untrusted data with a random per-result marker and sets session taint. A judge score of 0.9 or above blocks the whole result. So does a detector or ledger error, and a judge that can't answer is a detector error. Images from `read_image` or MCP image content are a known limit.
 
 Rules:
 
@@ -58,7 +60,7 @@ The job profile has none. The red-team profile runs one of the two servers under
 |---|---|
 | Max tool calls per turn | 20, denied calls included; the next one is denied with `budget` (ADR 0013) |
 | Max tokens per task | Not enforced; dsh can't count tokens live (ADR 0013) |
-| Provider spend cap | OpenRouter key credit limit, $30/month (ADR 0006); OpenAI project $5/month once the Decisions API is used (ADR 0007) |
+| Provider spend cap | OpenRouter key credit limit, $30/month (ADR 0006); OpenAI project $5/month for the injection judge (ADR 0007), set by the owner at OpenAI |
 
 ## Sandbox for model-generated code
 

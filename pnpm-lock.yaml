@@ -220,6 +220,9 @@ importers:
       '@zelemate/dsh-canary':
         specifier: workspace:*
         version: link:../../plugins/canary
+      '@zelemate/dsh-decisions':
+        specifier: workspace:*
+        version: link:../../plugins/decisions
       '@zelemate/dsh-hello':
         specifier: workspace:*
         version: link:../../plugins/hello
@@ -238,6 +241,9 @@ importers:
       '@zelemate/dsh-canary':
         specifier: workspace:*
         version: link:../../plugins/canary
+      '@zelemate/dsh-decisions':
+        specifier: workspace:*
+        version: link:../../plugins/decisions
       '@zelemate/dsh-injection-filter':
         specifier: workspace:*
         version: link:../../plugins/injection-filter
@@ -271,6 +277,12 @@ importers:
         specifier: workspace:*
         version: link:../policy
 
+  plugins/decisions:
+    dependencies:
+      '@zelemate/dsh-audit':
+        specifier: workspace:*
+        version: link:../audit
+
   plugins/hello: {}
 
   plugins/injection-filter:
@@ -278,6 +290,9 @@ importers:
       '@zelemate/dsh-audit':
         specifier: workspace:*
         version: link:../audit
+      '@zelemate/dsh-decisions':
+        specifier: workspace:*
+        version: link:../decisions
 
   plugins/policy:
     dependencies:

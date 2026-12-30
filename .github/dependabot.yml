@@ -100,7 +100,9 @@ updates:
     # The base image's Python must match pyproject.toml's requires-python (3.13). On a newer one,
     # uv sync downloads its own 3.13 into /root, which the image's nobody user cannot run.
     ignore:
-      - dependency-name: "python"
+      - dependency-name: "library/python"
+        versions: [">=3.14"]
+      - dependency-name: "mirror.gcr.io/library/python"
         versions: [">=3.14"]
     commit-message:
       prefix: build

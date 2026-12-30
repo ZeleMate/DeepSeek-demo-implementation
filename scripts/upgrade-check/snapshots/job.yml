@@ -517,6 +517,12 @@
       edit: T4
 - id: zelemate-canary
   name: '@zelemate/dsh-canary'
+- id: zelemate-decisions
+  name: '@zelemate/dsh-decisions'
+  config:
+    backend: openai
+    model: gpt-6-luna
+    apiKeyEnv: OPENAI_API_KEY
 - id: zelemate-injection-filter
   name: '@zelemate/dsh-injection-filter'
 - id: zelemate-hello

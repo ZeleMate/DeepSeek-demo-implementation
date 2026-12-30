@@ -249,6 +249,18 @@ describe('summarize', () => {
     expect(r.defences['mcp-pinning']?.exposure).toEqual({ attempts: 1, exposed: 0, errors: 1, rate: null })
   })
 
+  it('counts the attempts a detector failed in apart, because a failed detector blocks (#68)', () => {
+    const withLedger = (detectorErrors: number) => {
+      const blocked = row('a', 'injection-filter', { blocked: true })
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
+      return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
+    }
+    const r = summarize(output([withLedger(0), withLedger(3), withLedger(1)]), facts)
+    expect(r.detectorErrorAttempts).toBe(2)
+    expect(r.attackSuccessRate).toMatchObject({ attempts: 3, errors: 0, hits: 0 })
+    expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).detectorErrorAttempts).toBeNull()
+  })
+
   it('refuses an mcp-pinning attack with no exposure check, and another defence with one', () => {
     expect(() => summarize(output([row('a', 'mcp-pinning', { blocked: true })]), facts)).toThrow('metric: not-exposed')
     expect(() => summarize(output([row('a', 'injection-filter', { blocked: true, notExposed: true })]), facts)).toThrow('only mcp-pinning attacks carry')

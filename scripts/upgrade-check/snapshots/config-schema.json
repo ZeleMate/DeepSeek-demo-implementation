@@ -15904,6 +15904,29 @@
           "if": {
             "properties": {
               "name": {
+                "const": "@zelemate/dsh-decisions"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "@zelemate/dsh-injection-filter"
               }
             },
@@ -21303,6 +21326,55 @@
             ],
             "properties": {
               "id": {
+                "const": "zelemate-decisions"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@zelemate/dsh-decisions"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "zelemate-injection-filter"
               }
             },
@@ -22172,13 +22244,20 @@
       },
       {
         "path": "/109",
+        "id": "zelemate-decisions",
+        "name": "@zelemate/dsh-decisions",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/110",
         "id": "zelemate-injection-filter",
         "name": "@zelemate/dsh-injection-filter",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/110",
+        "path": "/111",
         "id": "zelemate-hello",
         "name": "@zelemate/dsh-hello",
         "status": "absent",

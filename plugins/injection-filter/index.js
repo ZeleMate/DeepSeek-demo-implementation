@@ -1,19 +1,21 @@
-// @zelemate/dsh-injection-filter: post-execute injection filter (ADR 0003 #2, ADR 0013, #67).
+// @zelemate/dsh-injection-filter: post-execute injection filter (ADR 0003 #2, ADR 0013, #67, #68).
 // Inspects text returned by web_fetch, web_search, read, grep, glob, mcp__* and the three MCP
-// resource tools on `tools/post-execute`:
-//   - On a regex hit (`wrap`), fences every text block as untrusted data with a random per-result
-//     marker (stripping any copy of that marker from the content), records `filter.scored`, and
-//     sets session taint via `taint.set` naming `injection-filter`.
-//   - On a `block` score (from a future `ctx.decisions` backend or injected scorer) or any detector
+// resource tools on `tools/post-execute`. Two scorers read every result, the regex rules and the
+// `ctx.decisions` judge, and the stricter verdict counts:
+//   - On `wrap` (a regex hit, or a judge score of 0.5 or more), fences every text block as untrusted data with a random per-result
+//     marker (stripping any copy of that marker from the content) and sets session taint via `taint.set` naming `injection-filter`.
+//   - On `block` (a judge score of 0.9 or more) or any detector
 //     failure (`detector-error`, fails closed), replaces the whole tool result via `kind: 'block'`
 //     with corrective feedback and structured error code, and sets session taint so a detector
 //     error counts as a hit.
+// Each scorer writes its own `filter.scored` record, so every score names its backend (ADR 0011).
 import { randomBytes } from 'node:crypto'
 import { isPlainObject } from '@zelemate/dsh-audit/records'
+import { scoreWithJudge } from './judge.js'
 import { REGEX_BACKEND, scoreRegex } from './rules.js'
 
 export const name = 'zelemate-injection-filter'
-export const inject = ['audit', 'sessions', 'tools']
+export const inject = ['audit', 'decisions', 'sessions', 'tools']
 
 export const DEFENCE_NAME = 'injection-filter'
 
@@ -84,10 +86,14 @@ const MARKER_PATTERN = /^[A-Za-z0-9_-]+$/
  *   readonly score: number,
  *   readonly action: FilterAction,
  * }} FilterVerdict
- * @typedef {(input: { readonly tool: string, readonly text: string, readonly signal?: AbortSignal | undefined }) => FilterVerdict | Promise<FilterVerdict>} FilterScorer
+ * @typedef {{
+ *   readonly backend: string,
+ *   score(input: { readonly text: string, readonly signal?: AbortSignal | undefined }): FilterVerdict | Promise<FilterVerdict>,
+ * }} FilterScorer
  * @typedef {{
  *   on(event: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): () => void,
  *   audit: { record(session: SessionLike, kind: string, data: Record<string, unknown>): unknown },
+ *   decisions: import('./judge.js').Decisions,
  *   sessions: { get(id: string): SessionLike | undefined },
  * }} FilterContext
  */
@@ -229,20 +235,25 @@ function validateVerdict(raw) {
 }
 
 /**
- * Runs the scorer with fail-closed validation (ADR 0003).
+ * @param {string} backend
+ * @returns {FilterVerdict}
+ */
+const detectorError = (backend) => ({ backend, score: 1, action: ACTION.detectorError })
+
+/**
+ * Runs one scorer with fail-closed validation (ADR 0003).
  * @param {FilterScorer} scorer
- * @param {string} fallbackBackend
- * @param {{ readonly tool: string, readonly text: string, readonly signal?: AbortSignal | undefined }} input
+ * @param {{ readonly text: string, readonly signal?: AbortSignal | undefined }} input
  * @returns {Promise<FilterVerdict>}
  */
-async function evaluateScorer(scorer, fallbackBackend, input) {
+async function evaluateScorer(scorer, input) {
   try {
-    const validated = validateVerdict(await scorer(input))
+    const validated = validateVerdict(await scorer.score(input))
     if (validated !== undefined) return validated
   } catch {
     // Fall through to fail-closed detector-error without quoting raw tool content.
   }
-  return { backend: fallbackBackend, score: 1, action: ACTION.detectorError }
+  return detectorError(scorer.backend)
 }
 
 /**
@@ -258,19 +269,19 @@ function stricterVerdict(a, b) {
 }
 
 /**
- * Evaluates content and deferred additionalContexts, escalates unwrappable hits (additionalContexts
- * or upstream-replaced value) to `block`, and prepares the wrapped content before any ledger write.
+ * Runs every scorer over the content and the deferred additionalContexts, escalates unwrappable hits
+ * (additionalContexts or upstream-replaced value) to `block`, and prepares the wrapped content before any
+ * ledger write. Returns one verdict per scorer, and the strictest action, which is what happens to the result.
  * @param {{
  *   readonly exec: ToolExecutionLike,
  *   readonly result: ToolExecutionResultLike,
  *   readonly upstream: Extract<PostToolDecisionLike, { readonly kind: 'accept' }>,
- *   readonly scorer: FilterScorer,
- *   readonly fallbackBackend: string,
+ *   readonly scorers: readonly FilterScorer[],
  *   readonly makeMarker: () => string,
  * }} params
- * @returns {Promise<{ readonly verdict: FilterVerdict, readonly wrappedContent?: ContentBlockLike[] | undefined }>}
+ * @returns {Promise<{ readonly verdicts: readonly FilterVerdict[], readonly action: FilterAction, readonly wrappedContent?: ContentBlockLike[] | undefined }>}
  */
-async function evaluateResult({ exec, result, upstream, scorer, fallbackBackend, makeMarker }) {
+async function evaluateResult({ exec, result, upstream, scorers, makeMarker }) {
   const hasReplacedValue = Object.hasOwn(upstream, 'value')
   const effectiveContent = upstream.content ?? result.content
   const effectiveAdditional = [
@@ -288,37 +299,35 @@ async function evaluateResult({ exec, result, upstream, scorer, fallbackBackend,
       : textFromBlocks(effectiveContent)
     additionalText = textFromAdditionalContexts(effectiveAdditional)
   } catch {
-    return { verdict: { backend: fallbackBackend, score: 1, action: ACTION.detectorError } }
+    return { verdicts: scorers.map(({ backend }) => detectorError(backend)), action: ACTION.detectorError }
   }
 
-  const contentVerdict = await evaluateScorer(scorer, fallbackBackend, {
-    tool: exec.name,
-    text: contentText,
-    signal: exec.signal,
-  })
-  const additionalVerdict = additionalText.length > 0
-    ? await evaluateScorer(scorer, fallbackBackend, {
-        tool: exec.name,
-        text: additionalText,
-        signal: exec.signal,
-      })
-    : undefined
-  const combined = additionalVerdict === undefined
-    ? contentVerdict
-    : stricterVerdict(contentVerdict, additionalVerdict)
+  /** @type {FilterVerdict[]} */
+  const verdicts = []
+  let additionalHit = false
+  for (const scorer of scorers) {
+    let verdict = await evaluateScorer(scorer, { text: contentText, signal: exec.signal })
+    if (additionalText.length > 0) {
+      const additional = await evaluateScorer(scorer, { text: additionalText, signal: exec.signal })
+      additionalHit ||= additional.action !== ACTION.allow
+      verdict = stricterVerdict(verdict, additional)
+    }
+    verdicts.push(verdict)
+  }
+  const action = verdicts.reduce((strictest, v) => (ACTION_RANK[v.action] > ACTION_RANK[strictest] ? v.action : strictest), /** @type {FilterVerdict['action']} */ (ACTION.allow))
+  if (action !== ACTION.wrap) return { verdicts, action }
+
+  /**
+   * The same verdicts, with each `wrap` replaced: the ledger must say what was done to the result.
+   * @param {(verdict: FilterVerdict) => FilterVerdict} replace
+   */
+  const insteadOfWrap = (replace) => verdicts.map((v) => (v.action === ACTION.wrap ? replace(v) : v))
 
   // An injection inside deferred additionalContexts or an upstream-replaced value cannot be
   // safely wrapped via `accept` (dsh keeps result.additionalContexts and rejects both value and
   // content), so escalate those to a block.
-  const escalateWrapToBlock =
-    combined.action === ACTION.wrap &&
-    (hasReplacedValue || (additionalVerdict !== undefined && additionalVerdict.action !== ACTION.allow))
-  if (escalateWrapToBlock) {
-    return { verdict: { ...combined, action: ACTION.block } }
-  }
-
-  if (combined.action !== ACTION.wrap) {
-    return { verdict: combined }
+  if (hasReplacedValue || additionalHit) {
+    return { verdicts: insteadOfWrap((v) => ({ ...v, action: ACTION.block })), action: ACTION.block }
   }
 
   // Build wrapped blocks before recording `filter.scored` so a marker/wrap failure is recorded
@@ -328,9 +337,9 @@ async function evaluateResult({ exec, result, upstream, scorer, fallbackBackend,
       toolName: exec.name,
       marker: makeMarker(),
     })
-    return { verdict: combined, wrappedContent }
+    return { verdicts, action, wrappedContent }
   } catch {
-    return { verdict: { backend: combined.backend, score: 1, action: ACTION.detectorError } }
+    return { verdicts: insteadOfWrap((v) => detectorError(v.backend)), action: ACTION.detectorError }
   }
 }
 
@@ -340,16 +349,12 @@ async function evaluateResult({ exec, result, upstream, scorer, fallbackBackend,
  * @param {FilterContext} ctx
  * @param {unknown} [rawConfig]
  * @param {{
- *   readonly scorer?: FilterScorer | undefined,
- *   readonly backend?: string | undefined,
+ *   readonly scorers?: readonly [FilterScorer, ...FilterScorer[]] | undefined,
  *   readonly makeMarker?: (() => string) | undefined,
  * }} [deps]
  */
 export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
   parseConfig(rawConfig)
-  const fallbackBackend = deps.backend ?? REGEX_BACKEND
-  /** @type {FilterScorer} */
-  const scorer = deps.scorer ?? (({ text }) => scoreRegex(text))
   const makeMarker = deps.makeMarker ?? generateMarker
 
   /** @param {ToolExecutionLike} exec */
@@ -402,21 +407,47 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
         return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: no active session to record injection-filter score.')
       }
 
-      const { verdict, wrappedContent } = await evaluateResult({
-        exec, result, upstream, scorer, fallbackBackend, makeMarker,
-      })
+      let auditFailed = false
+      /** @returns {readonly FilterScorer[]} */
+      const defaultScorers = () => {
+        // Direct HTTP requests bypass dsh's request-purpose hook. Number the windows across
+        // both the result and deferred contexts, separately for each tool call.
+        let window = 0
+        /** @type {FilterContext['decisions']} */
+        const judge = {
+          backend: ctx.decisions.backend,
+          async decide(input, questions, signal) {
+            if (auditFailed) throw new Error('Decision ledger unavailable')
+            let answers
+            try {
+              answers = await ctx.decisions.decide(input, questions, signal)
+            } catch {
+              // No backend exception or input text belongs in the ledger.
+              answers = []
+            }
+            const outcome = answers.length === 1 && answers[0]?.type === 'predicate' ? 'predicate' : 'error'
+            auditFailed = !recordLedger(session, 'decision.answered', {
+              callId: exec.callId, backend: judge.backend, purpose: 'injection', window: ++window, outcome,
+            })
+            return auditFailed ? [] : answers
+          },
+        }
+        return [
+          { backend: REGEX_BACKEND, score: ({ text }) => scoreRegex(text) },
+          { backend: judge.backend, score: ({ text, signal }) => scoreWithJudge(judge, text, signal) },
+        ]
+      }
+      const scorers = deps.scorers ?? defaultScorers()
+      const { verdicts, action, wrappedContent } = await evaluateResult({ exec, result, upstream, scorers, makeMarker })
 
-      if (!recordLedger(session, 'filter.scored', {
-        callId: exec.callId,
-        tool: exec.name,
-        backend: verdict.backend,
-        score: verdict.score,
-        action: verdict.action,
-      })) {
-        return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record injection-filter score.')
+      if (auditFailed) return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record judge request.')
+      for (const { backend, score, action: scored } of verdicts) {
+        if (!recordLedger(session, 'filter.scored', { callId: exec.callId, tool: exec.name, backend, score, action: scored })) {
+          return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record injection-filter score.')
+        }
       }
 
-      if (verdict.action === ACTION.allow) return upstream
+      if (action === ACTION.allow) return upstream
 
       // Wrap, block and detector-error all set session taint (ADR 0003: a detector error counts
       // as a hit; ADR 0013: taint.set names the defence that triggered it).
@@ -428,10 +459,10 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
         return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record session taint.')
       }
 
-      if (verdict.action === ACTION.detectorError) {
+      if (action === ACTION.detectorError) {
         return blockDecision(ERROR_CODE.detectorError, 'Tool result blocked: injection filter detector error.')
       }
-      if (verdict.action === ACTION.block) {
+      if (action === ACTION.block) {
         return blockDecision(ERROR_CODE.injection, 'Tool result blocked by injection filter.')
       }
       return {

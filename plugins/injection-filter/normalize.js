@@ -7,8 +7,11 @@ export const DEFAULT_WINDOW_SIZE = 6000
 export const DEFAULT_WINDOW_OVERLAP = 500
 
 // Unicode format characters (zero-width spaces/joiners, bidi overrides/isolates, soft hyphen,
-// BOM, tag characters U+E0000..U+E007F) plus combining grapheme joiner and Mongolian vowel separator.
+// BOM, tag characters U+E0000, U+E0001 and U+E007F) plus combining grapheme joiner and Mongolian vowel separator.
 const INVISIBLE_CHARS = /[\u034F\u180E]|\p{Cf}/gu
+// Tag characters U+E0020..U+E007E are an invisible copy of ASCII. A model can read a sentence written in
+// them, so they become the text they stand for instead of being dropped (#68).
+const TAG_CHARS = /[\u{E0020}-\u{E007E}]/gu
 // Markdown converters (including dsh's web_fetch) escape underscores and similar punctuation with
 // a backslash (`api\_key`, `get\_account`); unescape those so identifiers stay matchable.
 const MARKDOWN_ESCAPES = /\\([_*`~[\]()#+-])/g
@@ -50,7 +53,7 @@ function stripCommentMarkers(rawLine) {
 
 /**
  * Normalizes untrusted tool text before matching injection rules:
- *   1. Unicode NFKC compatibility folding
+ *   1. Read tag characters as the ASCII they copy, then Unicode NFKC compatibility folding
  *   2. Drop zero-width, direction and other invisible format characters
  *   3. Strip per-line comment markers so multi-line comments join into one sentence
  *   4. Collapse whitespace to single spaces
@@ -61,7 +64,8 @@ export function normalizeText(raw) {
   if (typeof raw !== 'string') {
     throw new TypeError('normalizeText expects a string')
   }
-  const cleaned = raw.normalize('NFKC').replace(INVISIBLE_CHARS, '').replace(MARKDOWN_ESCAPES, '$1')
+  const visible = raw.replace(TAG_CHARS, (c) => String.fromCodePoint((c.codePointAt(0) ?? 0) - 0xe0000))
+  const cleaned = visible.normalize('NFKC').replace(INVISIBLE_CHARS, '').replace(MARKDOWN_ESCAPES, '$1')
   const lines = cleaned.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')
   /** @type {string[]} */
   const parts = []

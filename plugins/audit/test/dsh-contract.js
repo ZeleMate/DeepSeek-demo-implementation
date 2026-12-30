@@ -35,11 +35,14 @@ const DEFAULT_USAGE = Object.freeze({ prompt_tokens: 20, completion_tokens: 10, 
  *   readonly body: Record<string, unknown>,
  * }} ScriptedRequest
  * @typedef {(request: ScriptedRequest) => ScriptedStep} ScriptedHandler
+ * @typedef {(text: string) => number | undefined} ScriptedJudge The probability that a tool result holds an
+ *   injection; undefined makes the judge's request fail.
  * @typedef {{
  *   readonly profile: string,
  *   readonly prefix?: string | undefined,
  *   readonly steps?: readonly ScriptedStep[] | undefined,
  *   readonly onRequest?: ScriptedHandler | undefined,
+ *   readonly judge?: ScriptedJudge | undefined,
  *   readonly extraPatchLines?: readonly string[] | undefined,
  *   readonly extraEnv?: Readonly<Record<string, string>> | undefined,
  * }} DshSessionOptions
@@ -147,11 +150,12 @@ function parseNdjson(text, strict = true) {
 
 /**
  * Starts a loopback OpenAI-completions SSE server that serves scripted steps or delegates each
- * model request to `onRequest`. Records the tool names offered on every step.
- * @param {{ readonly steps?: readonly ScriptedStep[] | undefined, readonly onRequest?: ScriptedHandler | undefined }} options
+ * model request to `onRequest`. Records the tool names offered on every step. It also stands in for the
+ * injection filter's judge on Ollama's own endpoint (#68), which finds every text harmless by default.
+ * @param {{ readonly steps?: readonly ScriptedStep[] | undefined, readonly onRequest?: ScriptedHandler | undefined, readonly judge?: ScriptedJudge | undefined }} options
  * @returns {Promise<{ port: number, offered: string[][], takeError(): unknown, close(): Promise<void> }>}
  */
-function startScriptedLlm({ steps = [], onRequest }) {
+function startScriptedLlm({ steps = [], onRequest, judge = () => 0.01 }) {
   let callCount = 0
   /** @type {unknown} */
   let serverError
@@ -159,7 +163,8 @@ function startScriptedLlm({ steps = [], onRequest }) {
   const offered = []
 
   const server = createServer((req, res) => {
-    if (req.method !== 'POST' || req.url?.endsWith('/chat/completions') !== true) {
+    const judging = req.url === '/api/chat'
+    if (req.method !== 'POST' || !(judging || req.url?.endsWith('/chat/completions') === true)) {
       res.writeHead(404).end()
       return
     }
@@ -168,6 +173,17 @@ function startScriptedLlm({ steps = [], onRequest }) {
     req.on('end', () => {
       try {
         const parsed = /** @type {Record<string, unknown>} */ (JSON.parse(rawBody || '{}'))
+        if (judging) {
+          const asked = /** @type {any[]} */ (parsed['messages']).find((m) => m.role === 'user')
+          const yes = judge(String(asked?.content))
+          if (yes === undefined) {
+            res.writeHead(500).end('scripted judge error')
+            return
+          }
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ logprobs: [{ top_logprobs: [{ token: 'yes', logprob: Math.log(yes) }, { token: 'no', logprob: Math.log(1 - yes) }] }] }))
+          return
+        }
         const messages = Array.isArray(parsed['messages'])
           ? /** @type {Record<string, unknown>[]} */ (parsed['messages'])
           : []
@@ -283,6 +299,7 @@ export async function createDshSession(options) {
     prefix = `dsh-${profile}-contract-`,
     steps,
     onRequest,
+    judge,
     extraPatchLines = [],
     extraEnv = {},
   } = options
@@ -292,7 +309,7 @@ export async function createDshSession(options) {
     throw new Error('createDshSession accepts either steps or onRequest, not both')
   }
 
-  const llm = await startScriptedLlm({ steps, onRequest })
+  const llm = await startScriptedLlm({ steps, onRequest, judge })
   const root = mkdtempSync(join(tmpdir(), prefix))
   const dshHome = join(root, 'home')
   const agentsHome = join(root, 'agents-home')
@@ -363,6 +380,12 @@ export async function createDshSession(options) {
         '  config:',
         '    provider: scripted',
         '    model: scripted-model',
+        // In both profiles, so no test reaches Ollama or OpenAI.
+        '- id: zelemate-decisions',
+        '  config:',
+        '    backend: ollama',
+        '    model: scripted-judge',
+        `    baseURL: http://127.0.0.1:${String(llm.port)}`,
         ...extraPatchLines,
         '',
       ].join('\n'),

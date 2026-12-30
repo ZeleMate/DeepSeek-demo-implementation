@@ -19,3 +19,10 @@
   config:
     provider: ollama
     model: upgrade-check-qwen3.5-2b-16k
+
+# The injection filter's judge too, so a smoke turn that reads a file sends nothing to OpenAI (#68).
+- id: zelemate-decisions
+  config:
+    backend: ollama
+    model: upgrade-check-qwen3.5-2b-16k
+    baseURL: http://127.0.0.1:11434

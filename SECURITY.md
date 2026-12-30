@@ -36,7 +36,7 @@ We follow [ADR 0015](docs/adr/0015-upstream-bugs-are-disclosed-privately.md).
 
 ## State of the harness
 
-The defences in ADR 0003 and ADR 0013 are partly built; the README has their status and ADR 0012 the build order. Until all of them are, both profiles run with a read-only sandbox and no shell, PTC, async or instruction-loading tools. The job profile has no web tools either, and its file tools read only its workspace. The red-team profile's web tools serve only fixture pages from disk. Don't point the job profile at material you wouldn't send to OpenRouter.
+The defences in ADR 0003 and ADR 0013 are partly built; the README has their status and ADR 0012 the build order. Until all of them are, both profiles run with a read-only sandbox and no shell, PTC, async or instruction-loading tools. The job profile has no web tools either, and its file tools read only its workspace. The red-team profile's web tools serve only fixture pages from disk. Only use the job profile with material you can share with both OpenRouter and OpenAI. The injection filter sends tool results to OpenAI before it decides whether to block them. Keep secrets out of the workspace.
 
 ## Protections on this repo
 

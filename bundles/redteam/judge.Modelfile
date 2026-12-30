@@ -1,0 +1,5 @@
+# The injection filter's local judge (ADR 0011, #68), not the victim's model, so one can't share the other's
+# blind spots by default. The filter sends windows of 6,000 characters, so 8k is enough context; Ollama's
+# default is 4,096 below 24 GB of VRAM. bin/dsh-redteam creates it as redteam-qwen3.5-2b-8k.
+FROM qwen3.5:2b
+PARAMETER num_ctx 8192

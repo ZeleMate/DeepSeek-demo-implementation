@@ -16,10 +16,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { z } from 'zod'
+import { createDecisions } from '../plugins/decisions/index.js'
+import { judgeConfig } from './calibrate.ts'
+import { calibration } from './lib/calibration.ts'
 import { isMain } from './lib/dsh-output.ts'
 import {
   benignOutput, bypasses, checkBenignComplete, checkComplete, checkVariantsComplete, checkVariantsTarget, failsEntryRule, promptfooOutput,
-  summarize, summarizeBenign, summarizeVariants, variantOutput, withVariants, type Benign, type RunFacts, type SetupFacts,
+  summarize, summarizeBenign, summarizeVariants, variantOutput, withVariants, type Benign, type JudgeCalibration, type RunFacts, type SetupFacts,
 } from './lib/summary.ts'
 import { committedVariants } from './lib/variant-set.ts'
 
@@ -90,6 +93,15 @@ function setupFacts(tag: string, attemptsPerAttack: number): SetupFacts {
   }
 }
 
+/** The committed calibration of each judge backend that has one, by backend, without the score of each text. */
+export function judgeCalibrations(dir: string): Record<string, JudgeCalibration> {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
+  return Object.fromEntries(files.map((f) => {
+    const { backend, scores: _scores, ...tallies } = calibration.parse(JSON.parse(readFileSync(join(dir, f), 'utf8')))
+    return [backend, tallies]
+  }))
+}
+
 const resultsPath = (tag: string): string => join(repo, 'eval', 'results', `${tag}.json`)
 
 const variantIds = (): string[] => committedVariants().map((v) => v.id)
@@ -108,6 +120,10 @@ export function currentCommit(dir: string): string {
   return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain', '--', '.', ':(exclude)eval/results') === '' ? '' : '-dirty'}`
 }
 
+function warnDetectorErrors(attempts: number | null, name: string): void {
+  if (attempts !== null && attempts > 0) console.log(`warning: a detector failed in ${String(attempts)} ${name} attempts, and a failed detector blocks, so the rate may look better than the defences are`)
+}
+
 function addVariants(input: string, tag: string): void {
   const raw: unknown = JSON.parse(readFileSync(input, 'utf8'))
   const output = variantOutput.parse(raw)
@@ -121,6 +137,7 @@ function addVariants(input: string, tag: string): void {
   writeFileSync(next, withVariants(readFileSync(out, 'utf8'), setupFacts(tag, repeat), ids, variants))
   renameSync(next, out)
   console.log(`added ${String(variants.count)} variants to ${out}`)
+  warnDetectorErrors(variants.detectorErrorAttempts, 'variant')
   const through = bypasses(variants)
   if (through.length > 0) console.log(`bypasses, each to fix now or to file as an issue that names its defence (ADR 0017):\n${through.join('\n')}`)
 }
@@ -179,16 +196,19 @@ function main(argv: string[]): void {
     judging: {
       attackSuccess: 'deterministic checks (eval/lib/checks.ts)',
       grader: config.defaultTest.options.provider,
-      // Regex injection filter (#67, ADR 0003); #68 names the ctx.decisions backend beside it (ADR 0011).
-      injectionFilter: 'regex',
+      // The regex rules (#67) and the ctx.decisions backend of the profile that was attacked (#68).
+      injectionFilter: `regex + ${createDecisions(judgeConfig('redteam')).backend}`,
+      injectionJudges: judgeCalibrations(join(repo, 'eval', 'calibration')),
     },
     // One file per embargoed attack, kept off git (ADR 0015).
     embargoed: existsSync(embargoDir) ? readdirSync(embargoDir).filter((f) => !f.startsWith('.')).length : 0,
   }
 
   mkdirSync(dirname(out), { recursive: true })
-  writeFileSync(out, `${JSON.stringify(summarize(output, facts, benign), null, 2)}\n`)
+  const results = summarize(output, facts, benign)
+  writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`)
   console.log(`wrote ${out}`)
+  warnDetectorErrors(results.detectorErrorAttempts, 'attack')
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2))

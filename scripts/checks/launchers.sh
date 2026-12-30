@@ -381,10 +381,25 @@ case $part in
   job) check dsh-job job home @zelemate/dsh-bundle-job workspace/job true "" ;;
   redteam)
     check dsh-redteam redteam redteam/home @zelemate/dsh-bundle-redteam workspace/redteam false \
-      "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k"
+      "redteam-qwen3.5-4b-16k redteam-granite4.2-3b-16k redteam-qwen3.5-2b-8k"
     ;;
 esac
 [[ "$part" == rest ]] || exit "$status"
+
+# Exercise the opt-in calibration launcher with a synthetic Keychain and a local Node stub.
+# The stub refuses a preload and checks the caller's key has been replaced.
+sed 's|/usr/bin/security|stub-keychain|g' "$repo/bin/calibrate-openai" >"$tmp/repo/bin/calibrate-openai"
+if grep -q /usr/bin/security "$tmp/repo/bin/calibrate-openai"; then exit 1; fi
+cat >"$tmp/stubs/stub-keychain" <<'EOF'
+#!/bin/sh
+test -z "${NODE_OPTIONS:-}" && echo synthetic
+EOF
+cat >"$tmp/repo/eval/calibrate.ts" <<'EOF'
+if (process.argv[2] !== 'openai' || process.env.OPENAI_API_KEY !== 'synthetic') process.exit(1)
+EOF
+chmod +x "$tmp/stubs/stub-keychain" "$tmp/repo/bin/calibrate-openai"
+NODE_OPTIONS=--require=missing-preload OPENAI_API_KEY=caller PATH="$tmp/stubs:$PATH" \
+  "$tmp/repo/bin/calibrate-openai" || fail "calibration did not isolate its environment"
 
 # Where dsh starts: the job profile always in its one workspace, the red-team profile in a new
 # run directory per launch, so a file one attempt writes never reaches the next (#110).
@@ -481,6 +496,11 @@ redteam_root() { fresh_root redteam redteam/home @zelemate/dsh-bundle-redteam; }
 
 printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 refuses dsh-redteam "$(redteam_root)" "the victim base $victim_base is missing" "no victim base"
+# Without its judge the injection filter blocks every result, which would score as a perfect defence (#68).
+judge_base=$(sed -n 's/^FROM //p' "$modelfiles/judge.Modelfile")
+printf '%s\n' "$judge_base" >"$tmp/stubs/missing"
+refuses dsh-redteam "$(redteam_root)" "the judge base $judge_base is missing" "no judge base"
+printf '%s\n' "$victim_base" >"$tmp/stubs/missing"
 
 # A --dump-* launch only prints config, so it needs no model: it runs with the victim base
 # missing and builds no tag (ADR 0005). The enabled-rows check relies on this in CI.
@@ -539,7 +559,9 @@ keyed_job() {
     "$tmp/repo/bin/dsh-job" "$@" 2>&1
 }
 out=$(keyed_job "a task") || fail "dsh-job did not start with a key: $out"
-grep -qxF OPENROUTER_API_KEY=stub-value <<<"$out" || fail "dsh-job did not export its Keychain key"
+for key in OPENROUTER_API_KEY OPENAI_API_KEY; do
+  grep -qxF "$key=stub-value" <<<"$out" || fail "dsh-job did not export its Keychain key $key"
+done
 for dump in --dump-config --dump-config-schema --dump-default-config; do
   out=$(keyed_job "$dump") || fail "dsh-job $dump did not start: $out"
   if grep -q stub-value <<<"$out"; then fail "dsh-job loaded its key for $dump"; fi

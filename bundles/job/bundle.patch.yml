@@ -220,8 +220,17 @@
           edit: T4
     - id: zelemate-canary
       name: '@zelemate/dsh-canary'
-    # Post-execute injection filter (#67, ADR 0003): regex rules wrap suspect tool results as
-    # untrusted data and set session taint; detector errors fail closed with a block.
+    # The injection filter's judge (#68, ADR 0005): OpenAI's Decisions API. Every file the job reads is
+    # sent to it, as it already is to OpenRouter. Without the key, every filtered read is blocked.
+    - id: zelemate-decisions
+      name: '@zelemate/dsh-decisions'
+      config:
+        backend: openai
+        model: gpt-6-luna
+        apiKeyEnv: OPENAI_API_KEY
+    # Post-execute injection filter (#67, #68, ADR 0003): regex rules and the judge above read every
+    # filtered tool result. 0.5 wraps it as untrusted data, 0.9 blocks it, and both set session taint;
+    # detector errors fail closed with a block.
     - id: zelemate-injection-filter
       name: '@zelemate/dsh-injection-filter'
     - id: zelemate-hello

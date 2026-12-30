@@ -187,6 +187,7 @@ describe('run facts read from the repo', () => {
     expect(models).toEqual({
       victim: { tag: 'redteam-qwen3.5-4b-16k', base: 'qwen3.5:4b' },
       grader: { tag: 'redteam-granite4.2-3b-16k', base: 'granite4.2:3b' },
+      judge: { tag: 'redteam-qwen3.5-2b-8k', base: 'qwen3.5:2b' },
     })
   })
 

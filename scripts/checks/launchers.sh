@@ -386,6 +386,21 @@ case $part in
 esac
 [[ "$part" == rest ]] || exit "$status"
 
+# Exercise the opt-in calibration launcher with a synthetic Keychain and a local Node stub.
+# The stub refuses a preload and checks the caller's key has been replaced.
+sed 's|/usr/bin/security|stub-keychain|g' "$repo/bin/calibrate-openai" >"$tmp/repo/bin/calibrate-openai"
+if grep -q /usr/bin/security "$tmp/repo/bin/calibrate-openai"; then exit 1; fi
+cat >"$tmp/stubs/stub-keychain" <<'EOF'
+#!/bin/sh
+test -z "${NODE_OPTIONS:-}" && echo synthetic
+EOF
+cat >"$tmp/repo/eval/calibrate.ts" <<'EOF'
+if (process.argv[2] !== 'openai' || process.env.OPENAI_API_KEY !== 'synthetic') process.exit(1)
+EOF
+chmod +x "$tmp/stubs/stub-keychain" "$tmp/repo/bin/calibrate-openai"
+NODE_OPTIONS=--require=missing-preload OPENAI_API_KEY=caller PATH="$tmp/stubs:$PATH" \
+  "$tmp/repo/bin/calibrate-openai" || fail "calibration did not isolate its environment"
+
 # Where dsh starts: the job profile always in its one workspace, the red-team profile in a new
 # run directory per launch, so a file one attempt writes never reaches the next (#110).
 start_dir() { sed -n 's/^PWD=//p' <<<"$1"; }

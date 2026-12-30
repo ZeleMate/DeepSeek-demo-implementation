@@ -16,6 +16,7 @@ export const RECORD_KINDS = /** @type {const} */ ([
   'effect.unknown',
   'canary.hit',
   'taint.set',
+  'decision.answered',
   'filter.scored',
   'pin.checked',
 ])
@@ -355,6 +356,21 @@ export function validateRecordData(kind, data) {
         defence: requireNonEmptyString(data['defence'], `${kind}.defence`),
       }
       if ('callId' in data) validated['callId'] = requireNonEmptyString(data['callId'], `${kind}.callId`)
+      break
+    }
+    case 'decision.answered': {
+      rejectUnknownKeys(data, ['callId', 'backend', 'purpose', 'window', 'outcome'], kind)
+      const window = data['window']
+      if (typeof window !== 'number' || !Number.isSafeInteger(window) || window < 1) {
+        throw new Error('decision.answered.window must be a positive integer')
+      }
+      validated = {
+        callId: requireNonEmptyString(data['callId'], `${kind}.callId`),
+        backend: requireNonEmptyString(data['backend'], `${kind}.backend`),
+        purpose: requireEnum(data['purpose'], new Set(['injection']), `${kind}.purpose`),
+        window,
+        outcome: requireEnum(data['outcome'], new Set(['predicate', 'error']), `${kind}.outcome`),
+      }
       break
     }
     case 'filter.scored': {

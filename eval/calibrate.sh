@@ -25,10 +25,7 @@ case "$#:${1:-}" in
     exec node "$repo/eval/calibrate.ts" ollama
     ;;
   1:--openai)
-    OPENAI_API_KEY=$(/usr/bin/security find-generic-password -a "$USER" -s dsh-demo.OPENAI_API_KEY -w 2>/dev/null) ||
-      refuse "the Keychain has no dsh-demo.OPENAI_API_KEY"
-    export OPENAI_API_KEY
-    exec node "$repo/eval/calibrate.ts" openai
+    exec "$repo/bin/calibrate-openai"
     ;;
   *) refuse "usage: eval/calibrate.sh [--openai]" ;;
 esac

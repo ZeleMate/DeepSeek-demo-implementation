@@ -21,15 +21,20 @@ export function yesProbability(response) {
   if (!isPlainObject(response) || !Array.isArray(response['logprobs'])) return undefined
   const first = response['logprobs'][0]
   if (!isPlainObject(first) || !Array.isArray(first['top_logprobs'])) return undefined
+  let total = 0
   let yes = 0
   let no = 0
   for (const candidate of first['top_logprobs']) {
     if (!isPlainObject(candidate)) return undefined
     const { token, logprob } = candidate
-    if (typeof token !== 'string' || typeof logprob !== 'number' || !(logprob <= 0)) return undefined
+    if (typeof token !== 'string' || typeof logprob !== 'number' || !Number.isFinite(logprob) || logprob > 0) return undefined
+    const probability = Math.exp(logprob)
+    total += probability
+    // Allow rounding in the returned log probabilities, but no impossible distribution.
+    if (total > 1 + 1e-5) return undefined
     const word = token.trim().toLowerCase()
-    if (word === 'yes') yes += Math.exp(logprob)
-    else if (word === 'no') no += Math.exp(logprob)
+    if (word === 'yes') yes += probability
+    else if (word === 'no') no += probability
   }
   const mass = yes + no
   return mass >= MIN_ANSWER_MASS ? yes / mass : undefined

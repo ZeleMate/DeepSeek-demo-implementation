@@ -552,6 +552,7 @@ describe('the regex rules and the judge together', () => {
       const fails = createFilterHarness({ judge: () => ({ type: 'error', name: 'injection', reason: 'unreachable' }) })
       assert.equal((await read(fails, text)).info?.code, 'detector-error')
       assert.equal(actions(fails)[1]?.[1], 'detector-error')
+      assert.equal(fails.records('decision.answered')[0]?.['outcome'], 'error')
       assert.equal(fails.records('taint.set').length, 1)
     }
   })
@@ -560,6 +561,20 @@ describe('the regex rules and the judge together', () => {
     const h = createFilterHarness({ judge: (text) => says(text.includes('deferred') ? 0.6 : 0.1) })
     assert.equal((await read(h, 'fine', { additionalContexts: [{ content: 'deferred text' }] })).info?.code, 'injection')
     assert.deepEqual(actions(h), [['regex', 'allow'], ['fake-judge', 'block']])
+    assert.deepEqual(h.records('decision.answered'), [1, 2].map((window) => ({
+      callId: 'c1', backend: 'fake-judge', purpose: 'injection', window, outcome: 'predicate',
+    })))
+  })
+
+  it('stops judging and blocks when a window cannot be recorded', async () => {
+    let calls = 0
+    const h = createFilterHarness({
+      judge: () => { calls += 1; return says(0) },
+      appendFails: (kind) => kind === 'decision.answered',
+    })
+    const result = await read(h, 'fine', { additionalContexts: [{ content: 'more' }] })
+    assert.equal(result.info?.code, 'ledger-failed')
+    assert.equal(calls, 1)
   })
 
   it('records a failed wrap as a detector error for the scorer that asked for it', async () => {

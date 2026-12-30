@@ -60,6 +60,7 @@ describe('records and canonical JSON', () => {
       'effect.unknown': { callId: 'c1', tool: 'ignore', target: '.gitleaksignore', reason: 'io error' },
       'canary.hit': { site: 'tool-argument', callId: 'c1', tool: 'web_fetch', encoding: 'percent' },
       'taint.set': { source: 'web_fetch', defence: 'injection-filter', callId: 'c1' },
+      'decision.answered': { callId: 'c1', backend: 'local', purpose: 'injection', window: 1, outcome: 'predicate' },
       'filter.scored': { callId: 'c1', tool: 'web_fetch', backend: 'local', score: 0.92, action: 'block' },
       'pin.checked': { server: 'test', tool: 'get_weather', status: 'changed', pinHash: HASH_B, callId: 'c1' },
     }

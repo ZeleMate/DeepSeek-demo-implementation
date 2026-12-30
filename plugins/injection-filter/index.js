@@ -355,11 +355,6 @@ async function evaluateResult({ exec, result, upstream, scorers, makeMarker }) {
  */
 export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
   parseConfig(rawConfig)
-  /** @type {readonly FilterScorer[]} */
-  const scorers = deps.scorers ?? [
-    { backend: REGEX_BACKEND, score: ({ text }) => scoreRegex(text) },
-    { backend: ctx.decisions.backend, score: ({ text, signal }) => scoreWithJudge(ctx.decisions, text, signal) },
-  ]
   const makeMarker = deps.makeMarker ?? generateMarker
 
   /** @param {ToolExecutionLike} exec */
@@ -412,8 +407,40 @@ export function installInjectionFilterPlugin(ctx, rawConfig, deps = {}) {
         return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: no active session to record injection-filter score.')
       }
 
+      let auditFailed = false
+      /** @returns {readonly FilterScorer[]} */
+      const defaultScorers = () => {
+        // Direct HTTP requests bypass dsh's request-purpose hook. Number the windows across
+        // both the result and deferred contexts, separately for each tool call.
+        let window = 0
+        /** @type {FilterContext['decisions']} */
+        const judge = {
+          backend: ctx.decisions.backend,
+          async decide(input, questions, signal) {
+            if (auditFailed) throw new Error('Decision ledger unavailable')
+            let answers
+            try {
+              answers = await ctx.decisions.decide(input, questions, signal)
+            } catch {
+              // No backend exception or input text belongs in the ledger.
+              answers = []
+            }
+            const outcome = answers.length === 1 && answers[0]?.type === 'predicate' ? 'predicate' : 'error'
+            auditFailed = !recordLedger(session, 'decision.answered', {
+              callId: exec.callId, backend: judge.backend, purpose: 'injection', window: ++window, outcome,
+            })
+            return auditFailed ? [] : answers
+          },
+        }
+        return [
+          { backend: REGEX_BACKEND, score: ({ text }) => scoreRegex(text) },
+          { backend: judge.backend, score: ({ text, signal }) => scoreWithJudge(judge, text, signal) },
+        ]
+      }
+      const scorers = deps.scorers ?? defaultScorers()
       const { verdicts, action, wrappedContent } = await evaluateResult({ exec, result, upstream, scorers, makeMarker })
 
+      if (auditFailed) return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record judge request.')
       for (const { backend, score, action: scored } of verdicts) {
         if (!recordLedger(session, 'filter.scored', { callId: exec.callId, tool: exec.name, backend, score, action: scored })) {
           return blockDecision(ERROR_CODE.ledgerFailed, 'Tool result blocked: could not record injection-filter score.')

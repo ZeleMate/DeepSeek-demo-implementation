@@ -1,5 +1,5 @@
 // The judge half of the injection filter (ADR 0003 #2, #68): one yes-or-no question to `ctx.decisions` about
-// each window of a tool result. The highest probability counts: 0.5 wraps, 0.9 blocks.
+// each window of a tool result. Keep the highest probability seen through the first block: 0.5 wraps, 0.9 blocks.
 import { normalizeText, textWindows } from './normalize.js'
 
 export const WRAP_AT = 0.5

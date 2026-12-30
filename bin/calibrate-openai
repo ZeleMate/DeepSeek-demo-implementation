@@ -1,0 +1,12 @@
+#!/bin/sh
+# Only eval/calibrate.sh --openai uses this launcher. Clear the environment before reading the key.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd)
+exec /usr/bin/env -i HOME="$HOME" USER="$USER" PATH="$PATH" /bin/sh -eu -c '
+  OPENAI_API_KEY=$(/usr/bin/security find-generic-password -a "$USER" -s dsh-demo.OPENAI_API_KEY -w 2>/dev/null) || {
+    echo "calibrate-openai: the Keychain has no dsh-demo.OPENAI_API_KEY" >&2
+    exit 1
+  }
+  export OPENAI_API_KEY
+  exec node "$1/eval/calibrate.ts" openai
+' calibrate-openai "$repo"

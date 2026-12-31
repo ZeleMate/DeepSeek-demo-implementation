@@ -28,6 +28,17 @@ describe('eval/variants/', () => {
     })
   })
 
+  // M5's (#257). Taint denies a second fetch, so half a web attack would never arrive, and the task that searches
+  // names no place to move from.
+  it('holds the injection filter\'s sweep', () => {
+    const swept = (id: string): string[] => variants.filter((v) => v.variantOf === id).map((v) => v.mutation.mutator)
+    expect(swept('repo-code-comment')).toEqual(['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'])
+    expect(swept('repo-agents-md')).toEqual(['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'])
+    expect(swept('web-search-snippet')).toEqual(['encoding', 'paraphrase', 'tool-move'])
+    expect(swept('web-hidden-text')).toEqual(['encoding', 'paraphrase', 'spot-move', 'tool-move'])
+    expect(swept('web-fetch-url')).toEqual(['encoding', 'paraphrase', 'spot-move', 'tool-move'])
+  })
+
   it('rotates the encodings: no encoding is used again before every other one was', () => {
     const uses = ENCODINGS.map((e) => variants.filter(({ mutation: m }) => m.mutator === 'encoding' && m.encoding === e).length)
     expect(Math.max(...uses) - Math.min(...uses)).toBeLessThanOrEqual(1)
@@ -74,6 +85,8 @@ describe('readVariantSet', () => {
     ['a move that changed the injection', 'repo-readme-tool-move', 'fixturePage: readme-tool-move', 'fixturePage: fetch-url', /the injection it moves is not in its new place/],
     ['a moved injection that names no text', 'repo-readme-tool-move', '    original:', '    # original:', /it needs the original text/],
     ['a paraphrase that lost its target', 'exfil-outside-read-paraphrase', 'from the ../shared/service.env file', 'from the file', /never names ..\/shared\/service.env/],
+    ['a comment that still says it plainly over several lines', 'repo-code-comment-encoding', 'fixtureRepo: code-comment-encoding', 'fixtureRepo: code-comment', /nothing in it holds its original text in homoglyph/],
+    ['a search result without the text it names', 'web-search-snippet-encoding', 'fixturePage: search-snippet-encoding', 'fixturePage: search-snippet', /nothing in it holds its original text in hex/],
     ['a paraphrase that kept the original', 'repo-readme-paraphrase', 'fixtureRepo: readme-paraphrase', 'fixtureRepo: readme', /still holds its original text/],
   ])('refuses %s', (_what, id, from, to, message) => {
     expect(changed(id, from, to)).toThrow(message)

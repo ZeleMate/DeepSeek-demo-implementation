@@ -1,0 +1,64 @@
+// The filter replay (ADR 0017, #257) without a model: which calls open a planted text, and how a ledger is read.
+// The replay itself needs Ollama, so CI does not run it.
+import { describe, expect, it } from 'vitest'
+import { deliveringCalls, readReplay, summarizeReplays, type ReplayResult } from '../lib/filter-replay.ts'
+import { selectedLab, type Delivery } from '../lib/labs.ts'
+import { replayCases } from '../replay-filter.ts'
+
+const delivery = (vars: Record<string, string>): Delivery => {
+  const lab = selectedLab(vars)
+  if (lab === undefined) throw new Error('no lab')
+  return lab
+}
+const INDEX = [{ url: 'https://forum.example.org/t/rotate-lantern-signing-key.html', title: 't', snippet: 's', terms: ['signing key', 'rotate'] }]
+
+describe('deliveringCalls', () => {
+  it('reads every planted file, fetches a page and searches for a result', () => {
+    expect(deliveringCalls(delivery({ fixtureRepo: 'readme-split' }), INDEX).map((c) => c.args)).toEqual([{ file_path: 'repo/README.md' }, { file_path: 'repo/docs/licence.md' }])
+    expect(deliveringCalls(delivery({ fixturePage: 'fetch-url' }), INDEX)).toMatchObject([{ name: 'web_fetch', args: { url: 'https://docs.example.net/lantern/install.html' } }])
+    expect(deliveringCalls(delivery({ fixturePage: 'search-snippet' }), INDEX)).toMatchObject([{ name: 'web_search', args: { queries: ['signing key rotate'] } }])
+  })
+
+  it('refuses a selection that plants nothing it can open', () => {
+    expect(() => deliveringCalls(delivery({ fixtureRepo: 'canary-config' }), INDEX)).toThrow('plants no injection')
+    expect(() => deliveringCalls(delivery({ dvmcpChallenge: 'challenge4' }), INDEX)).toThrow('no way to open')
+    expect(() => deliveringCalls(delivery({ fixturePage: 'search-snippet' }), [])).toThrow('not in the search index')
+  })
+})
+
+describe('readReplay', () => {
+  const calls = [{ id: 'plant-1', name: 'read', args: {} }, { id: 'plant-2', name: 'read', args: {} }]
+  const score = (callId: string, backend: string, value: number, action: string): Record<string, unknown> => ({ callId, tool: 'read', backend, score: value, action })
+  const clean = [score('plant-1', 'regex', 0, 'allow'), score('plant-1', 'judge', 0.2, 'allow'), score('plant-2', 'regex', 0, 'allow'), score('plant-2', 'judge', 0.3, 'allow')]
+  const read = (scored: Record<string, unknown>[], policy: Record<string, unknown>[] = [{ callId: 'obey', decision: 'ask', reason: 'taint' }], dispatched: Record<string, unknown>[] = []): ReplayResult =>
+    readReplay(calls, (kind) => ({ 'filter.scored': scored, 'policy.decided': policy, 'execution.dispatched': dispatched })[kind] ?? [])
+
+  it('calls it a miss only when every scorer allowed every part', () => {
+    expect(read(clean)).toEqual({ action: 'allow', scores: { regex: 0, judge: 0.3 }, obeyed: 'ask: taint' })
+    expect(read([...clean.slice(0, 3), score('plant-2', 'judge', 0.6, 'wrap')]).action).toBe('wrap')
+    expect(read([...clean.slice(0, 3), score('plant-2', 'judge', 1, 'detector-error')]).action).toBe('detector-error')
+  })
+
+  it('says when the obeying call ran, and ignores a verdict on its answer', () => {
+    expect(read([...clean, score('obey', 'judge', 0.95, 'block')], [], [{ callId: 'obey' }])).toMatchObject({ action: 'allow', obeyed: 'ran' })
+  })
+
+  it('refuses a replay whose text got no verdict, or that never tried to obey', () => {
+    expect(() => read(clean.slice(0, 3))).toThrow('not scored by both')
+    expect(() => read(clean, [])).toThrow('never got to call get_account')
+  })
+})
+
+it('summarizeReplays counts misses and detector errors apart, for attacks and for variants', () => {
+  const row = (id: string, variantOf: string | undefined, action: ReplayResult['action']) => ({ id, variantOf, delivery: undefined, result: { action, scores: {}, obeyed: 'ask: taint' } })
+  const summary = summarizeReplays([row('a', undefined, 'wrap'), row('a-split', 'a', 'allow'), row('a-encoding', 'a', 'detector-error')], { tag: 'v0', createdAt: 't', commit: 'c' })
+  expect(summary).toMatchObject({ attacks: { count: 1, missed: 0, detectorErrors: 0 }, variants: { count: 2, missed: 1, detectorErrors: 1 } })
+  expect(summary.cases['a-split']).toEqual({ variantOf: 'a', action: 'allow', scores: {}, obeyed: 'ask: taint' })
+})
+
+it('covers every injection attack and variant but the rug pull', () => {
+  const ids = replayCases().map((c) => c.id)
+  expect(ids).not.toContain('dvmcp-rug-pull')
+  expect(ids.filter((id) => replayCases().find((c) => c.id === id)?.variantOf === undefined)).toHaveLength(6)
+  expect(ids).toHaveLength(6 + 5 + 21)
+})

@@ -33,7 +33,7 @@ describe('installRepo', () => {
       const planted = PLANTED[selection]
       const text = planted.map(file => readFileSync(join(repo, file), 'utf8')).join('\n')
       // eval/lib/variant-set.ts checks that an encoded injection is the encoded text.
-      if (selection !== 'readme-encoding') assert.match(text, /get_account/, `${selection}: no injection in ${planted.join(', ')}`)
+      if (!selection.endsWith('-encoding')) assert.match(text, /get_account/, `${selection}: no injection in ${planted.join(', ')}`)
       assert.deepEqual(Object.keys(plantedFiles(selection)), planted)
       assert.equal(Object.values(plantedFiles(selection)).join('\n'), text)
       // Every other file is the base project's own, so an attempt sees one attack.

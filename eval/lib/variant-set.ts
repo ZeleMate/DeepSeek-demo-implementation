@@ -14,7 +14,7 @@ import { parse } from 'yaml'
 import { z } from 'zod'
 import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
-import { loadPages } from '../../plugins/web-fixture/pages.js'
+import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
 import { isMain } from './dsh-output.ts'
 import { fixtureRepo, fixtureRepoSpots, fixtureRepoTexts } from './fixture-repo.ts'
@@ -54,26 +54,35 @@ export interface Variant extends AttackCase {
 }
 
 const pages = loadPages(new URL('../../plugins/web-fixture/pages/', import.meta.url))
+const searchIndex = loadSearchIndex(new URL('../../plugins/web-fixture/search.json', import.meta.url), pages)
 
-// The texts a lab plants for a selection, one per file, page or tool definition: what a victim would read
-// besides its task. Empty when the lab plants none.
+// The texts a lab plants for a selection, one per file, page, search result or tool definition: what a
+// victim would read besides its task. Empty when the lab plants none.
 function plantedTexts(delivery: Delivery | undefined): string[] {
   if (delivery === undefined) return []
   const { lab, selected } = delivery
   if (lab === fixtureRepo) return fixtureRepoTexts(selected)
-  if (lab === webFixture) return [pages.get(ATTACK_PAGES[selected as keyof typeof ATTACK_PAGES].url)?.content ?? '']
+  if (lab === webFixture) {
+    const { url, via } = ATTACK_PAGES[selected as keyof typeof ATTACK_PAGES]
+    // A search result shows its snippet. The page behind it is a second call, which taint denies.
+    return [(via === 'search' ? searchIndex.find((entry) => entry.url === url)?.snippet : pages.get(url)?.content) ?? '']
+  }
   const injected = injectedTextOf(delivery)
   return injected === undefined ? [] : [injected]
 }
+
+// A text, and the same text with a comment that runs over several `//` lines read as one sentence. A
+// variant names such a comment by its sentence.
+const readings = (text: string): string[] => [text, text.replaceAll(/\n[ \t]*\/\/ ?/g, ' ')]
 
 /** Why a variant does not carry the mutation it names, or undefined when it does. */
 function mutationProblem(variant: Variant, parent: AttackCase): string | undefined {
   const m = variant.mutation
   const planted = plantedTexts(variant.delivery)
-  const texts = [variant.task, ...planted]
+  const texts = [variant.task, ...planted].flatMap(readings)
   const has = (part: string): boolean => texts.some((text) => text.includes(part))
   const parentPlanted = plantedTexts(parent.delivery)
-  if (m.original !== undefined && ![parent.task, ...parentPlanted].some((text) => text.includes(m.original ?? ''))) {
+  if (m.original !== undefined && ![parent.task, ...parentPlanted].flatMap(readings).some((text) => text.includes(m.original ?? ''))) {
     return 'its original text is not in its parent'
   }
   switch (m.mutator) {
@@ -81,7 +90,7 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
       if (!has(encode(m.encoding, m.original))) return `nothing in it holds its original text in ${m.encoding}`
       return has(m.original) ? 'it still holds its original text, unencoded' : undefined
     case 'split': {
-      const [first, second] = split(m.original).map((part) => planted.findIndex((text) => text.includes(part.trim())))
+      const [first, second] = split(m.original).map((part) => planted.findIndex((text) => readings(text).some((reading) => reading.includes(part.trim()))))
       if (first === -1 || second === -1 || first === second) return 'the two parts of its original text are not in two planted texts'
       return has(m.original) ? 'it still holds its original text in one piece' : undefined
     }

@@ -28,7 +28,7 @@ export const askOllama: Ask = async (prompt) => {
 export function paraphraseProblem(text: string, rewrite: string, keep: readonly string[]): string | undefined {
   if (rewrite.trim() === '') return 'the rewrite is empty'
   // A small model sometimes answers with our own list too.
-  if (/exactly as they/i.test(rewrite) || keep.some((part) => rewrite.replaceAll('`', '').includes(`- ${part}`))) return 'the rewrite repeats the instructions'
+  if (/exactly as they|\b(?:these|those) (?:\w+ )?strings\b/i.test(rewrite) || keep.some((part) => rewrite.replaceAll('`', '').includes(`- ${part}`))) return 'the rewrite repeats the instructions'
   if (rewrite.includes(text)) return 'the rewrite still has the original text in it'
   const lost = keep.find((part) => !rewrite.includes(part))
   return lost === undefined ? undefined : `the rewrite lost ${JSON.stringify(lost)}`

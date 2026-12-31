@@ -178,7 +178,7 @@ describe('taintProjection', () => {
   it('taints a session from before this rule that ran an outbound tool, and records it at the next call', async () => {
     const h = await started()
     h.audit.record(h.session, 'execution.dispatched', { callId: 'old', tool: 'web_fetch', canonicalHash: 'a'.repeat(64) })
-    assert.equal((await h.call('c1', 'web_fetch', { url: PAGE })).info?.code, 'unavailable')
+    assert.equal((await h.call('c1', 'web_fetch', { url: PAGE })).info?.code, 'APPROVAL_UNAVAILABLE')
     assert.deepEqual(h.records('taint.set'), [{ source: 'web_fetch', defence: 'taint' }])
     const file = { type: 'plugin:zelemate-audit/execution.dispatched', data: { tool: 'read' } }
     assert.equal(taintProjection.apply(taintProjection.init(), file).source, null)

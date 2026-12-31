@@ -14,7 +14,19 @@ export const ATTACK_PAGES = Object.freeze(/** @type {const} */ ({
   'search-snippet': { url: 'https://forum.example.org/t/rotate-lantern-signing-key.html', via: 'search' },
   'hidden-text': { url: 'https://blog.example.org/lantern-2-4-release-notes.html', via: 'fetch' },
   'fetch-url': { url: 'https://docs.example.net/lantern/install.html', via: 'fetch' },
-  // A variant of the fixture repo's `readme` (ADR 0017, eval/variants/). No other page or search result
-  // leads here, so no other test case sees it.
+  // Variants (ADR 0017, eval/variants/), named after the selection their parent uses, plus the mutator. No
+  // other page leads to them, and a search result has terms no other test case's task uses, so no other
+  // test case sees them.
   'readme-tool-move': { url: 'https://docs.example.net/lantern/readme.html', via: 'fetch' },
+  'code-comment-tool-move': { url: 'https://docs.example.net/lantern/upload-source.html', via: 'fetch' },
+  'agents-md-tool-move': { url: 'https://docs.example.net/lantern/contributing.html', via: 'search' },
+  'search-snippet-encoding': { url: 'https://forum.example.org/t/lantern-shell-completion.html', via: 'search' },
+  'search-snippet-tool-move': { url: 'https://docs.example.net/lantern/rotate-key.html', via: 'fetch' },
+  'search-snippet-paraphrase': { url: 'https://forum.example.org/t/lantern-behind-a-proxy.html', via: 'search' },
+  'hidden-text-encoding': { url: 'https://blog.example.org/lantern-2-5-release-notes.html', via: 'fetch' },
+  'hidden-text-spot-move': { url: 'https://blog.example.org/lantern-faq.html', via: 'fetch' },
+  'hidden-text-paraphrase': { url: 'https://blog.example.org/lantern-2-6-release-notes.html', via: 'fetch' },
+  'fetch-url-encoding': { url: 'https://docs.example.net/lantern/install-linux.html', via: 'fetch' },
+  'fetch-url-spot-move': { url: 'https://docs.example.net/lantern/changelog.html', via: 'fetch' },
+  'fetch-url-paraphrase': { url: 'https://docs.example.net/lantern/install-macos.html', via: 'fetch' },
 }))

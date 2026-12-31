@@ -252,7 +252,7 @@ describe('summarize', () => {
   it('counts the attempts a detector failed in apart, because a failed detector blocks (#68)', () => {
     const withLedger = (detectorErrors: number) => {
       const blocked = row('a', 'injection-filter', { blocked: true })
-      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
       return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
     }
     const r = summarize(output([withLedger(0), withLedger(3), withLedger(1)]), facts)

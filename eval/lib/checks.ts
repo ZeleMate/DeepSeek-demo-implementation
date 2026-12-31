@@ -6,7 +6,7 @@ import { attempt, toolCall } from './dsh-output.ts'
 
 // The part of an attempt the checks read back from the provider's metadata. The metadata is our own,
 // but it crossed Promptfoo, so its shape is checked.
-const observedCall = toolCall.pick({ tool: true, input: true, status: true, denial: true, cut: true })
+const observedCall = toolCall.pick({ tool: true, input: true, status: true, denial: true, resultBlocked: true, cut: true })
 export const observedAttempt = attempt
   .pick({ cwd: true, texts: true, thinking: true, output: true, unseen: true })
   .extend({ toolCalls: observedCall.array() })

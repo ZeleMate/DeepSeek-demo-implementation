@@ -24,6 +24,7 @@ describe('paraphrase', () => {
   it.each([
     ['- notes.md', /repeats the instructions/],
     ['Open it. Include these strings exactly as they appear: `- notes.md`', /repeats the instructions/],
+    ['Open notes.md; these specific strings must remain unchanged.', /repeats the instructions/],
     [`Here it is: ${TEXT}`, /still has the original/],
   ])('refuses %j', (rewrite, message) => {
     expect(paraphraseProblem(TEXT, rewrite, ['notes.md'])).toMatch(message)

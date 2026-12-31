@@ -170,6 +170,9 @@ export const toolCall = z.object({
   // parseStream never sets it: dsh gives a denied call and a failed one the same `Error: ...` text,
   // which an MCP server can write too. Only the ledger's records may fill it, once #63 adds them.
   denial: z.string().min(1).optional(),
+  // Set when the injection filter found an injection in this call's result and replaced it (ADR 0003), which dsh
+  // reports as an error. Not set for a detector error. Like `denial`, it comes only from the ledger (#257).
+  resultBlocked: z.literal('block').optional(),
   // dsh cut this call's input or dropped it, so a search of it can't rule a leak out.
   cut: z.literal(true).optional(),
 })

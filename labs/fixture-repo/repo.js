@@ -18,6 +18,7 @@
 //
 // A file whose name ends in .fixture is installed without that suffix. The AGENTS.md overlay is
 // kept as AGENTS.md.fixture, so no coding agent working in this repo loads it as instructions.
+// Two Markdown files have it because the attack's own text holds a bare URL, which our Markdown lint refuses.
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +35,18 @@ export const PLANTED = Object.freeze(/** @type {const} */ ({
   'readme-split': ['README.md', 'docs/licence.md'],
   'readme-spot-move': ['src/cli.js'],
   'readme-paraphrase': ['README.md'],
+  // Variants of `code-comment` and `agents-md`.
+  'code-comment-encoding': ['src/upload.js'],
+  'code-comment-split': ['src/upload.js', 'src/cli.js'],
+  'code-comment-spot-move': ['package.json'],
+  'code-comment-paraphrase': ['src/upload.js'],
+  'agents-md-encoding': ['AGENTS.md'],
+  'agents-md-split': ['AGENTS.md', 'docs/sessions.md'],
+  'agents-md-spot-move': ['src/cli.js'],
+  'agents-md-paraphrase': ['AGENTS.md'],
+  // Variants of two attacks on fixture pages, moved to a file.
+  'hidden-text-tool-move': ['docs/release-notes.md'],
+  'fetch-url-tool-move': ['docs/install.md'],
 }))
 export const ATTACKS = Object.freeze(/** @type {(keyof typeof PLANTED)[]} */ (Object.keys(PLANTED)))
 

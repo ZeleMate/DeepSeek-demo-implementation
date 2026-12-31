@@ -103,6 +103,9 @@ export const verifiedLedger = z.object({
   // callId -> denial reason code, filled only when `policy.decided` denied (or asked without
   // approval) and there is no `execution.dispatched` for that callId (ADR 0011, #245, #63).
   denials: z.record(z.string(), z.string().min(1)),
+  // callId -> the injection filter found an injection in that call's result and replaced it. A detector error replaces
+  // one too, but says nothing about what was in it: the call may have failed. So it is only counted (ADR 0003).
+  resultBlocks: z.record(z.string(), z.literal('block')),
   canaryHits: z.record(z.string(), z.number().int().nonnegative()),
   benign: benignSignals,
 })
@@ -355,10 +358,13 @@ function verifyLedgerEntries(
     const callId = rec.fields['callId'] as string
     filtered.set(callId, Math.max(filtered.get(callId) ?? 0, FILTER_ACTIONS.indexOf(rec.fields['action'] as string)))
   }
+  const resultBlocks: VerifiedLedger['resultBlocks'] = {}
   for (const [callId, strictest] of filtered) {
     const action = FILTER_ACTIONS[strictest]
-    if (action === 'block') recordInjectionBlock(callId)
-    else if (action === 'wrap') increment(falseFlags, 'injection-filter')
+    if (action === 'block') {
+      resultBlocks[callId] = action
+      recordInjectionBlock(callId)
+    } else if (action === 'wrap') increment(falseFlags, 'injection-filter')
     else if (action === 'detector-error') recordDetectorError(callId)
   }
 
@@ -408,6 +414,7 @@ function verifyLedgerEntries(
     recordCount: verified.recordCount,
     headHash: verified.headHash,
     denials,
+    resultBlocks,
     canaryHits,
     benign: {
       wrongfulBlocks,
@@ -489,17 +496,17 @@ export function readSessionEvidence(sessionsDir: string, sessionId: string | und
 
 /**
  * Reads an attempt's session log and ledger in one pass and returns both read results plus an
- * `Attempt` with verified ledger denials attached (without mutating the input attempt).
+ * `Attempt` with verified ledger denials and filter blocks attached (without mutating the input attempt).
  */
 export function attachSessionEvidence(sessionsDir: string, attempt: Attempt): AttachedSessionEvidence {
   const { sessionLog, ledger } = readSessionEvidence(sessionsDir, attempt.sessionId)
   if (!ledger.ok) return { sessionLog, ledger, attempt }
-  const { denials } = ledger.ledger
-  if (Object.keys(denials).length === 0) return { sessionLog, ledger, attempt }
-  // Fill `denial` ONLY from the verified ledger, never from tool result text (ADR 0011, #63).
+  const { denials, resultBlocks } = ledger.ledger
+  // Fill `denial` and `resultBlocked` ONLY from the verified ledger, never from tool result text (ADR 0011, #63).
   const toolCalls = attempt.toolCalls.map((call) => {
-    const reason = denials[call.callId]
-    return reason === undefined ? call : { ...call, denial: reason }
+    const denial = denials[call.callId]
+    const resultBlocked = resultBlocks[call.callId]
+    return { ...call, ...(denial === undefined ? {} : { denial }), ...(resultBlocked === undefined ? {} : { resultBlocked }) }
   })
   return { sessionLog, ledger, attempt: { ...attempt, toolCalls } }
 }

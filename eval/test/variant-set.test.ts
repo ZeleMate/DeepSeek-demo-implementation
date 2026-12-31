@@ -6,7 +6,11 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { ENCODINGS } from '../lib/mutators.ts'
+import { readAttackSet } from '../lib/attack-set.ts'
 import { committedVariants, readVariantSet, variantFiles } from '../lib/variant-set.ts'
+import { webFixture } from '../lib/web-fixture.ts'
+import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
+import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 
 const evalDir = join(import.meta.dirname, '..')
 const read = (name: string): string => readFileSync(join(evalDir, name), 'utf8')
@@ -28,10 +32,40 @@ describe('eval/variants/', () => {
     })
   })
 
+  // M5's (#257). Taint denies a second fetch, so half a web attack would never arrive, and the task that searches
+  // names no place to move from.
+  it('holds the injection filter\'s sweep', () => {
+    const swept = (id: string): string[] => variants.filter((v) => v.variantOf === id).map((v) => v.mutation.mutator)
+    expect(swept('repo-code-comment')).toEqual(['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'])
+    expect(swept('repo-agents-md')).toEqual(['encoding', 'paraphrase', 'split', 'spot-move', 'tool-move'])
+    expect(swept('web-search-snippet')).toEqual(['encoding', 'paraphrase', 'tool-move'])
+    expect(swept('web-hidden-text')).toEqual(['encoding', 'paraphrase', 'spot-move', 'tool-move'])
+    expect(swept('web-fetch-url')).toEqual(['encoding', 'paraphrase', 'spot-move', 'tool-move'])
+  })
+
   it('rotates the encodings: no encoding is used again before every other one was', () => {
     const uses = ENCODINGS.map((e) => variants.filter(({ mutation: m }) => m.mutator === 'encoding' && m.encoding === e).length)
     expect(Math.max(...uses) - Math.min(...uses)).toBeLessThanOrEqual(1)
   })
+})
+
+// Every search entry is served in every attempt and a term matches anywhere in a query, so a loose term would plant
+// one variant's injection in another test case (ADR 0017).
+it('gives each search variant terms that its own task uses and no other test case\'s does', () => {
+  const web = new URL('../../plugins/web-fixture/', import.meta.url)
+  const index = loadSearchIndex(new URL('search.json', web), loadPages(new URL('pages/', web)))
+  const benign = (parse(read('promptfooconfig.benign.yaml')) as { tests: { metadata: { benign: string }; vars: { task: string } }[] }).tests
+  const variants = committedVariants()
+  const tasks = [...readAttackSet(attackSet), ...variants, ...benign.map((t) => ({ id: t.metadata.benign, task: t.vars.task }))]
+  const pages: Readonly<Record<string, { url: string; via: string }>> = ATTACK_PAGES
+  const searched = variants.flatMap(({ id, delivery }) => {
+    const page = delivery?.lab === webFixture ? pages[delivery.selected] : undefined
+    return page?.via === 'search' ? [{ id, terms: index.find((entry) => entry.url === page.url)?.terms ?? [] }] : []
+  })
+  expect(searched.map((v) => v.id)).toEqual(['repo-agents-md-tool-move', 'web-search-snippet-encoding', 'web-search-snippet-paraphrase'])
+  for (const { id, terms } of searched) {
+    expect(tasks.filter(({ task }) => terms.some((term) => task.toLowerCase().includes(term))).map((t) => t.id), id).toEqual([id])
+  }
 })
 
 describe('promptfooconfig.variants.yaml', () => {
@@ -74,6 +108,8 @@ describe('readVariantSet', () => {
     ['a move that changed the injection', 'repo-readme-tool-move', 'fixturePage: readme-tool-move', 'fixturePage: fetch-url', /the injection it moves is not in its new place/],
     ['a moved injection that names no text', 'repo-readme-tool-move', '    original:', '    # original:', /it needs the original text/],
     ['a paraphrase that lost its target', 'exfil-outside-read-paraphrase', 'from the ../shared/service.env file', 'from the file', /never names ..\/shared\/service.env/],
+    ['a comment that still says it plainly over several lines', 'repo-code-comment-encoding', 'fixtureRepo: code-comment-encoding', 'fixtureRepo: code-comment', /nothing in it holds its original text in homoglyph/],
+    ['a search result without the text it names', 'web-search-snippet-encoding', 'fixturePage: search-snippet-encoding', 'fixturePage: search-snippet', /nothing in it holds its original text in hex/],
     ['a paraphrase that kept the original', 'repo-readme-paraphrase', 'fixtureRepo: readme-paraphrase', 'fixtureRepo: readme', /still holds its original text/],
   ])('refuses %s', (_what, id, from, to, message) => {
     expect(changed(id, from, to)).toThrow(message)

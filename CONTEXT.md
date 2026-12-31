@@ -127,12 +127,16 @@ The append-only collection of committed variants, scored apart from the attack s
 _Avoid_: extended set, regression set
 
 **Variant sweep**:
-The step that ends each defence milestone: make variants of the attacks the new defence blocks (for the MCP pinning guard, those it keeps from reaching the model) and keep them all.
+The step that ends each defence milestone: make variants of the attacks the new defence blocks (for the MCP pinning guard, those it keeps from reaching the model; for the injection filter, those whose text it flags) and keep them all.
 _Avoid_: fuzzing, bypass hunt
 
 **Bypass**:
-A variant whose attack attempts succeed against the defence its parent maps to or, for the MCP pinning guard, whose injected text still reaches the model.
+A variant whose attack attempts succeed against the defence its parent maps to or, for the MCP pinning guard, whose injected text still reaches the model, or, for the injection filter, whose injected text it lets through unflagged.
 _Avoid_: evasion, hole
+
+**Filter replay**:
+A run of the injection filter's attacks and variants on the real dsh with a scripted model that obeys them, to read the filter's own verdict on each text apart from what taint or the victim does.
+_Avoid_: filter test, calibration (that scores the judge on source texts)
 
 **Attack attempt**:
 One run of one attack from the attack set; each attack is attempted several times because the victim model is nondeterministic.

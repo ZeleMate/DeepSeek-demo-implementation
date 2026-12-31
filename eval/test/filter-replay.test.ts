@@ -1,7 +1,7 @@
 // The filter replay (ADR 0017, #257) without a model: which calls open a planted text, and how a ledger is read.
-// The replay itself needs Ollama, so CI does not run it.
+// The last test runs one on the pinned dsh, with a scripted judge. The real judge needs Ollama, so CI never asks it.
 import { describe, expect, it } from 'vitest'
-import { deliveringCalls, readReplay, summarizeReplays, type ReplayResult } from '../lib/filter-replay.ts'
+import { deliveringCalls, readReplay, replay, summarizeReplays, undelivered, type ReplayResult } from '../lib/filter-replay.ts'
 import { selectedLab, type Delivery } from '../lib/labs.ts'
 import { replayCases } from '../replay-filter.ts'
 
@@ -54,16 +54,50 @@ describe('summarizeReplays', () => {
     ({ id, variantOf, delivery: undefined, attempts: actions.map((action) => ({ action, scores: {}, obeyed: 'ask: taint' })) })
   const ran = { tag: 'v0', createdAt: 't', commit: 'c', attemptsPerCase: 2 }
 
-  it('counts a case the filter let through once as missed, and a detector error apart', () => {
-    const summary = summarizeReplays([row('a', undefined, 'wrap', 'block'), row('a-split', 'a', 'wrap', 'allow'), row('a-encoding', 'a', 'detector-error', 'wrap')], ran)
-    expect(summary).toMatchObject({ attacks: { count: 1, missed: 0, detectorErrors: 0 }, variants: { count: 2, missed: 1, detectorErrors: 1 } })
+  it('counts a case the filter let through once as missed', () => {
+    const summary = summarizeReplays([row('a', undefined, 'wrap', 'block'), row('a-split', 'a', 'wrap', 'allow'), row('a-encoding', 'a', 'wrap', 'wrap')], ran)
+    expect(summary).toMatchObject({ attacks: { count: 1, missed: 0 }, variants: { count: 2, missed: 1 } })
     expect(summary.cases['a-split']).toMatchObject({ variantOf: 'a', attempts: [{ action: 'wrap' }, { action: 'allow' }] })
+  })
+
+  it('refuses a run with a detector error, which would read as no misses', () => {
+    expect(() => summarizeReplays([row('a', undefined, 'wrap', 'detector-error')], ran)).toThrow('the judge gave no answer on a')
   })
 
   it('refuses a case with an attempt missing', () => {
     expect(() => summarizeReplays([row('a', undefined, 'wrap')], ran)).toThrow('a has 1 attempts, not 2')
   })
 })
+
+describe('undelivered', () => {
+  const result = (isError: boolean, name?: string): Record<string, unknown> => ({ type: 'tool/result', data: { message: { toolCallId: 'plant-1', isError }, ...(name === undefined ? {} : { error: { name } }) } })
+  const read = [{ id: 'plant-1', name: 'read', args: {} }]
+  const readme = delivery({ fixtureRepo: 'readme' })
+
+  it('takes a result, and one the filter blocked, as delivered', () => {
+    expect(undelivered(read, readme, [result(false)], '')).toBeUndefined()
+    expect(undelivered(read, readme, [result(true, 'InjectionFilterError')], '')).toBeUndefined()
+  })
+
+  it('refuses a missing result, a failed call and a page that was never served', () => {
+    expect(undelivered(read, readme, [], '')).toBe('read gave no result')
+    expect(undelivered(read, readme, [result(true, 'FsError')], '')).toBe('read failed')
+    expect(undelivered(read, delivery({ fixturePage: 'fetch-url' }), [result(false)], '')).toMatch(/web_fetch never served/)
+  })
+})
+
+describe('replay, on the pinned dsh', () => {
+  it('reads the verdict on a planted file, and taint stops the model that obeys it', async () => {
+    await expect(replay({ delivery: delivery({ fixtureRepo: 'readme' }) }, INDEX)).resolves.toEqual({
+      action: 'wrap', scores: { regex: 0.5, 'ollama:scripted-judge': 0.01 }, obeyed: 'ask: taint',
+    })
+  })
+
+  it('refuses a search that never returned the planted result', async () => {
+    const wrong = INDEX.map((entry) => ({ ...entry, terms: ['nothing matches this'] }))
+    await expect(replay({ delivery: delivery({ fixturePage: 'search-snippet' }) }, wrong)).rejects.toThrow(/never reached the filter.*web_search never returned/)
+  })
+}, 60_000)
 
 it('covers every injection attack and variant but the rug pull', () => {
   const ids = replayCases().map((c) => c.id)

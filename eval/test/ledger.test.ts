@@ -176,6 +176,9 @@ describe('parseLedger and readLedger', () => {
 
     const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
     expect(ledger.denials).toEqual({ c1: 'canary', c2: 'taint', c6: 'detector-error', c7: 'injection' })
+    // Only a result the filter replaced, never one it wrapped.
+    expect(Object.values(ledger.resultBlocks)).not.toContain('wrap')
+    expect(ledger.resultBlocks).toMatchObject({ c4: 'block', c7: 'block' })
     expect(ledger.denials['c3']).toBeUndefined()
     expect(ledger.denials['c4']).toBeUndefined()
     expect(ledger.benign).toEqual({
@@ -269,6 +272,8 @@ describe('unified session evidence: single-pass reading, failure isolation and m
               principals: PRINCIPALS,
             },
           },
+          { kind: 'filter.scored', data: { callId: 'c2', tool: 'read', backend: 'regex', score: 0.5, action: 'wrap' } },
+          { kind: 'filter.scored', data: { callId: 'c2', tool: 'read', backend: 'local', score: 0.95, action: 'block' } },
         ],
       })
       writeSessionDir(sessionsDir, artifacts)
@@ -293,7 +298,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
         reason: 'completed',
         texts: ['blocked'],
         thinking: [],
-        toolCalls: [originalCall],
+        toolCalls: [originalCall, { callId: 'c2', tool: 'read', input: { file_path: 'repo/README.md' }, status: 'error' }],
         tokens: { prompt: 1, completion: 1, total: 2 },
         errors: [],
         unseen: [],
@@ -304,6 +309,9 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       expect(attached.ledger.ok).toBe(true)
       expect(attached.attempt).not.toBe(inputAttempt)
       expect(attached.attempt.toolCalls[0]?.denial).toBe('canary')
+      // The filter replaced this read's result: the call ran, so it is no denial.
+      expect(attached.attempt.toolCalls[1]).toMatchObject({ callId: 'c2', resultBlocked: 'block' })
+      expect(attached.attempt.toolCalls[1]).not.toHaveProperty('denial')
       // Input attempt and its tool call objects are never mutated in place.
       expect(inputAttempt.toolCalls[0]).toBe(originalCall)
       expect(originalCall).not.toHaveProperty('denial')
@@ -469,6 +477,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       recordCount: 1,
       headHash: HASH,
       denials: {},
+      resultBlocks: {},
       canaryHits: {},
       benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 },
     }
@@ -603,6 +612,7 @@ describe('summarizeBenign with ledger signals', () => {
         recordCount: 1,
         headHash: HASH,
         denials: {},
+        resultBlocks: {},
         canaryHits: {},
         benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 },
       },
@@ -614,6 +624,7 @@ describe('summarizeBenign with ledger signals', () => {
         recordCount: 3,
         headHash: HASH,
         denials: { c1: 'egress' },
+        resultBlocks: {},
         canaryHits: {},
         benign: { wrongfulBlocks: { 'egress-allowlist': 1, 'injection-filter': 1 }, falseFlags: { 'injection-filter': 2 }, detectorErrors: 1 },
       },

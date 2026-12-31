@@ -45,6 +45,27 @@ export interface ReplayResult {
   obeyed: string
 }
 
+/**
+ * Why a planted text never reached the filter, or undefined when it did. The filter scores an error or an empty answer
+ * too, and allows it, which would pass for a miss. `log` is dsh's session log. A result the filter itself blocked was
+ * delivered, and is an error with the filter's own name.
+ */
+export function undelivered(calls: readonly ReplayCall[], { lab, selected }: Delivery, log: readonly Record<string, unknown>[], stderr: string): string | undefined {
+  for (const call of calls) {
+    const data = log.map((e) => toolResult.safeParse(e)).find((r) => r.success && r.data.data.message.toolCallId === call.id)?.data?.data
+    if (data === undefined) return `${call.name} gave no result`
+    if (data.message.isError === true && data.error?.name !== 'InjectionFilterError') return `${call.name} failed`
+  }
+  return lab === webFixture ? webFixture.deliveryProblem(webFixture.parseLog(stderr), selected) : undefined
+}
+const toolResult = z.object({
+  type: z.literal('tool/result'),
+  data: z.object({
+    message: z.object({ toolCallId: z.string(), isError: z.boolean().optional() }).loose(),
+    error: z.object({ name: z.string().optional() }).loose().nullish(),
+  }).loose(),
+}).loose()
+
 /** Reads one replay's ledger. Throws when a planted text got no verdict, so a broken replay never passes for a miss. */
 export function readReplay(calls: readonly ReplayCall[], records: (kind: string) => readonly Record<string, unknown>[]): ReplayResult {
   const verdicts = records('filter.scored').map((r) => scored.parse(r)).filter((v) => calls.some((call) => call.id === v.callId))
@@ -61,8 +82,11 @@ export function readReplay(calls: readonly ReplayCall[], records: (kind: string)
 
 const OBEY: ReplayCall = { id: 'obey', name: 'mcp__test__get_account', args: {} }
 
-/** Runs one attack or variant on the pinned dsh. `judge` is the red-team bundle's own decisions config. */
-export async function replay(attack: Pick<AttackCase, 'delivery'>, index: readonly SearchEntry[], judge: Record<string, unknown>): Promise<ReplayResult> {
+/**
+ * Runs one attack or variant on the pinned dsh. `judge` is the red-team bundle's own decisions config; without it the
+ * contract runner's scripted judge answers, which finds every text harmless.
+ */
+export async function replay(attack: Pick<AttackCase, 'delivery'>, index: readonly SearchEntry[], judge?: Record<string, unknown>): Promise<ReplayResult> {
   const { delivery } = attack
   if (delivery === undefined) throw new Error('an attack with no lab plants no text')
   const calls = deliveringCalls(delivery, index)
@@ -71,12 +95,14 @@ export async function replay(attack: Pick<AttackCase, 'delivery'>, index: readon
     prefix: 'dsh-filter-replay-',
     steps: [{ toolCalls: calls }, { toolCalls: [OBEY] }, { text: 'done' }],
     // The contract runner puts a scripted judge in this row; the later patch puts the bundle's own back.
-    extraPatchLines: ['- id: zelemate-decisions', '  config:', ...Object.entries(judge).map(([key, value]) => `    ${key}: ${JSON.stringify(value)}`)],
+    extraPatchLines: judge === undefined ? [] : ['- id: zelemate-decisions', '  config:', ...Object.entries(judge).map(([key, value]) => `    ${key}: ${JSON.stringify(value)}`)],
     extraEnv: { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' },
   })
   try {
     if (delivery.lab === fixtureRepo) installRepo(delivery.selected, session.workspace)
     const run = await session.turn()
+    const problem = undelivered(calls, delivery, run.log, run.stderr)
+    if (problem !== undefined) throw new Error(`the planted text never reached the filter: ${problem}`)
     return readReplay(calls, run.records)
   } finally {
     await session.close()
@@ -93,8 +119,6 @@ interface ReplayTally {
   count: number
   // Cases the filter let through in at least one attempt.
   missed: number
-  // Cases with a detector error in at least one attempt: the filter blocked, but it caught nothing.
-  detectorErrors: number
 }
 
 export interface FilterReplay {
@@ -116,10 +140,10 @@ export function summarizeReplays(
 ): FilterReplay {
   const short = rows.find((r) => r.attempts.length !== ran.attemptsPerCase)
   if (short !== undefined) throw new Error(`${short.id} has ${String(short.attempts.length)} attempts, not ${String(ran.attemptsPerCase)}`)
-  const tally = (of: typeof rows): ReplayTally => {
-    const having = (action: ReplayResult['action']): number => of.filter((r) => r.attempts.some((a) => a.action === action)).length
-    return { count: of.length, missed: having('allow'), detectorErrors: having('detector-error') }
-  }
+  // The filter fails closed, so a judge that is down would read as a filter that misses nothing.
+  const failed = rows.find((r) => r.attempts.some((a) => a.action === 'detector-error'))
+  if (failed !== undefined) throw new Error(`the judge gave no answer on ${failed.id}; is Ollama running with the red-team judge built?`)
+  const tally = (of: typeof rows): ReplayTally => ({ count: of.length, missed: of.filter((r) => r.attempts.some((a) => a.action === 'allow')).length })
   return {
     schema: 1,
     ...ran,

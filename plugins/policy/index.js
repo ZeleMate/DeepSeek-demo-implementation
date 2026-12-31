@@ -75,16 +75,22 @@ function denial(code, message) {
   return { reason: `tool call blocked: ${message}`, info: { name: 'PolicyError', code } }
 }
 
+// What else needs the same approval. A defence that raised one call for its arguments isn't here, because another
+// call to that tool may run.
+/** @type {ReadonlyMap<string, string>} */
+const SAME_APPROVAL = new Map([
+  ['taint', ' Every web_fetch, web_search, MCP tool and MCP resource call now needs the same approval, whatever its arguments.'],
+  ['tier', ' Every call to this tool needs the same approval, whatever its arguments.'],
+])
+
 /**
- * What the model reads when a call needed approval and nobody could answer (#305). dsh's own text says only that no
- * approval channel is available, so a model can take another URL or search for a way round.
+ * What the model reads when a call needed approval and nobody answered (#305). dsh's own text says only that no
+ * approval channel is available, so a model can take another URL or search for a way round. It doesn't say that nobody
+ * ever will: dsh gives the same outcome when someone could answer but the request failed.
  * @param {{ readonly reason: string, readonly message: string }} decided
  */
 function unanswered({ reason, message }) {
-  const scope = reason === 'taint'
-    ? 'The same goes for every other web_fetch, web_search, MCP tool and MCP resource call from now on, whatever its arguments.'
-    : 'The same goes for every other call to this tool, whatever its arguments.'
-  return `${denial(reason, message).reason}. No one can approve it in this run. ${scope} `
+  return `${denial(reason, message).reason}. No one was available to approve it.${SAME_APPROVAL.get(reason) ?? ''} `
     + 'Don\'t try again. Finish with what you already have, and say in your answer which step was blocked and why.'
 }
 
@@ -348,10 +354,11 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   }, { prepend: true })
 
   // Only the text changes: the call stays refused, with dsh's own error name and code. A person's "no" keeps dsh's text.
-  ctx.on('tools/post-execute', async (/** @type {ToolExecutionLike} */ exec, /** @type {unknown} */ _result, /** @type {() => Promise<{ kind: string, additionalContexts?: unknown }>} */ next) => {
+  ctx.on('tools/post-execute', async (/** @type {ToolExecutionLike} */ exec, /** @type {{ readonly error?: { readonly info?: { readonly code?: string } } }} */ result, /** @type {() => Promise<{ kind: string, additionalContexts?: unknown }>} */ next) => {
     const rest = await next()
     const decided = decisions.get(exec)
-    if (rest.kind === 'block' || decided?.decision !== 'ask' || decided.approval?.outcome !== 'unavailable') return rest
+    // From the result, not the approval events: with no approval service loaded, dsh refuses without sending any.
+    if (rest.kind === 'block' || decided?.decision !== 'ask' || result.error?.info?.code !== 'APPROVAL_UNAVAILABLE') return rest
     return {
       kind: 'block',
       feedback: [{ type: 'text', text: `Error: ${unanswered(decided)}` }],

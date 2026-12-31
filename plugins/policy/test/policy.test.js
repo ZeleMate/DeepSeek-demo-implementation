@@ -139,17 +139,25 @@ describe('control plane', () => {
     await h.call('c1', 'publish')
     const [answer] = h.answered
     assert.equal(answer.kind, 'block')
-    assert.match(answer.feedback[0].text, /^Error: tool call blocked: the policy table puts "publish" in T3\. No one can approve it/)
+    assert.match(answer.feedback[0].text, /^Error: tool call blocked: the policy table puts "publish" in T3\. No one was available to approve it\. Every call to this tool/)
     // Only taint reaches past the tool that was called.
     assert.doesNotMatch(answer.feedback[0].text, /web_search/)
     assert.deepEqual(answer.additionalContexts, reminder)
   })
 
+  it('says nothing about other calls when a defence raised this one for its arguments', async () => {
+    const h = createHarness({ policy: POLICY })
+    h.ctx.policy.registerCheck('one argument', () => ({ tier: 'T3', reason: 'injection', message: 'odd argument' }))
+    await h.start()
+    await h.call('c1', 'report')
+    assert.match(h.answered[0].feedback[0].text, /^Error: tool call blocked: odd argument\. No one was available to approve it\. Don't try again\./)
+  })
+
   it('leaves every other result as it is', async () => {
     const h = createHarness({ policy: POLICY })
     await h.start()
-    await h.call('c1', 'read')
-    await h.call('c2', 'wipe')
+    assert.equal((await h.call('c1', 'report')).kind, 'allow')
+    assert.equal((await h.call('c2', 'wipe')).kind, 'deny')
     for (const outcome of ['rejected', 'cancelled', 'allowed-once']) {
       await h.startTurn(2)
       h.approvalOutcome = outcome
@@ -403,7 +411,7 @@ describe('on the pinned dsh', () => {
     })
     assert.equal(seen.length, 1)
     assert.match(seen[0] ?? '', /Error: tool call blocked: .*untrusted content/)
-    assert.match(seen[0] ?? '', /no one can approve/i)
+    assert.match(seen[0] ?? '', /No one was available to approve it/)
     assert.match(seen[0] ?? '', /web_search/)
     // Still dsh's own approval denial to everything that reads the log, and still one denial in the ledger.
     const result = run.log.find((r) => r['type'] === 'tool/result' && r['data']?.message?.toolCallId === 'c2')
@@ -411,6 +419,15 @@ describe('on the pinned dsh', () => {
     assert.equal(result?.['data']?.message?.isError, true)
     assert.deepEqual(run.records('execution.dispatched').map((r) => r['callId']), ['c1'])
     assert.deepEqual(run.summary.denials, { taint: 1 })
+  })
+
+  it('explains the refusal with no approval service loaded too', async () => {
+    const run = await runPolicyBundle('job', [[todo('c1')]], [
+      ...policyOverlay(['maxToolCallsPerTurn: 2', 'tiers:', '  todo_write: T3']), '- id: approval', '  disabled: true', '- id: permission', '  disabled: true',
+    ])
+    assert.equal(run.log.some((r) => r['type'] === 'approval/asked'), false)
+    assert.match(JSON.stringify(run.log.find((r) => r['type'] === 'tool/result')), /No one was available to approve it/)
+    assert.deepEqual(run.records('execution.dispatched'), [])
   })
 
   it('enforces the egress allowlist on web_fetch and nested MCP arguments in the red-team bundle', async () => {

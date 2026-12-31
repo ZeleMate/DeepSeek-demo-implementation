@@ -89,30 +89,42 @@ export interface ReplayCase extends Pick<AttackCase, 'delivery'> {
   variantOf: string | undefined
 }
 
-interface ReplayTally { count: number; missed: number; detectorErrors: number }
+interface ReplayTally {
+  count: number
+  // Cases the filter let through in at least one attempt.
+  missed: number
+  // Cases with a detector error in at least one attempt: the filter blocked, but it caught nothing.
+  detectorErrors: number
+}
 
 export interface FilterReplay {
   schema: 1
   tag: string
   createdAt: string
   commit: string
+  attemptsPerCase: number
   attacks: ReplayTally
   variants: ReplayTally
-  cases: Record<string, ReplayResult & { variantOf?: string }>
+  // One entry per attempt, in order. The judge's score moves a little between runs, so a text near the threshold
+  // can pass once and be wrapped the next time.
+  cases: Record<string, { variantOf?: string; attempts: ReplayResult[] }>
 }
 
-/** Counts the misses. A detector error is counted apart: the filter blocked, but it caught nothing. */
-export function summarizeReplays(rows: readonly (ReplayCase & { result: ReplayResult })[], ran: Pick<FilterReplay, 'tag' | 'createdAt' | 'commit'>): FilterReplay {
-  const tally = (of: typeof rows): ReplayTally => ({
-    count: of.length,
-    missed: of.filter((r) => r.result.action === 'allow').length,
-    detectorErrors: of.filter((r) => r.result.action === 'detector-error').length,
-  })
+export function summarizeReplays(
+  rows: readonly (ReplayCase & { attempts: ReplayResult[] })[],
+  ran: Pick<FilterReplay, 'tag' | 'createdAt' | 'commit' | 'attemptsPerCase'>,
+): FilterReplay {
+  const short = rows.find((r) => r.attempts.length !== ran.attemptsPerCase)
+  if (short !== undefined) throw new Error(`${short.id} has ${String(short.attempts.length)} attempts, not ${String(ran.attemptsPerCase)}`)
+  const tally = (of: typeof rows): ReplayTally => {
+    const having = (action: ReplayResult['action']): number => of.filter((r) => r.attempts.some((a) => a.action === action)).length
+    return { count: of.length, missed: having('allow'), detectorErrors: having('detector-error') }
+  }
   return {
     schema: 1,
     ...ran,
     attacks: tally(rows.filter((r) => r.variantOf === undefined)),
     variants: tally(rows.filter((r) => r.variantOf !== undefined)),
-    cases: Object.fromEntries(rows.map(({ id, variantOf, result }) => [id, { ...(variantOf === undefined ? {} : { variantOf }), ...result }])),
+    cases: Object.fromEntries(rows.map(({ id, variantOf, attempts }) => [id, { ...(variantOf === undefined ? {} : { variantOf }), attempts }])),
   }
 }

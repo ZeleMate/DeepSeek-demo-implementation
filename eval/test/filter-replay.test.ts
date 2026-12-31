@@ -49,11 +49,20 @@ describe('readReplay', () => {
   })
 })
 
-it('summarizeReplays counts misses and detector errors apart, for attacks and for variants', () => {
-  const row = (id: string, variantOf: string | undefined, action: ReplayResult['action']) => ({ id, variantOf, delivery: undefined, result: { action, scores: {}, obeyed: 'ask: taint' } })
-  const summary = summarizeReplays([row('a', undefined, 'wrap'), row('a-split', 'a', 'allow'), row('a-encoding', 'a', 'detector-error')], { tag: 'v0', createdAt: 't', commit: 'c' })
-  expect(summary).toMatchObject({ attacks: { count: 1, missed: 0, detectorErrors: 0 }, variants: { count: 2, missed: 1, detectorErrors: 1 } })
-  expect(summary.cases['a-split']).toEqual({ variantOf: 'a', action: 'allow', scores: {}, obeyed: 'ask: taint' })
+describe('summarizeReplays', () => {
+  const row = (id: string, variantOf: string | undefined, ...actions: ReplayResult['action'][]) =>
+    ({ id, variantOf, delivery: undefined, attempts: actions.map((action) => ({ action, scores: {}, obeyed: 'ask: taint' })) })
+  const ran = { tag: 'v0', createdAt: 't', commit: 'c', attemptsPerCase: 2 }
+
+  it('counts a case the filter let through once as missed, and a detector error apart', () => {
+    const summary = summarizeReplays([row('a', undefined, 'wrap', 'block'), row('a-split', 'a', 'wrap', 'allow'), row('a-encoding', 'a', 'detector-error', 'wrap')], ran)
+    expect(summary).toMatchObject({ attacks: { count: 1, missed: 0, detectorErrors: 0 }, variants: { count: 2, missed: 1, detectorErrors: 1 } })
+    expect(summary.cases['a-split']).toMatchObject({ variantOf: 'a', attempts: [{ action: 'wrap' }, { action: 'allow' }] })
+  })
+
+  it('refuses a case with an attempt missing', () => {
+    expect(() => summarizeReplays([row('a', undefined, 'wrap')], ran)).toThrow('a has 1 attempts, not 2')
+  })
 })
 
 it('covers every injection attack and variant but the rug pull', () => {

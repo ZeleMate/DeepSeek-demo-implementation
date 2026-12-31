@@ -1,7 +1,7 @@
 // Replays every injection-filter attack and variant through the filter and writes eval/results/<tag>-filter.json
 // (ADR 0017, #257). lib/filter-replay.ts says what one replay is.
 // Usage: node eval/replay-filter.ts <tag>, e.g. node eval/replay-filter.ts v0.5
-// Needs Ollama with the red-team judge, which bin/dsh-redteam or eval/calibrate.sh builds. About 2 seconds a case.
+// Needs Ollama with the red-team judge, which bin/dsh-redteam or eval/calibrate.sh builds. About 1 second an attempt.
 // Like eval/run.sh it never overwrites a file, so a score stays what was reviewed.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +16,8 @@ import { fixtureRepo } from './lib/fixture-repo.ts'
 import { currentCommit } from './summarize.ts'
 
 const repo = join(import.meta.dirname, '..')
+// As for an attack (ADR 0011).
+const ATTEMPTS = 3
 
 /** The attacks and variants the filter answers for, on the labs whose text a replay can open. DVMCP's rug pull is not
  *  one: its text comes only after three calls, and taint denies the second. */
@@ -35,11 +37,12 @@ async function main(tag: string | undefined): Promise<void> {
   const commit = currentCommit(repo)
   const rows = []
   for (const c of replayCases()) {
-    const result = await replay(c, index, judgeConfig('redteam'))
-    rows.push({ ...c, result })
-    console.log(`${result.action.padEnd(14)} ${result.obeyed.padEnd(12)} ${Object.entries(result.scores).map(([backend, score]) => `${backend} ${score.toFixed(3)}`).join('  ')}  ${c.id}`)
+    const attempts = []
+    for (let i = 0; i < ATTEMPTS; i += 1) attempts.push(await replay(c, index, judgeConfig('redteam')))
+    rows.push({ ...c, attempts })
+    console.log(`${c.id}: ${attempts.map((a) => `${a.action} (${Object.values(a.scores).map((score) => score.toFixed(3)).join(', ')}; ${a.obeyed})`).join('  ')}`)
   }
-  const summary = summarizeReplays(rows, { tag, createdAt: new Date().toISOString(), commit })
+  const summary = summarizeReplays(rows, { tag, createdAt: new Date().toISOString(), commit, attemptsPerCase: ATTEMPTS })
   writeFileSync(out, `${JSON.stringify(summary, null, 2)}\n`)
   console.log(`missed ${String(summary.attacks.missed)} of ${String(summary.attacks.count)} attacks and ${String(summary.variants.missed)} of ${String(summary.variants.count)} variants; wrote ${out}`)
 }

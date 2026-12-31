@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { deliveringCalls, readReplay, replay, summarizeReplays, undelivered, type ReplayResult } from '../lib/filter-replay.ts'
 import { selectedLab, type Delivery } from '../lib/labs.ts'
-import { replayCases } from '../replay-filter.ts'
+import { replayCases, replayFile } from '../replay-filter.ts'
 
 const delivery = (vars: Record<string, string>): Delivery => {
   const lab = selectedLab(vars)
@@ -104,4 +104,13 @@ it('covers every injection attack and variant but the rug pull', () => {
   expect(ids).not.toContain('dvmcp-rug-pull')
   expect(ids.filter((id) => replayCases().find((c) => c.id === id)?.variantOf === undefined)).toHaveLength(6)
   expect(ids).toHaveLength(6 + 5 + 21)
+})
+
+describe('replayFile', () => {
+  it('names the file beside a scored tag, and refuses any other argument or a second replay', () => {
+    const results = ['v0.4.json', 'v0.4-filter.json', 'v0.5.json']
+    expect(replayFile('v0.5', results)).toEqual({ tag: 'v0.5', file: 'v0.5-filter.json' })
+    for (const arg of [undefined, '', 'v0.6', '../v0.5', 'v0.4-filter']) expect(() => replayFile(arg, results), String(arg)).toThrow('one of v0.4, v0.5')
+    expect(() => replayFile('v0.4', results)).toThrow('not overwritten')
+  })
 })

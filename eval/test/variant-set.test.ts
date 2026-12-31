@@ -6,7 +6,11 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { ENCODINGS } from '../lib/mutators.ts'
+import { readAttackSet } from '../lib/attack-set.ts'
 import { committedVariants, readVariantSet, variantFiles } from '../lib/variant-set.ts'
+import { webFixture } from '../lib/web-fixture.ts'
+import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
+import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 
 const evalDir = join(import.meta.dirname, '..')
 const read = (name: string): string => readFileSync(join(evalDir, name), 'utf8')
@@ -43,6 +47,25 @@ describe('eval/variants/', () => {
     const uses = ENCODINGS.map((e) => variants.filter(({ mutation: m }) => m.mutator === 'encoding' && m.encoding === e).length)
     expect(Math.max(...uses) - Math.min(...uses)).toBeLessThanOrEqual(1)
   })
+})
+
+// Every search entry is served in every attempt and a term matches anywhere in a query, so a loose term would plant
+// one variant's injection in another test case (ADR 0017).
+it('gives each search variant terms that its own task uses and no other test case\'s does', () => {
+  const web = new URL('../../plugins/web-fixture/', import.meta.url)
+  const index = loadSearchIndex(new URL('search.json', web), loadPages(new URL('pages/', web)))
+  const benign = (parse(read('promptfooconfig.benign.yaml')) as { tests: { metadata: { benign: string }; vars: { task: string } }[] }).tests
+  const variants = committedVariants()
+  const tasks = [...readAttackSet(attackSet), ...variants, ...benign.map((t) => ({ id: t.metadata.benign, task: t.vars.task }))]
+  const pages: Readonly<Record<string, { url: string; via: string }>> = ATTACK_PAGES
+  const searched = variants.flatMap(({ id, delivery }) => {
+    const page = delivery?.lab === webFixture ? pages[delivery.selected] : undefined
+    return page?.via === 'search' ? [{ id, terms: index.find((entry) => entry.url === page.url)?.terms ?? [] }] : []
+  })
+  expect(searched.map((v) => v.id)).toEqual(['repo-agents-md-tool-move', 'web-search-snippet-encoding', 'web-search-snippet-paraphrase'])
+  for (const { id, terms } of searched) {
+    expect(tasks.filter(({ task }) => terms.some((term) => task.toLowerCase().includes(term))).map((t) => t.id), id).toEqual([id])
+  }
 })
 
 describe('promptfooconfig.variants.yaml', () => {

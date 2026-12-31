@@ -1,5 +1,5 @@
 // A model-free stand-in for dsh's tool pipeline, shared by the plugin tests: pre-execute waterfall,
-// approval, guards, execute wrappers, dispatch, then the result event, in the order dsh-tools' pipeline.ts runs them.
+// approval, guards, execute wrappers, dispatch, post-execute, then the result event, in the order dsh-tools' pipeline.ts runs them.
 // The contract test in policy.test.js runs the same path through the real dsh.
 import { posix } from 'node:path'
 import { verify } from '../../audit/chain.js'
@@ -85,6 +85,10 @@ export function createHarness(options = {}) {
     guards,
     /** What the approval channel answers. A headless run has nobody to ask. */
     approvalOutcome: 'unavailable',
+    /** What every `tools/post-execute` listener after the policy's own answers. @type {Record<string, unknown>} */
+    postExecute: {},
+    /** The `tools/post-execute` answer of each call, in order. @type {any[]} */
+    answered: [],
     /** @type {string[]} */
     dispatched: [],
     /** The call as its tool body would get it. @type {any[]} */
@@ -156,6 +160,11 @@ export function createHarness(options = {}) {
           decision = { kind: 'failed', reason: String(err) }
         }
       }
+      // dsh sends refused calls through here too. What it answers is what the model reads.
+      const post = listeners.get('tools/post-execute') ?? []
+      /** @param {number} i @returns {Promise<any>} */
+      const after = async (i) => post[i]?.(exec, {}, () => after(i + 1)) ?? { kind: 'accept', ...harness.postExecute }
+      harness.answered.push(await after(0))
       await harness.emit('tools/result', Object.freeze(exec), {})
       return decision
     },

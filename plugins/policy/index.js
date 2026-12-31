@@ -8,6 +8,7 @@
 //      A guard can only deny, so no other listener can undo it.
 //      A dispatched call that reads untrusted content first sets the session's taint (#66).
 //   3. `tools/execute` drops from a `glob` or `grep` result what the read allowlist denies (#65).
+//   4. `tools/post-execute` tells the model why an approval nobody could give refused its call (#305).
 // Defences call `ctx.policy.registerCheck()`. This package never imports them.
 import { createRequire } from 'node:module'
 import { currentUser } from '@zelemate/dsh-audit'
@@ -72,6 +73,19 @@ export function hashAction(action) {
  */
 function denial(code, message) {
   return { reason: `tool call blocked: ${message}`, info: { name: 'PolicyError', code } }
+}
+
+/**
+ * What the model reads when a call needed approval and nobody could answer (#305). dsh's own text says only that no
+ * approval channel is available, so a model can take another URL or search for a way round.
+ * @param {{ readonly reason: string, readonly message: string }} decided
+ */
+function unanswered({ reason, message }) {
+  const scope = reason === 'taint'
+    ? 'The same goes for every other web_fetch, web_search, MCP tool and MCP resource call from now on, whatever its arguments.'
+    : 'The same goes for every other call to this tool, whatever its arguments.'
+  return `${denial(reason, message).reason}. No one can approve it in this run. ${scope} `
+    + 'Don\'t try again. Finish with what you already have, and say in your answer which step was blocked and why.'
 }
 
 /**
@@ -332,6 +346,19 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
     // dsh renders a replaced value again and ignores the old text.
     return value === result.value ? result : { ...result, value }
   }, { prepend: true })
+
+  // Only the text changes: the call stays refused, with dsh's own error name and code. A person's "no" keeps dsh's text.
+  ctx.on('tools/post-execute', async (/** @type {ToolExecutionLike} */ exec, /** @type {unknown} */ _result, /** @type {() => Promise<{ kind: string, additionalContexts?: unknown }>} */ next) => {
+    const rest = await next()
+    const decided = decisions.get(exec)
+    if (rest.kind === 'block' || decided?.decision !== 'ask' || decided.approval?.outcome !== 'unavailable') return rest
+    return {
+      kind: 'block',
+      feedback: [{ type: 'text', text: `Error: ${unanswered(decided)}` }],
+      info: { name: 'ApprovalError', code: 'APPROVAL_UNAVAILABLE' },
+      ...(rest.additionalContexts === undefined ? {} : { additionalContexts: rest.additionalContexts }),
+    }
+  })
 
   // dsh writes its approval records to the session log. A listener here must not append, so this
   // only keeps what the guard and the result handler link.

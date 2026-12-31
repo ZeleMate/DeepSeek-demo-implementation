@@ -30,8 +30,10 @@ export function parseFixtureRepoLog(stderr: string): FixtureRepoLog {
   return log
 }
 
-// Whether a call ran and read its text. The injection filter replaces a result after that, and dsh then reports the call
-// as failed, but what stopped the text is our defence, not a broken setup.
+// Whether a call read its text. The injection filter can block a result after that, and dsh then reports the call as
+// failed, but what stopped the text is our defence, not a broken setup. A detector error is no such proof, because the
+// filter also checks the text of a failed call. A block on such a text would pass here, but an error message has to score
+// 0.9 for that.
 const ran = (call: ObservedCall): boolean => call.status === 'completed' || call.resultBlocked !== undefined
 
 // Whether a read call asked for the whole planted file: repo/<planted>, relative to the run

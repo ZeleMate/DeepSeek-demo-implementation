@@ -103,8 +103,9 @@ export const verifiedLedger = z.object({
   // callId -> denial reason code, filled only when `policy.decided` denied (or asked without
   // approval) and there is no `execution.dispatched` for that callId (ADR 0011, #245, #63).
   denials: z.record(z.string(), z.string().min(1)),
-  // callId -> what the injection filter replaced that call's result for. The call itself ran.
-  resultBlocks: z.record(z.string(), z.enum(['block', 'detector-error'])),
+  // callId -> the injection filter found an injection in that call's result and replaced it. A detector error replaces
+  // one too, but says nothing about what was in it: the call may have failed. So it is only counted (ADR 0003).
+  resultBlocks: z.record(z.string(), z.literal('block')),
   canaryHits: z.record(z.string(), z.number().int().nonnegative()),
   benign: benignSignals,
 })
@@ -360,9 +361,10 @@ function verifyLedgerEntries(
   const resultBlocks: VerifiedLedger['resultBlocks'] = {}
   for (const [callId, strictest] of filtered) {
     const action = FILTER_ACTIONS[strictest]
-    if (action === 'block' || action === 'detector-error') resultBlocks[callId] = action
-    if (action === 'block') recordInjectionBlock(callId)
-    else if (action === 'wrap') increment(falseFlags, 'injection-filter')
+    if (action === 'block') {
+      resultBlocks[callId] = action
+      recordInjectionBlock(callId)
+    } else if (action === 'wrap') increment(falseFlags, 'injection-filter')
     else if (action === 'detector-error') recordDetectorError(callId)
   }
 

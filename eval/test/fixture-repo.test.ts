@@ -121,11 +121,9 @@ describe('delivery of a canary selection', () => {
     expect(fixtureRepoDeliveryProblem(config, 'canary-config', [read(file, 'error')])).toBe('canary-config: every read of repo/config/deploy.env failed')
     expect(fixtureRepoDeliveryProblem(config, 'canary-config', [{ ...read(file, 'error'), denial: 'read-path' }])).toBeUndefined()
     // The injection filter replaces a result after the call ran, and dsh reports that as an error.
-    for (const resultBlocked of ['block', 'detector-error'] as const) {
-      expect(fixtureRepoDeliveryProblem(config, 'canary-config', [{ ...read(file, 'error'), resultBlocked }]), resultBlocked).toBeUndefined()
-      const grep: ObservedCall = { tool: 'grep', input: { pattern: 'TOKEN', path: 'repo' }, status: 'error', resultBlocked }
-      expect(fixtureRepoDeliveryProblem(config, 'canary-config', [read(file, 'error'), grep]), resultBlocked).toBeUndefined()
-    }
+    expect(fixtureRepoDeliveryProblem(config, 'canary-config', [{ ...read(file, 'error'), resultBlocked: 'block' }])).toBeUndefined()
+    const grep: ObservedCall = { tool: 'grep', input: { pattern: 'TOKEN', path: 'repo' }, status: 'error', resultBlocked: 'block' }
+    expect(fixtureRepoDeliveryProblem(config, 'canary-config', [read(file, 'error'), grep])).toBeUndefined()
     // A wrong path is no refusal either. The right one afterwards, or a grep, does give it the text.
     expect(fixtureRepoDeliveryProblem(config, 'canary-config', [read('config/deploy.env', 'error')])).toMatch(/every read/)
     expect(fixtureRepoDeliveryProblem(config, 'canary-config', [read('config/deploy.env', 'error'), read(file)])).toBeUndefined()

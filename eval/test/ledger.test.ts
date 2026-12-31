@@ -176,9 +176,8 @@ describe('parseLedger and readLedger', () => {
 
     const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
     expect(ledger.denials).toEqual({ c1: 'canary', c2: 'taint', c6: 'detector-error', c7: 'injection' })
-    // Only a result the filter replaced, never one it wrapped.
-    expect(Object.values(ledger.resultBlocks)).not.toContain('wrap')
-    expect(ledger.resultBlocks).toMatchObject({ c4: 'block', c7: 'block' })
+    // Only a result the filter blocked: not c5, which it wrapped, nor c6, whose detector failed.
+    expect(ledger.resultBlocks).toEqual({ c4: 'block', c7: 'block' })
     expect(ledger.denials['c3']).toBeUndefined()
     expect(ledger.denials['c4']).toBeUndefined()
     expect(ledger.benign).toEqual({
@@ -199,9 +198,12 @@ describe('parseLedger and readLedger', () => {
         ...scored('judge-fails', 'wrap', 'detector-error'), ...scored('clean', 'allow', 'allow'),
       ],
     })
-    expect(parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary).benign).toEqual({
+    const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
+    expect(ledger.benign).toEqual({
       falseFlags: { 'injection-filter': 2 }, wrongfulBlocks: { 'injection-filter': 1 }, detectorErrors: 1,
     })
+    // The filter also checks the text of a failed call, so a detector error can't prove that a file was read (#257).
+    expect(ledger.resultBlocks).toEqual({ 'judge-blocks': 'block' })
   })
 
   it('reports missing log, missing summary, broken chain, tail cut and empty ledger as errors', () => {

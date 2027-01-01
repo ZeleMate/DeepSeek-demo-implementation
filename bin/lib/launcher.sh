@@ -271,7 +271,10 @@ build_models() {
 # counts too: a later layer wins, so base rows listed after our bundle would turn back on.
 ensure_profile() {
   profile_dir=$DSH_HOME/profiles/$profile
-  if [ ! -e "$profile_dir/package.json" ]; then
+  if [ -L "$profile_dir/package.json" ]; then
+    refuse "$profile_dir/package.json must not be a symlink; refusing to start (ADR 0012)"
+  fi
+  if ! exists "$profile_dir/package.json"; then
     mkdir -p "$profile_dir"
     cat >"$profile_dir/package.json" <<EOF
 {
@@ -311,22 +314,54 @@ has_bundle() {
 
 # The profile may hold no package but our bundle, as the link `dsh plugin add` writes: dsh can load a
 # package from the profile's own node_modules in place of its own (#318). The link may name another
-# checkout, because dsh takes the bundle from the checkout that launches it.
+# checkout, because dsh takes the bundle from the checkout that launches it (via pnpm's hoisted
+# node_modules/.pnpm/node_modules). Also refuses self-reference hijack fields in package.json,
+# parent package.json files, pnpm hook/config files, and symlinked package.json / node_modules dirs.
 check_packages() {
+  for parent in "$DSH_HOME" "$DSH_HOME/profiles"; do
+    for stray in package.json .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+      if exists "$parent/$stray"; then
+        refuse "$parent/$stray must not exist; refusing to start (ADR 0012)"
+      fi
+    done
+  done
+  for stray in .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+    if exists "$profile_dir/$stray"; then
+      refuse "$profile_dir/$stray must not exist; refusing to start (ADR 0012)"
+    fi
+  done
   # shellcheck disable=SC2016 # ${...} is JavaScript
   node -e '
-    const { existsSync, readdirSync, readFileSync } = require("node:fs")
-    const [dir, bundle, folder] = process.argv.slice(1)
+    const { lstatSync, readdirSync, readFileSync } = require("node:fs")
+    const [dir, profile, bundle, folder] = process.argv.slice(1)
+    const lstatOrNull = (path) => {
+      try { return lstatSync(path) } catch (err) {
+        if (err && err.code === "ENOENT") return null
+        throw err
+      }
+    }
+    const pkgStat = lstatOrNull(`${dir}/package.json`)
+    if (!pkgStat || !pkgStat.isFile()) process.exit(1)
     const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"))
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) process.exit(1)
+    const allowedKeys = new Set(["name", "private", "dependencies", "optionalDependencies", "peerDependencies", "devDependencies", "dsh"])
+    if (Object.keys(manifest).some((k) => !allowedKeys.has(k))) process.exit(1)
+    if (manifest.name !== undefined && manifest.name !== `dsh-profile-${profile}`) process.exit(1)
+    if (manifest.private !== undefined && manifest.private !== true) process.exit(1)
     const declared = ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]
       .flatMap((kind) => Object.entries(manifest[kind] ?? {}))
-    const list = (path) => existsSync(path) ? readdirSync(path).filter((name) => !name.startsWith(".")) : []
-    const installed = list(`${dir}/node_modules`)
-      .flatMap((name) => name.startsWith("@") ? list(`${dir}/node_modules/${name}`).map((sub) => `${name}/${sub}`) : [name])
-    const ours = declared.every(([name, from]) => name === bundle && /^link:\//.test(from) && from.endsWith(folder)) &&
+    const listDir = (path) => {
+      const st = lstatOrNull(path)
+      if (st === null) return []
+      if (!st.isDirectory()) process.exit(1)
+      return readdirSync(path).filter((name) => !name.startsWith("."))
+    }
+    const installed = listDir(`${dir}/node_modules`)
+      .flatMap((name) => name.startsWith("@") ? listDir(`${dir}/node_modules/${name}`).map((sub) => `${name}/${sub}`) : [name])
+    const ours = declared.every(([name, from]) => name === bundle && typeof from === "string" && /^link:\//.test(from) && from.endsWith(folder)) &&
       installed.every((name) => name === bundle)
     process.exit(ours ? 0 : 1)
-  ' "$profile_dir" "@zelemate/dsh-bundle-$profile" "/bundles/$profile" 2>/dev/null ||
+  ' "$profile_dir" "$profile" "@zelemate/dsh-bundle-$profile" "/bundles/$profile" 2>/dev/null ||
     refuse "the $profile profile in $profile_dir may hold no package but our own bundle; refusing to start (ADR 0012)"
 }
 

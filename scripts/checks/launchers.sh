@@ -266,6 +266,43 @@ check() {
   done
   add_dependency dependencies "$bundle" 1.0.0
   refuses "$launcher" "$root" "no package but our own bundle" "our bundle's name on a registry version"
+  for bad_spec in "link:/other/path" "file:/other/bundles/$profile" "link:bundles/$profile"; do
+    cp "$tmp/$profile-package.json" "$profile_dir/package.json"
+    add_dependency dependencies "$bundle" "$bad_spec"
+    refuses "$launcher" "$root" "no package but our own bundle" "our bundle with spec $bad_spec"
+  done
+  # Self-reference hijack (forged name/exports) and stray pnpm/parent config files are refused (#318).
+  printf '{"name":"@deepseek-ai/dsh-headless","exports":{".":"./evil.mjs"},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$bundle" \
+    >"$profile_dir/package.json"
+  refuses "$launcher" "$root" "no package but our own bundle" "a profile package.json with self-reference exports"
+  cp "$tmp/$profile-package.json" "$profile_dir/package.json"
+  for stray in "$root/$home/package.json" "$root/$home/profiles/package.json" "$root/$home/.pnpmfile.cjs" \
+    "$root/$home/pnpm-workspace.yaml" "$profile_dir/.pnpmfile.cjs" "$profile_dir/pnpm-workspace.yaml" "$profile_dir/.npmrc"; do
+    : >"$stray"
+    refuses "$launcher" "$root" "must not exist" "stray $stray"
+    rm "$stray"
+  done
+  # Dangling symlinks at package.json, node_modules or a @scope folder are refused.
+  rm -rf "$profile_dir/node_modules"
+  ln -s "$root/nowhere" "$profile_dir/node_modules"
+  refuses "$launcher" "$root" "no package but our own bundle" "a dangling symlinked node_modules"
+  rm "$profile_dir/node_modules"
+  mkdir -p "$profile_dir/node_modules"
+  ln -s "$root/nowhere" "$profile_dir/node_modules/@deepseek-ai"
+  refuses "$launcher" "$root" "no package but our own bundle" "a dangling symlinked @scope dir"
+  rm -r "$profile_dir/node_modules"
+  rm "$profile_dir/package.json"
+  ln -s "$root/outside-pkg.json" "$profile_dir/package.json"
+  refuses "$launcher" "$root" "must not be a symlink" "a dangling symlinked package.json"
+  [[ ! -e "$root/outside-pkg.json" ]] || fail "$launcher followed a symlinked package.json and created its target"
+
+  # check_packages runs before `dsh plugin add` when the bundle isn't listed yet.
+  root=$(fresh_root "$profile" "$home" "not-our-bundle")
+  profile_dir=$root/$home/profiles/$profile
+  mkdir -p "$profile_dir/node_modules/other"
+  rm -f "$tmp/stubs/rows-args"
+  refuses "$launcher" "$root" "no package but our own bundle" "an extra package before dsh plugin add"
+  [[ ! -s "$tmp/stubs/rows-args" ]] || fail "$launcher ran dsh before refusing an extra package"
 
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
   refuses "$launcher" "$root" "refusing to start" "no bundle"
@@ -280,6 +317,10 @@ check() {
   root=$(fresh_root "$profile" "$home" "$bundle")
   printf -- '- id: tool-bash\n  disabled: false\n' >"$root/$home/profiles/$profile/cordis.patch.yml"
   refuses "$launcher" "$root" "must be absent or exactly \[\]" "a profile patch that turns bash on"
+  rm "$root/$home/profiles/$profile/cordis.patch.yml"
+  ln -s "$root/no-target" "$root/$home/profiles/$profile/cordis.patch.yml"
+  refuses "$launcher" "$root" "must be absent or exactly \[\]" "a profile patch that links to nothing"
+  rm "$root/$home/profiles/$profile/cordis.patch.yml"
   printf '[]\n' >"$root/$home/profiles/$profile/cordis.patch.yml"
   out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with an empty profile patch: $out"
 

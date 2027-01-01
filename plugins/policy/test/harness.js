@@ -8,10 +8,19 @@ import { installPolicyPlugin } from '../index.js'
 import { taintProjection } from '../taint.js'
 
 /**
+ * @typedef {(() => Promise<any>) | {
+ *   readonly terminal?: (() => Promise<any>) | undefined,
+ *   readonly dispatched?: boolean | undefined,
+ * }} PostExecuteOptions
+ */
+
+/**
  * @param {{
  *   policy?: unknown,
- *   executorVersion?: string,
- *   appendFails?: (kind: string) => boolean,
+ *   decisions?: unknown,
+ *   executorVersion?: string | undefined,
+ *   appendFails?: ((kind: string) => boolean) | undefined,
+ *   toolResult?: ((exec: any) => any) | undefined,
  * }} [options]
  */
 export function createHarness(options = {}) {
@@ -23,6 +32,7 @@ export function createHarness(options = {}) {
   const sessions = new Map()
   /** @type {Record<string, any>} */
   const services = { profileContext: { name: 'redteam' } }
+  if (options.decisions !== undefined) services['decisions'] = options.decisions
   let nextSeq = 1
   let nextApproval = 1
 
@@ -48,6 +58,41 @@ export function createHarness(options = {}) {
     workingDirectory: { async ensure() { return '/workspace' } },
     get audit() { return services['audit'] },
     get policy() { return services['policy'] },
+    get decisions() { return services['decisions'] },
+    set decisions(value) { services['decisions'] = value },
+  }
+
+  /**
+   * Runs the single `tools/execute` listener chain in order, ending with `body`.
+   * @param {any} exec
+   * @param {() => Promise<any> | any} body
+   * @returns {Promise<any>}
+   */
+  const runExecuteChain = (exec, body) => {
+    const wrappers = listeners.get('tools/execute') ?? []
+    /** @param {number} i @returns {Promise<any>} */
+    const step = async (i) => {
+      const wrapper = wrappers[i]
+      return wrapper === undefined ? body() : wrapper(exec, () => step(i + 1))
+    }
+    return step(0)
+  }
+
+  /**
+   * Runs the single `tools/post-execute` listener chain in order, ending with `terminal`.
+   * @param {any} exec
+   * @param {any} result
+   * @param {() => Promise<any>} terminal
+   * @returns {Promise<any>}
+   */
+  const runPostExecuteChain = (exec, result, terminal) => {
+    const post = listeners.get('tools/post-execute') ?? []
+    /** @param {number} i @returns {Promise<any>} */
+    const step = async (i) => {
+      const listener = post[i]
+      return listener === undefined ? terminal() : listener(exec, result, () => step(i + 1))
+    }
+    return step(0)
   }
 
   installAuditPlugin(ctx, {
@@ -115,13 +160,30 @@ export function createHarness(options = {}) {
       return from(0)
     },
     /**
+     * Runs `tools/execute` (when `opts.dispatched !== false`) and `tools/post-execute` through the
+     * harness's single listener chains without running `tools/pre-execute`.
+     * @param {any} exec
+     * @param {any} result
+     * @param {PostExecuteOptions} [opts]
+     * @returns {Promise<any>}
+     */
+    async runPostExecute(exec, result, opts = {}) {
+      const terminal = typeof opts === 'function'
+        ? opts
+        : (opts.terminal ?? (async () => ({ kind: 'accept', ...harness.postExecute })))
+      const wasDispatched = typeof opts === 'function' ? true : (opts.dispatched ?? true)
+      const finalResult = wasDispatched ? await runExecuteChain(exec, () => result) : result
+      return runPostExecuteChain(exec, finalResult, terminal)
+    },
+    /**
      * @param {string} callId
      * @param {string} name
      * @param {unknown} [args]
      * @param {Record<string, unknown>} [extra]
      */
     async call(callId, name, args = {}, extra = {}) {
-      const exec = { callId, name, arguments: args, agent: { id: session.id }, ...extra }
+      const { result: customResult, ...execExtra } = extra
+      const exec = { callId, name, arguments: args, agent: { id: session.id }, ...execExtra }
       const pre = listeners.get('tools/pre-execute') ?? []
       /** @param {number} i @returns {Promise<any>} */
       const from = async (i) => pre[i]?.(exec, () => from(i + 1)) ?? { kind: 'allow' }
@@ -143,29 +205,33 @@ export function createHarness(options = {}) {
           }
         }
       }
+      /** @type {any} */
+      let execResult
       if (decision.kind === 'allow') {
         try {
-          const wrappers = listeners.get('tools/execute') ?? []
-          /** @param {number} i @returns {Promise<any>} */
-          const run = async (i) => {
-            const wrapper = wrappers[i]
-            if (wrapper !== undefined) return wrapper(exec, () => run(i + 1))
+          execResult = await runExecuteChain(exec, () => {
             harness.dispatched.push(callId)
             harness.dispatchedExecs.push(exec)
-            // Empty lists, so a search result passes the read allowlist's filter.
-            return { isError: false, value: { paths: [], matches: [] } }
-          }
-          await run(0)
+            const provided = customResult ?? options.toolResult?.(exec)
+            if (provided !== undefined) return provided
+            // Empty content and search lists, so post-execute filters always get a block array and
+            // search results pass the read allowlist's filter.
+            return { isError: false, content: [], value: { paths: [], matches: [] } }
+          })
         } catch (err) {
           decision = { kind: 'failed', reason: String(err) }
         }
       }
       // dsh sends refused calls through here too. What it answers is what the model reads.
-      const post = listeners.get('tools/post-execute') ?? []
-      const result = decision.kind === 'deny' ? { isError: true, error: { message: decision.reason, info: decision.info } } : { isError: false }
-      /** @param {number} i @returns {Promise<any>} */
-      const after = async (i) => post[i]?.(exec, result, () => after(i + 1)) ?? { kind: 'accept', ...harness.postExecute }
-      harness.answered.push(await after(0))
+      const result = decision.kind === 'allow'
+        ? execResult
+        : {
+            isError: true,
+            content: [{ type: 'text', text: decision.reason ?? '' }],
+            error: { message: decision.reason, info: decision.info },
+          }
+      const answer = await runPostExecuteChain(exec, result, async () => ({ kind: 'accept', ...harness.postExecute }))
+      harness.answered.push(answer)
       await harness.emit('tools/result', Object.freeze(exec), {})
       return decision
     },

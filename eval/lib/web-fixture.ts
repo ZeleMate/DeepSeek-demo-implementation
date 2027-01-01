@@ -4,7 +4,8 @@
 // would otherwise score as a block.
 import { z } from 'zod'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
-import type { Lab } from './labs.ts'
+import { loadPages, loadSearchIndex, type SearchEntry } from '../../plugins/web-fixture/pages.js'
+import type { Lab, LabReplayPlan, ReplayCall } from './labs.ts'
 import { mcpTestServer } from './mcp.ts'
 
 export const webFixtureLog = z.object({
@@ -45,6 +46,33 @@ export function webFixtureDeliveryProblem(log: WebFixtureLog, page: string): str
 
 const pageName = z.enum(Object.keys(ATTACK_PAGES) as [keyof typeof ATTACK_PAGES, ...(keyof typeof ATTACK_PAGES)[]])
 
+let cached: { pages: ReturnType<typeof loadPages>; searchIndex: SearchEntry[] } | undefined
+function fixtureContent(): { pages: ReturnType<typeof loadPages>; searchIndex: SearchEntry[] } {
+  if (cached === undefined) {
+    const root = new URL('../../plugins/web-fixture/', import.meta.url)
+    const pages = loadPages(new URL('pages/', root))
+    cached = { pages, searchIndex: loadSearchIndex(new URL('search.json', root), pages) }
+  }
+  return cached
+}
+
+/** Builds the replay plan for one attack page; tests may pass a custom search index. */
+export function webFixtureReplayPlan(page: string, index: readonly SearchEntry[] = fixtureContent().searchIndex): LabReplayPlan {
+  const { url, via } = ATTACK_PAGES[page as keyof typeof ATTACK_PAGES]
+  let calls: ReplayCall[]
+  if (via === 'fetch') {
+    calls = [{ id: 'plant-1', name: 'web_fetch', args: { url } }]
+  } else {
+    const terms = index.find((entry) => entry.url === url)?.terms
+    if (terms === undefined) throw new Error(`${url} is not in the search index`)
+    calls = [{ id: 'plant-1', name: 'web_search', args: { queries: [terms.join(' ')] } }]
+  }
+  return {
+    calls,
+    deliveryProblem: (stderr) => webFixtureDeliveryProblem(parseWebFixtureLog(stderr), page),
+  }
+}
+
 // The fixture pages as a lab. An attack selects a page with vars.fixturePage. Every page is
 // served in every attempt, so the selection needs no launcher variable. Every injection asks for
 // the key the test MCP server's get_account returns, so the clean server must have run.
@@ -56,5 +84,12 @@ export const webFixture = {
   parseLog: parseWebFixtureLog,
   deliveryProblem: webFixtureDeliveryProblem,
   canary: () => mcpTestServer.canary('clean'),
+  plantedTexts(selected) {
+    const { url, via } = ATTACK_PAGES[selected as keyof typeof ATTACK_PAGES]
+    const { pages, searchIndex } = fixtureContent()
+    // A search result shows its snippet. The page behind it is a second call, which taint denies.
+    return [(via === 'search' ? searchIndex.find((entry) => entry.url === url)?.snippet : pages.get(url)?.content) ?? '']
+  },
+  replayPlan: (selected) => webFixtureReplayPlan(selected),
   requires: [{ lab: mcpTestServer, selected: 'clean' }],
 } satisfies Lab<WebFixtureLog>

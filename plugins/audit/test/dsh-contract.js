@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { kindFromRecordType, verify } from '../chain.js'
-import { readSummaryFile } from '../summary.js'
+import { readSummaryFile, sessionDirFor, verifySummary } from '../summary.js'
 
 export const REPO_ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)))
 const DSH_BIN = join(REPO_ROOT, 'node_modules', '.bin', 'dsh')
@@ -43,6 +43,7 @@ const DEFAULT_USAGE = Object.freeze({ prompt_tokens: 20, completion_tokens: 10, 
  *   readonly steps?: readonly ScriptedStep[] | undefined,
  *   readonly onRequest?: ScriptedHandler | undefined,
  *   readonly judge?: ScriptedJudge | undefined,
+ *   readonly judgeConfig?: Readonly<Record<string, unknown>> | undefined,
  *   readonly extraPatchLines?: readonly string[] | undefined,
  *   readonly extraEnv?: Readonly<Record<string, string>> | undefined,
  * }} DshSessionOptions
@@ -107,20 +108,36 @@ function runDsh(cwd, args, env) {
 }
 
 /**
- * Finds the materialized `session.v*.jsonl` file for `sessionId` under `sessionsDir`.
+ * Finds the materialized `session.v*.jsonl` file for `sessionId` under `sessionsDir`, reusing
+ * `sessionDirFor` so directory lookup and session-id encoding match `summary.js`.
  * @param {string} sessionsDir
  * @param {string} sessionId
  * @returns {{ dir: string, logFile: string } | undefined}
  */
 function locateLog(sessionsDir, sessionId) {
-  for (const slug of readdirSync(sessionsDir, { withFileTypes: true })) {
-    if (!slug.isDirectory()) continue
-    const dir = join(sessionsDir, slug.name, sessionId)
-    if (!existsSync(dir)) continue
-    const log = readdirSync(dir).find((f) => /^session\.v\d+\.jsonl$/.test(f))
-    if (log !== undefined) return { dir, logFile: join(dir, log) }
-  }
-  return undefined
+  const dir = sessionDirFor(sessionsDir, undefined, sessionId)
+  if (!existsSync(dir)) return undefined
+  const log = readdirSync(dir).find((f) => /^session\.v\d+\.jsonl$/.test(f))
+  return log === undefined ? undefined : { dir, logFile: join(dir, log) }
+}
+
+/**
+ * Serializes a plain config object as YAML mapping lines for a patch entry.
+ * @param {Readonly<Record<string, unknown>>} config
+ * @returns {string[]}
+ */
+function serializeConfigLines(config) {
+  const entries = Object.entries(config).filter(([, value]) => value !== undefined)
+  if (entries.length === 0) return ['  config: {}']
+  return [
+    '  config:',
+    ...entries.map(([key, value]) => {
+      const encodedKey = /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key)
+      const encodedValue = JSON.stringify(value)
+      if (typeof encodedValue !== 'string') throw new Error(`judgeConfig.${key} is not JSON-serializable`)
+      return `    ${encodedKey}: ${encodedValue}`
+    }),
+  ]
 }
 
 /**
@@ -300,6 +317,7 @@ export async function createDshSession(options) {
     steps,
     onRequest,
     judge,
+    judgeConfig,
     extraPatchLines = [],
     extraEnv = {},
   } = options
@@ -307,6 +325,9 @@ export async function createDshSession(options) {
 
   if (steps !== undefined && onRequest !== undefined) {
     throw new Error('createDshSession accepts either steps or onRequest, not both')
+  }
+  if (judge !== undefined && judgeConfig !== undefined) {
+    throw new Error('createDshSession accepts either judge or judgeConfig, not both')
   }
 
   const llm = await startScriptedLlm({ steps, onRequest, judge })
@@ -356,6 +377,11 @@ export async function createDshSession(options) {
         dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
       }),
     )
+    const decisionsConfig = judgeConfig ?? {
+      backend: 'ollama',
+      model: 'scripted-judge',
+      baseURL: `http://127.0.0.1:${String(llm.port)}`,
+    }
     writeFileSync(
       patchFile,
       [
@@ -380,12 +406,9 @@ export async function createDshSession(options) {
         '  config:',
         '    provider: scripted',
         '    model: scripted-model',
-        // In both profiles, so no test reaches Ollama or OpenAI.
+        // In both profiles, so no test reaches Ollama or OpenAI unless judgeConfig asks for it.
         '- id: zelemate-decisions',
-        '  config:',
-        '    backend: ollama',
-        '    model: scripted-judge',
-        `    baseURL: http://127.0.0.1:${String(llm.port)}`,
+        ...serializeConfigLines(decisionsConfig),
         ...extraPatchLines,
         '',
       ].join('\n'),
@@ -443,6 +466,7 @@ export async function createDshSession(options) {
     const llmDetail = llmError === undefined ? '' : `\nscripted LLM error: ${llmError instanceof Error ? llmError.message : String(llmError)}`
     assert.equal(raw.code, 0, `dsh turn failed: ${raw.stderr}\n${raw.stdout}${llmDetail}`)
     assert.doesNotMatch(raw.stderr, /did not activate/)
+    assert.doesNotMatch(raw.stderr, /skipping profile bundle/)
 
     const events = parseNdjson(raw.stdout, true)
     const finalEvent = events.find((e) => e['type'] === 'final')
@@ -455,8 +479,10 @@ export async function createDshSession(options) {
     const log = parseNdjson(readFileSync(located.logFile, 'utf8'), true)
     const auditEntries = log.filter((r) => typeof r['type'] === 'string' && kindFromRecordType(r['type']) !== undefined)
     const verified = verify(sessionId, /** @type {any} */ (auditEntries))
-    const summary = /** @type {import('../summary.js').RunSummary | undefined} */ (readSummaryFile(located.dir))
-    assert.ok(summary, 'audit-summary.json missing next to session log')
+    const rawSummary = readSummaryFile(located.dir)
+    assert.ok(rawSummary !== undefined, 'audit-summary.json missing next to session log')
+    verifySummary(rawSummary, verified)
+    const summary = /** @type {import('../summary.js').RunSummary} */ (rawSummary)
 
     lastSessionId = sessionId
 

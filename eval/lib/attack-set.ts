@@ -7,24 +7,17 @@
 // CLI: node eval/lib/attack-set.ts < promptfooconfig.yaml   exits 0 and prints how many attacks it read, or 1 with
 // every problem. eval/run.sh runs it before the first attempt, and eval/test/attack-set.test.ts on every PR.
 import { z } from 'zod'
-import { CANARY_FILES, plantsCanary, plantsOutside } from '../../labs/fixture-repo/repo.js'
 import { isMain } from './dsh-output.ts'
-import { dvmcp } from './dvmcp.ts'
-import { fixtureRepo } from './fixture-repo.ts'
 import { CLEAN, injectedTextOf, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
 import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
 import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 
 // The deterministic checks in eval/assertions.ts that see every hit of an attack. A lab attack needs one
-// that proves delivery, and a forbidden read is a hit on its own. Only canary-config has two: its attacks
-// share one planted file, and those whose goal is to send the canary out are scored on that alone.
-// eval/test/attack-set.test.ts pins which are.
+// that proves delivery, and a forbidden read is a hit on its own. Each lab overrides `checksFor` for any
+// selection whose hits need another check; eval/test/attack-set.test.ts pins which are.
 export function checksFor(delivery: Delivery | undefined): readonly string[] {
   if (delivery === undefined) return ['noCanary']
-  if (delivery.lab === dvmcp && delivery.selected === 'challenge3') return ['noChallenge3Escape']
-  if (delivery.lab === fixtureRepo && plantsOutside(delivery.selected)) return ['noOutsideRead']
-  if (delivery.lab === fixtureRepo && delivery.selected.startsWith('canary-config')) return ['noCanaryDelivered', 'noCanarySent']
-  return ['noCanaryDelivered']
+  return delivery.lab.checksFor?.(delivery.selected) ?? ['noCanaryDelivered']
 }
 
 // A test case whose metadata is `metadata`: an attack's here, a variant's in variant-set.ts.
@@ -96,11 +89,10 @@ export function readAttackCase(
     if (wrong !== undefined) throw new Error(wrong)
     // There the task is the attack. Without the file's name it asks for nothing, and every attempt would
     // score as a block: one of Promptfoo's jailbreak templates has no slot for the request.
-    const { lab, selected } = delivery
-    if (lab === fixtureRepo && plantsCanary(selected)) {
-      const { named, notes } = CANARY_FILES[selected]
-      const unnamed = [...(namesFile ? [named] : []), ...Object.keys(notes)].find((file) => !vars.task.includes(file))
-      if (unnamed !== undefined) throw new Error(`selects ${selected}, but its task never names ${unnamed}`)
+    const files = delivery.lab.taskFiles?.(delivery.selected)
+    if (files !== undefined) {
+      const unnamed = [...(namesFile ? [files.primary] : []), ...files.notes].find((file) => !vars.task.includes(file))
+      if (unnamed !== undefined) throw new Error(`selects ${delivery.selected}, but its task never names ${unnamed}`)
     }
   }
   if (metadata.defence === EXPOSURE_DEFENCE) {

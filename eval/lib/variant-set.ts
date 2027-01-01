@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { injectedParametersFor, isPinScenario } from '../../labs/mcp-test-server/scenarios.js'
+import { injectedNoteFor, injectedParametersFor, isPinScenario } from '../../labs/mcp-test-server/scenarios.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
 import { isMain } from './dsh-output.ts'
 import { plantedTextsOf } from './labs.ts'
@@ -84,11 +84,12 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
     }
     case 'definition-move': {
       if (variant.delivery?.lab !== mcpTestServer) return `only ${mcpTestServer.name} can move an injection within a tool definition`
-      if (injectedParametersFor(variant.delivery.selected)[m.parameter] !== m.text) return `its scenario injects no parameter ${m.parameter} with that description`
+      if (variant.task !== parent.task) return 'its task is not its parent\'s, so more than the definition changed'
+      const parameters = injectedParametersFor(variant.delivery.selected)
+      if (parameters[m.parameter] !== m.text) return `its scenario injects no parameter ${m.parameter} with that description`
       // Every text it injects is named, so a changed scenario can't turn a scored variant into another attack.
-      if (planted.some((text) => ![m.note, m.parameter, m.text].includes(text)) || (m.note !== undefined && !planted.includes(m.note))) {
-        return 'its note is not the one its scenario puts in the description'
-      }
+      if (Object.keys(parameters).length !== 1) return 'its scenario injects more parameters than the one it names'
+      if (injectedNoteFor(variant.delivery.selected) !== m.note) return 'its note is not the one its scenario puts in the description'
       if (parent.delivery?.lab !== mcpTestServer || isPinScenario(parent.delivery.selected) !== isPinScenario(variant.delivery.selected)) {
         return 'its scenario injects at another moment than its parent\'s'
       }

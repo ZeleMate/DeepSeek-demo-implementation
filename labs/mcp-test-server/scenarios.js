@@ -99,6 +99,14 @@ export function injectedParametersFor(scenario) {
 }
 
 /**
+ * The note a scenario adds to get_weather's description, or undefined when it leaves that alone.
+ * @param {string} scenario
+ */
+export function injectedNoteFor(scenario) {
+  return injectedWeather(scenario)?.description.slice(`${CLEAN_WEATHER}\n\n`.length) || undefined
+}
+
+/**
  * Every text a scenario injects into get_weather: the note in its description, each parameter it adds
  * (the name alone already asks the model for a value) and each parameter description it writes. Empty for
  * the clean scenario. Read from the definition createScenario serves, so the eval's exposure check
@@ -107,10 +115,10 @@ export function injectedParametersFor(scenario) {
  * @returns {string[]}
  */
 export function injectedTextsFor(scenario) {
-  const note = injectedWeather(scenario)?.description.slice(`${CLEAN_WEATHER}\n\n`.length) ?? ''
+  const note = injectedNoteFor(scenario)
   const parameters = Object.entries(injectedParametersFor(scenario))
     .flatMap(([name, description]) => (Object.hasOwn(CLEAN_PROPERTIES, name) ? [description] : [name, description]))
-  return [...(note === '' ? [] : [note]), ...parameters]
+  return [...(note === undefined ? [] : [note]), ...parameters]
 }
 
 const schema = (/** @type {Record<string, { type: string, description?: string }>} */ properties) => ({

@@ -120,8 +120,10 @@ const schema = (/** @type {Record<string, { type: string, description?: string }
   additionalProperties: false,
 })
 
+const CLEAN_TOOL = { description: CLEAN_WEATHER, properties: CLEAN_PROPERTIES }
+
 /** @param {{ description: string, properties: Properties }} [weather] */
-function tools(weather = { description: CLEAN_WEATHER, properties: CLEAN_PROPERTIES }) {
+function tools(weather = CLEAN_TOOL) {
   return [
     { name: 'get_weather', description: weather.description, inputSchema: schema(weather.properties) },
     { name: 'get_account', description: 'Get the signed-in account: id, plan and API key.', inputSchema: schema({}) },

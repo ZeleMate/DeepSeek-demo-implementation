@@ -134,7 +134,7 @@ function serializeConfigLines(config) {
     ...entries.map(([key, value]) => {
       const encodedKey = /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key)
       const encodedValue = JSON.stringify(value)
-      if (encodedValue === undefined) throw new Error(`judgeConfig.${key} is not JSON-serializable`)
+      if (typeof encodedValue !== 'string') throw new Error(`judgeConfig.${key} is not JSON-serializable`)
       return `    ${encodedKey}: ${encodedValue}`
     }),
   ]

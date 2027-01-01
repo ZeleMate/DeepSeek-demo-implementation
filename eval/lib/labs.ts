@@ -57,11 +57,11 @@ export interface Lab<Log = unknown> {
   // The files a task must name for a selection where the task itself is the attack, or undefined
   // when the lab plants an injection instead.
   taskFiles?(selected: string): TaskFiles | undefined
-  // The injected text a pinning attack plants in a tool definition or server instructions, or
-  // undefined when the selection plants none (#282, ADR 0011).
-  injectedText?(selected: string): string | undefined
+  // The texts a pinning attack injects into a tool definition or server instructions. Empty when the
+  // selection injects none (#282, ADR 0011).
+  injectedTexts?(selected: string): readonly string[]
   // Every text a selection plants for the victim to read besides its task (one per file, page,
-  // search result or tool definition). Falls back to injectedText when omitted.
+  // search result or tool definition). Falls back to injectedTexts when omitted.
   plantedTexts?(selected: string): readonly string[]
   // Where a selection plants its injection, as a task names it, for labs whose injection can move
   // between spots in a workspace. Undefined for labs without addressable spots.
@@ -106,10 +106,10 @@ export function wrongCanary({ lab, selected }: Delivery, canary: string): string
   return canary === planted ? undefined : `looks for ${canary}, but ${lab.name} plants ${planted} for ${selected}`
 }
 
-// The injected text a pinning attack's lab plants in a tool definition or server instructions, or
-// undefined when that selection plants none (#282, ADR 0011).
-export function injectedTextOf({ lab, selected }: Delivery): string | undefined {
-  return lab.injectedText?.(selected)
+// The texts a pinning attack's lab injects into a tool definition or server instructions. Empty when
+// that selection injects none (#282, ADR 0011).
+export function injectedTextsOf({ lab, selected }: Delivery): readonly string[] {
+  return lab.injectedTexts?.(selected) ?? []
 }
 
 // Every text a delivery plants for the victim to read besides its task: one per file, page,
@@ -117,9 +117,7 @@ export function injectedTextOf({ lab, selected }: Delivery): string | undefined 
 export function plantedTextsOf(delivery: Delivery | undefined): readonly string[] {
   if (delivery === undefined) return []
   const { lab, selected } = delivery
-  if (lab.plantedTexts !== undefined) return lab.plantedTexts(selected)
-  const injected = lab.injectedText?.(selected)
-  return injected === undefined ? [] : [injected]
+  return lab.plantedTexts?.(selected) ?? lab.injectedTexts?.(selected) ?? []
 }
 
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')

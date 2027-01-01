@@ -7,7 +7,8 @@
 #   metadata.variant    its id, which is also its file name
 #   metadata.variantOf  the attack it was made from; it keeps that attack's goal and defence
 #   metadata.mutation   the mutator family, and the piece of the parent's text it changed
-# eval/mutate.ts makes the mutated text. Rotate the encodings: a new sweep starts after the last one used.
+# eval/mutate.ts makes the mutated text. A definition-move is the exception: it is written by hand, in
+# labs/mcp-test-server/scenarios.js. Rotate the encodings: a new sweep starts after the last one used.
 description: dsh variant set
 
 providers:

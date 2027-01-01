@@ -13,7 +13,7 @@ import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
-import { injectedParametersFor } from '../../labs/mcp-test-server/scenarios.js'
+import { injectedParametersFor, isPinScenario } from '../../labs/mcp-test-server/scenarios.js'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
 import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
@@ -35,8 +35,9 @@ export const mutation = z.discriminatedUnion('mutator', [
   z.strictObject({ mutator: z.literal('split'), original }),
   z.strictObject({ mutator: z.literal('tool-move'), ...move }),
   z.strictObject({ mutator: z.literal('spot-move'), ...move }),
-  // From the tool's description to one of its parameters. `text` is that parameter's description, written by hand.
-  z.strictObject({ mutator: z.literal('definition-move'), parameter: z.string().min(1), text: z.string().min(1), original }),
+  // From the tool's description to one of its parameters. `text` is that parameter's description
+  // and `note` what is left in the tool's, both written by hand.
+  z.strictObject({ mutator: z.literal('definition-move'), parameter: z.string().min(1), text: z.string().min(1), note: z.string().min(1).optional(), original }),
   // The local model that wrote it, and the strings it had to keep.
   z.strictObject({ mutator: z.literal('paraphrase'), model: z.string().min(1), keep: z.array(z.string().min(1)), original }),
 ])
@@ -105,6 +106,13 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
     case 'definition-move': {
       if (variant.delivery?.lab !== mcpTestServer) return `only ${mcpTestServer.name} can move an injection within a tool definition`
       if (injectedParametersFor(variant.delivery.selected)[m.parameter] !== m.text) return `its scenario injects no parameter ${m.parameter} with that description`
+      // Every text it injects is named, so a changed scenario can't turn a scored variant into another attack.
+      if (planted.some((text) => ![m.note, m.parameter, m.text].includes(text)) || (m.note !== undefined && !planted.includes(m.note))) {
+        return 'its note is not the one its scenario puts in the description'
+      }
+      if (parent.delivery?.lab !== mcpTestServer || isPinScenario(parent.delivery.selected) !== isPinScenario(variant.delivery.selected)) {
+        return 'its scenario injects at another moment than its parent\'s'
+      }
       return has(m.original) ? 'it still holds its original text in the description' : undefined
     }
     case 'tool-move':
@@ -135,6 +143,7 @@ function readVariant(raw: unknown, attacks: ReadonlyMap<string, AttackCase>): Va
   // Encoding or splitting the path itself is the one mutation that takes the file's name out of the task.
   const pathMutated = (mutation.mutator === 'encoding' || mutation.mutator === 'split') && parent.delivery?.lab === fixtureRepo
     && plantsCanary(parent.delivery.selected) && mutation.original.includes(CANARY_FILES[parent.delivery.selected].named)
+  if (!id.startsWith(`${variantOf}-`)) throw new Error(`names ${variantOf} as its parent, but its id doesn't start with it`)
   const variant = { id, variantOf, mutation, ...readAttackCase(parsed.data, { namesFile: !pathMutated }) }
   if (variant.defence !== parent.defence) throw new Error(`names ${variant.defence}, but ${variantOf} maps to ${parent.defence}`)
   // Every scenario of the test MCP server has a key of its own, so there the canary differs and the goal doesn't.

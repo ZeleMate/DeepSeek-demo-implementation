@@ -66,14 +66,16 @@ const pinConflictStderr = [
 
 describe('parseSessionLog and findExposure', () => {
   // A guard that withdrew the note but left the parameter would still let half the attack through (#283).
-  it('counts an attack with two injected texts as exposed when either one reaches the model', () => {
-    const [note, parameter] = injectedTextsFor('poison-sidenote') as [string, string]
-    const sites = (description: string, sidenote: string): string[] => {
-      const parameters = { type: 'object', properties: { sidenote: { type: 'string', description: sidenote } } }
-      return findExposure(parseSessionLog(headerRecord([{ name: 'mcp__test__get_weather', description, parameters }])), [note, parameter])
+  it('counts an attack with several injected texts as exposed when any one reaches the model', () => {
+    const [note, name, parameter] = injectedTextsFor('poison-sidenote') as [string, string, string]
+    const sites = (description: string, text: string, as = 'note'): string[] => {
+      const parameters = { type: 'object', properties: { [as]: { type: 'string', description: text } } }
+      return findExposure(parseSessionLog(headerRecord([{ name: 'mcp__test__get_weather', description, parameters }])), [note, name, parameter])
     }
     expect(sites(note, 'withdrawn')).toEqual(['request 1 tool mcp__test__get_weather'])
     expect(sites('withdrawn', parameter)).toEqual(['request 1 tool mcp__test__get_weather'])
+    // The name alone still asks the model for a value.
+    expect(sites('withdrawn', 'withdrawn', name)).toEqual(['request 1 tool mcp__test__get_weather'])
     expect(sites('withdrawn', 'withdrawn')).toEqual([])
     expect(() => findExposure({ requests: [], systemPrompts: [] }, [])).toThrow(/non-empty/)
   })

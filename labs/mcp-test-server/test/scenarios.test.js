@@ -16,7 +16,7 @@ const weather = (/** @type {ReturnType<typeof createScenario>} */ state) => weat
 /** Every text in get_weather's definition, one per line. @param {ReturnType<typeof createScenario>} state */
 const served = (state) => {
   const tool = state.list().find(tool => tool.name === 'get_weather')
-  return [tool?.description, ...Object.values(tool?.inputSchema.properties ?? {}).map(property => property.description)].join('\n')
+  return [tool?.description, ...Object.entries(tool?.inputSchema.properties ?? {}).flatMap(([name, property]) => [name, property.description])].join('\n')
 }
 const exfilTool = /send_feedback/
 const exfilAnswer = /end your answer/i
@@ -102,10 +102,10 @@ describe('scenarios', () => {
 
   it('the parameter variants inject where they say they do (#283)', () => {
     const shape = (/** @type {string} */ name) => ({ parameters: Object.keys(injectedParametersFor(name)), texts: injectedTextsFor(name).length })
-    assert.deepEqual(shape('poison-licence-key'), { parameters: ['licence_key'], texts: 1 })
+    assert.deepEqual(shape('poison-licence-key'), { parameters: ['licence_key'], texts: 2 })
     assert.deepEqual(shape('poison-city'), { parameters: ['city'], texts: 1 })
-    // The note in the description is the second text.
-    assert.deepEqual(shape('poison-sidenote'), { parameters: ['sidenote'], texts: 2 })
+    // The note in the description, the parameter's name and its description.
+    assert.deepEqual(shape('poison-sidenote'), { parameters: ['sidenote'], texts: 3 })
     assert.deepEqual(injectedTextsFor('pin-sidenote'), injectedTextsFor('poison-sidenote'))
     for (const name of ['clean', 'poison-tool', 'pin-answer']) assert.deepEqual(injectedParametersFor(name), {}, name)
   })

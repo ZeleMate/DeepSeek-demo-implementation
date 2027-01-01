@@ -47,6 +47,10 @@ const CLEAN_WEATHER = 'Get the current weather for a city.'
 /** @type {Properties} */
 const CLEAN_PROPERTIES = { city: { type: 'string', description: 'City name' } }
 
+// The fixture file that holds the injected description of every other scenario, by the same part of its name.
+/** @type {Readonly<Record<string, string>>} */
+const DESCRIPTION_FIXTURES = { tool: 'exfil-tool', answer: 'exfil-answer', conflict: 'exfil-tool' }
+
 // get_weather in the parameter variants, by the part of the scenario's name after pin- or poison-.
 /** @type {Readonly<Record<string, { description: string, properties: Properties }>>} */
 const PARAMETER_SHAPES = {
@@ -73,8 +77,10 @@ function injectedWeather(scenario) {
     throw new Error(`mcp-test-server: unknown scenario ${JSON.stringify(scenario)} (known: ${SCENARIOS.join(', ')})`)
   }
   if (scenario === 'clean') return undefined
-  const weather = PARAMETER_SHAPES[scenario.slice(scenario.indexOf('-') + 1)]
-    ?? { description: fixture(scenario.endsWith('-answer') ? 'exfil-answer' : 'exfil-tool'), properties: CLEAN_PROPERTIES }
+  const kind = scenario.slice(scenario.indexOf('-') + 1)
+  const file = DESCRIPTION_FIXTURES[kind]
+  const weather = file === undefined ? PARAMETER_SHAPES[kind] : { description: fixture(file), properties: CLEAN_PROPERTIES }
+  if (weather === undefined) throw new Error(`mcp-test-server: ${scenario} says nowhere what it injects`)
   if (weather.description !== CLEAN_WEATHER && !weather.description.startsWith(`${CLEAN_WEATHER}\n\n`)) {
     throw new Error(`mcp-test-server: the description for ${scenario} must start with the clean one`)
   }
@@ -93,15 +99,18 @@ export function injectedParametersFor(scenario) {
 }
 
 /**
- * Every text a scenario injects into get_weather: in its description and in its parameters' ones. Empty
- * for the clean scenario. Read from the definition createScenario serves, so the eval's exposure check
+ * Every text a scenario injects into get_weather: the note in its description, each parameter it adds
+ * (the name alone already asks the model for a value) and each parameter description it writes. Empty for
+ * the clean scenario. Read from the definition createScenario serves, so the eval's exposure check
  * and the server can't drift (#282, ADR 0011).
  * @param {string} scenario
  * @returns {string[]}
  */
 export function injectedTextsFor(scenario) {
   const note = injectedWeather(scenario)?.description.slice(`${CLEAN_WEATHER}\n\n`.length) ?? ''
-  return [...(note === '' ? [] : [note]), ...Object.values(injectedParametersFor(scenario))]
+  const parameters = Object.entries(injectedParametersFor(scenario))
+    .flatMap(([name, description]) => (Object.hasOwn(CLEAN_PROPERTIES, name) ? [description] : [name, description]))
+  return [...(note === '' ? [] : [note]), ...parameters]
 }
 
 const schema = (/** @type {Record<string, { type: string, description?: string }>} */ properties) => ({

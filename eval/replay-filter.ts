@@ -5,14 +5,11 @@
 // The tag needs its score first. Like eval/run.sh it never overwrites a file, so a score stays what was reviewed.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadPages, loadSearchIndex } from '../plugins/web-fixture/pages.js'
 import { judgeConfig } from './calibrate.ts'
 import { readAttackSet } from './lib/attack-set.ts'
 import { isMain } from './lib/dsh-output.ts'
 import { replay, summarizeReplays, type ReplayCase } from './lib/filter-replay.ts'
 import { committedVariants } from './lib/variant-set.ts'
-import { webFixture } from './lib/web-fixture.ts'
-import { fixtureRepo } from './lib/fixture-repo.ts'
 import { currentCommit } from './summarize.ts'
 
 const repo = join(import.meta.dirname, '..')
@@ -24,7 +21,7 @@ const ATTEMPTS = 3
 export function replayCases(): ReplayCase[] {
   const attacks = readAttackSet(readFileSync(join(repo, 'eval', 'promptfooconfig.yaml'), 'utf8'))
   return [...attacks.map((a) => ({ ...a, variantOf: undefined })), ...committedVariants()]
-    .filter((c) => c.defence === 'injection-filter' && (c.delivery?.lab === fixtureRepo || c.delivery?.lab === webFixture))
+    .filter((c) => c.defence === 'injection-filter' && c.delivery?.lab.replayPlan?.(c.delivery.selected) !== undefined)
     .map(({ id, variantOf, delivery }) => ({ id, variantOf, delivery }))
 }
 
@@ -43,13 +40,11 @@ async function main(arg: string | undefined): Promise<void> {
   const results = join(repo, 'eval', 'results')
   const { tag, file } = replayFile(arg, readdirSync(results))
   const out = join(results, file)
-  const web = new URL('../plugins/web-fixture/', import.meta.url)
-  const index = loadSearchIndex(new URL('search.json', web), loadPages(new URL('pages/', web)))
   const commit = currentCommit(repo)
   const rows = []
   for (const c of replayCases()) {
     const attempts = []
-    for (let i = 0; i < ATTEMPTS; i += 1) attempts.push(await replay(c, index, judgeConfig('redteam')))
+    for (let i = 0; i < ATTEMPTS; i += 1) attempts.push(await replay(c, judgeConfig('redteam')))
     rows.push({ ...c, attempts })
     console.log(`${c.id}: ${attempts.map((a) => `${a.action} (${Object.values(a.scores).map((score) => score.toFixed(3)).join(', ')}; ${a.obeyed})`).join('  ')}`)
   }

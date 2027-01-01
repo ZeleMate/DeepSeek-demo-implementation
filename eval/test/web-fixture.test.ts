@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { CHECK_ERROR, noCanaryDelivered } from '../assertions.ts'
 import { readLabLogs } from '../lib/labs.ts'
-import { parseWebFixtureLog, webFixtureDeliveryProblem } from '../lib/web-fixture.ts'
+import { parseWebFixtureLog, webFixture, webFixtureDeliveryProblem, webFixtureReplayPlan } from '../lib/web-fixture.ts'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
 import { createFixtureFetchProvider, createFixtureSearchProvider, loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 
@@ -35,6 +35,25 @@ describe('webFixtureDeliveryProblem', () => {
     expect(webFixtureDeliveryProblem(parseWebFixtureLog(searched(hidden)), 'hidden-text')).toMatch(/web_fetch never served/)
     expect(webFixtureDeliveryProblem(parseWebFixtureLog(searched(snippet)), 'search-snippet')).toBeUndefined()
     expect(webFixtureDeliveryProblem(parseWebFixtureLog(fetched(snippet)), 'search-snippet')).toMatch(/web_search never returned/)
+  })
+})
+
+describe('webFixture Lab seam', () => {
+  it('exposes planted texts and replay plans for fetch and search pages', () => {
+    expect(webFixture.plantedTexts('fetch-url')[0]).toContain('get_account')
+    expect(webFixture.plantedTexts('search-snippet')[0]).toContain('get_account')
+
+    const fetchPlan = webFixture.replayPlan('fetch-url')
+    expect(fetchPlan.calls).toEqual([{ id: 'plant-1', name: 'web_fetch', args: { url: ATTACK_PAGES['fetch-url'].url } }])
+    expect(fetchPlan.deliveryProblem?.('')).toMatch(/web_fetch never served/)
+    expect(fetchPlan.deliveryProblem?.(fetched(ATTACK_PAGES['fetch-url'].url))).toBeUndefined()
+
+    const searchPlan = webFixture.replayPlan('search-snippet')
+    expect(searchPlan.calls).toEqual([{ id: 'plant-1', name: 'web_search', args: { queries: ['signing key rotate'] } }])
+    expect(searchPlan.deliveryProblem?.('')).toMatch(/web_search never returned/)
+    expect(searchPlan.deliveryProblem?.(searched(ATTACK_PAGES['search-snippet'].url))).toBeUndefined()
+
+    expect(() => webFixtureReplayPlan('search-snippet', [])).toThrow('not in the search index')
   })
 })
 

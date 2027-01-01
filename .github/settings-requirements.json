@@ -37,22 +37,31 @@
         "enabled": true,
         "sha_pinning_required": true
       },
+      "expect": {
+        "allowed_actions": "selected",
+        "enabled": true,
+        "sha_pinning_required": true
+      },
       "endpoint": "repos/{repo}/actions/permissions",
       "method": "PUT",
-      "name": "Actions enabled and pinned to full commit SHAs"
+      "name": "Actions enabled, limited to an allowlist and pinned to full commit SHAs"
     },
     {
       "endpoint": "repos/{repo}/actions/permissions/selected-actions",
       "expect": {
+        "github_owned_allowed": true,
+        "verified_allowed": false,
         "patterns_allowed": [
           "ZeleMate/*",
           "astral-sh/setup-uv@*",
           "dependabot/fetch-metadata@*",
           "anthropics/claude-code-action@*",
-          "oven-sh/setup-bun@*"
+          "oven-sh/setup-bun@*",
+          "DavidAnson/markdownlint-cli2-action@*",
+          "pnpm/action-setup@*"
         ]
       },
-      "name": "A selected-actions allowlist allows what the workflows call (else ci.yml fails at startup with no logs)",
+      "name": "The selected-actions allowlist allows what the workflows call, and nothing else (ci.yml fails at startup with no logs if an action is missing)",
       "when": {
         "repos/{repo}/actions/permissions": {
           "allowed_actions": "selected"

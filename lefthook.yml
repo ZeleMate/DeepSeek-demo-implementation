@@ -32,8 +32,20 @@ pre-commit:
       run: shellcheck {staged_files}
     hooks:
       # The checks above and the pre-push check, against good and bad input.
-      glob: [".gitignore", "scripts/checks/*.sh"]
+      glob: [".gitignore", ".pre-commit-config.yaml", "scripts/checks/*.sh"]
       run: scripts/checks/hooks.sh
+    github-settings:
+      # The settings script against a fake gh: no network.
+      glob:
+        - "scripts/bootstrap-github.sh"
+        - "scripts/checks/bootstrap-github.sh"
+        - ".github/*.json"
+        - ".github/rulesets/*"
+      run: scripts/checks/bootstrap-github.sh
+    dependabot-automerge:
+      # The script that turns on auto-merge, against a fake gh: no network.
+      glob: "{.github/workflows/dependabot-automerge.yml,scripts/checks/dependabot-automerge.sh}"
+      run: scripts/checks/dependabot-automerge.sh
     launchers:
       # The startup check reads dsh's output through eval/lib/dsh-output.ts and its fixtures.
       glob: "{bin/*,bin/lib/*.sh,scripts/checks/launchers.sh,.shellcheckrc,scripts/upgrade-check/*.patch.yml,labs/fixture-repo/**,bundles/redteam/*.Modelfile,eval/lib/dsh-output.ts,eval/test/fixtures/dsh/*}"

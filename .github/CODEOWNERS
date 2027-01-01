@@ -1,2 +1,2 @@
-# Every file needs the owner's review.
+# Names the owner of every file. The ruleset doesn't require their review (ADR 0016).
 * @ZeleMate

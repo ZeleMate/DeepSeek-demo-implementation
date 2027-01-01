@@ -39,6 +39,7 @@ These are the rules the checks cannot fully catch.
 ## From the repo template (ADR 0016)
 
 - **Dependencies.** Use `pnpm add`, never edit `pnpm-lock.yaml` by hand, and don't bypass the 7-day cooldown.
+- **Pre-commit hooks.** Run them with `pre-commit`, not `prek`, which rejects the cooldown option in `.pre-commit-config.yaml` (ADR 0016).
 - **Template updates.** `.copier-answers.yml` records the template version. Take updates with `uv run --no-build --project .copier copier update --trust` (the Copier version locked there) and merge them file by file, keeping the choices ADR 0016 lists.
 
 ## Writing

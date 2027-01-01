@@ -1,24 +1,34 @@
-# Runs with `pre-commit` or `prek`. Every rev is a full commit SHA; Dependabot moves it and its
+# Runs with `pre-commit`. Every rev is a full commit SHA; Dependabot moves it and its
 # version comment (by hand: `pre-commit autoupdate --freeze`).
 # CI runs this file too (job `repo-lint`), skipping the local-toolchain hooks that language jobs already cover.
+# pip resolves a Python hook's dependencies, and what it is built with, at install time. The cooldown
+# option keeps releases younger than 7 days out of both. It is pip's, so prek, which uses uv, rejects it.
 default_install_hook_types: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: check-added-large-files
+        additional_dependencies: &cooldown [--uploaded-prior-to=P7D]
         args: [--maxkb=500]
         exclude: ^evals/run\.py\.lock$  # hash-locked eval deps, ~550 KB
       - id: check-merge-conflict
+        additional_dependencies: *cooldown
       - id: check-yaml
+        additional_dependencies: *cooldown
         # pnpm lockfiles are multi-document; --unsafe checks syntax only, for the custom !js tags in bundles/
         args: [--allow-multiple-documents, --unsafe]
       - id: check-toml
+        additional_dependencies: *cooldown
       - id: detect-private-key
+        additional_dependencies: *cooldown
       - id: end-of-file-fixer
+        additional_dependencies: *cooldown
       - id: mixed-line-ending
+        additional_dependencies: *cooldown
         args: [--fix=lf]
       - id: trailing-whitespace
+        additional_dependencies: *cooldown
         exclude: \.md$
 
   - repo: https://github.com/gitleaks/gitleaks
@@ -35,14 +45,19 @@ repos:
     rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
     hooks:
       - id: zizmor
+        additional_dependencies: *cooldown
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
     hooks:
       - id: check-github-workflows
+        additional_dependencies: *cooldown
       - id: check-dependabot
+        additional_dependencies: *cooldown
 
   - repo: https://github.com/fsfe/reuse-tool
     rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # frozen: v6.3.0
     hooks:
       - id: reuse
+        # Replaces the hook's own list, so its extras are repeated here.
+        additional_dependencies: [".[charset-normalizer,chardet]", --uploaded-prior-to=P7D]

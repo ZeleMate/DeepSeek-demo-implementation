@@ -3,6 +3,9 @@
 # Usage: forbidden-paths.sh <file>...   (pre-commit passes staged files; CI passes `git ls-files`)
 set -euo pipefail
 
+# shellcheck source=scripts/checks/gitleaks-skips.sh
+source "$(dirname "$0")/gitleaks-skips.sh"
+
 # A name in other case is the same file on macOS, and the same secret anywhere.
 shopt -s nocasematch
 status=0
@@ -26,5 +29,10 @@ for f in "$@"; do
     prototypes/*/out/*)
       echo "forbidden: $f (prototype run output)"; status=1 ;;
   esac
+  # The repo needs these two. secret-scan.sh scans them in every commit, and the rest of the history.
+  case "$f" in pnpm-lock.yaml | .gitleaks.toml) continue ;; esac
+  if [[ "$f" =~ $gitleaks_skips ]]; then
+    echo "forbidden: $f (gitleaks skips this kind of file, so a secret in it would go unseen)"; status=1
+  fi
 done
 exit "$status"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the git hooks offline: each must refuse what it is there for, and let ordinary input
-# through. A stub stands in for gitleaks.
+# through. The secrets are synthetic, in throwaway repos, and gitleaks is the real one.
 # Usage: hooks.sh
 set -euo pipefail
 
@@ -27,7 +27,7 @@ expect() { # pass|fail, label, command...
 # Expects that the last command didn't print the planted value: CI logs are public.
 no_value() { # label
   cases=$((cases + 1))
-  if grep -q PLANTED "$tmp/out"; then echo "FAIL: $1: the value was printed"; status=1; fi
+  if grep -qE 'PLANTED|ghp_' "$tmp/out"; then echo "FAIL: $1: the value was printed"; status=1; fi
 }
 
 # --- forbidden-paths.sh, and .gitignore, which must cover the same names.
@@ -43,6 +43,16 @@ done
 # Refused, but not ignored: git must show a .gitattributes, or it would apply unseen.
 for path in .gitattributes a/.gitattributes; do
   expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
+done
+# Refused because gitleaks never looks at them.
+for path in logo.svg a/LOGO.SVG a.pdf a.xlsx font.woff2 package-lock.json a/pnpm-lock.yaml go.sum yarn.lock \
+  a/node_modules/x.js a/.gitleaks.toml gitleaks.toml vendor/github.com/x/y.go web/jquery-3.min.js \
+  venv/lib/x.py lib/python3.13/x.py a/x-1.2.dist-info/METADATA; do
+  expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
+done
+for path in pnpm-lock.yaml .gitleaks.toml .copier/uv.lock eval/lib/labs.ts labs/dvmcp/serve.py \
+  scripts/bootstrap-github.sh vendor/readme.md docs/svg.md go.md; do
+  expect pass "forbidden-paths, $path" "$checks/forbidden-paths.sh" "$path" </dev/null
 done
 for path in .env.example a/.env.example src/environment.ts eval/results/v0.2.json docs/keys.md \
   scripts/upgrade-check/resume/0.2.2-rc.2/session-1.v4.jsonl bundles/job/bundle.patch.yml; do
@@ -100,20 +110,8 @@ message pass 'Merge branch main'
 message fail 'Fixed a bug'
 message fail 'fix:no space'
 
-# --- pre-push.sh, in a repo of its own. The stub reads the log gitleaks would read, and calls the
-# word PLANTED a leak.
-mkdir "$tmp/stubs"
-cat >"$tmp/stubs/gitleaks" <<'EOF'
-#!/usr/bin/env bash
-for arg in "$@"; do
-  case $arg in --log-opts=*) opts=${arg#--log-opts=} ;; esac
-done
-read -r -a range <<<"$opts"
-[[ " $* " = *" --ignore-gitleaks-allow "* ]] || exit 1
-log=$(git log -p -U0 "${range[@]}") || exit 1
-if grep -q '^+.*PLANTED' <<<"$log"; then exit 1; fi
-EOF
-chmod +x "$tmp/stubs/gitleaks"
+# --- pre-push.sh, in a repo of its own. The token is made up, and split so this file holds none.
+planted="token = ghp""_PLANTED7rK2mXq9Wb4TzN8vLc3HdY6sJf1Ga"
 null=0000000000000000000000000000000000000000
 work=$tmp/work
 mail=t@users.noreply.github.com
@@ -128,7 +126,7 @@ commit() { # file, content
   g commit -qm "$1"
 }
 push() { # pass|fail, label, the ref line git sends
-  expect "$1" "pre-push, $2" env -C "$work" PATH="$tmp/stubs:$PATH" "$checks/pre-push.sh" <<<"$3"
+  expect "$1" "pre-push, $2" env -C "$work" "$checks/pre-push.sh" <<<"$3"
 }
 git init -q -b main "$work"
 commit a one
@@ -145,17 +143,52 @@ g switch -q main
 commit a main
 g switch -q topic
 if g merge main >/dev/null 2>&1; then echo "FAIL: the test merge did not conflict"; status=1; fi
-commit a PLANTED
+commit a "$planted"
 push fail "a secret added while resolving a merge" "refs/heads/topic $(g rev-parse HEAD) refs/heads/topic $topic"
+no_value "pre-push, a merge"
+# Merges of three parents, which git can't re-merge. Each adds one file that no parent has.
+octopus() { # label, file, printf format
+  g switch -qC octopus "$base"
+  # shellcheck disable=SC2059 # the format is the content, with its escapes
+  printf "$3" >"$work/$2"
+  g add -A
+  merge=$(g commit-tree "$(g write-tree)" -p "$topic" -p "$base" -p main -m octopus)
+  g reset -q --hard
+}
+octopus "a clean file" new 'three\n'
+push pass "a clean merge of three parents" "refs/heads/octopus $merge refs/heads/octopus $null"
+octopus "a secret" new "$planted\\n"
+push fail "a secret added by a merge of three parents" "refs/heads/octopus $merge refs/heads/octopus $null"
+no_value "pre-push, a merge of three parents"
+octopus "a NUL byte" new 'three\0\n'
+expect fail "hidden-content, a NUL byte added by a merge of three parents" env -C "$work" "$checks/hidden-content.sh" "$merge" </dev/null
 g switch -qc secret "$base"
-commit c PLANTED
+commit c "$planted"
 push fail "a secret in a commit" "refs/heads/secret $(g rev-parse HEAD) refs/heads/secret $base"
 g switch -qc attributes "$base"
 commit .gitattributes 'c -diff'
-commit c PLANTED
+commit c "$planted"
 push fail "a secret in a file .gitattributes hides from diffs" "refs/heads/attributes $(g rev-parse HEAD) refs/heads/attributes $base"
+# In a file gitleaks skips by path, alone, added by a merge, and behind a PDF's first bytes.
+for file in pnpm-lock.yaml logo.svg 'a"b.svg'; do
+  g switch -qC skipped "$base"
+  commit "$file" clean
+  push pass "$file without a secret" "refs/heads/skipped $(g rev-parse HEAD) refs/heads/skipped $base"
+  commit "$file" "$planted"
+  g rm -q "$file"
+  g commit -qm remove
+  push fail "a secret in $file, removed again" "refs/heads/skipped $(g rev-parse HEAD) refs/heads/skipped $base"
+  no_value "pre-push, $file"
+done
+g switch -qC skipped "$base"
+commit a.pdf "%PDF-1.7 $planted"
+push fail "a secret in a text file that starts like a PDF" "refs/heads/skipped $(g rev-parse HEAD) refs/heads/skipped $base"
+octopus "a secret in a lockfile" pnpm-lock.yaml "$planted\\n"
+push fail "a secret in a lockfile, added by a merge" "refs/heads/octopus $merge refs/heads/octopus $null"
+expect fail "secret-scan, a range git can't read" env -C "$work" "$checks/secret-scan.sh" nosuch </dev/null
+expect fail "secret-scan, no range" "$checks/secret-scan.sh" </dev/null
 # Hidden in one commit and gone in the next, so nothing shows in the files as they are now. The direct
-# run shows that hidden-content.sh itself refuses it, and not only the gitleaks stub.
+# run shows that hidden-content.sh itself refuses it, and not only gitleaks.
 hidden() { # label, file, printf format
   g switch -qc "hidden-$2" "$base"
   # shellcheck disable=SC2059 # the format is the content, with its escapes
@@ -179,6 +212,14 @@ g switch -qc private "$base"
 mail=someone@example.com
 commit d three
 push fail "a commit by a private address" "refs/heads/private $(g rev-parse HEAD) refs/heads/private $base"
+
+# --- .pre-commit-config.yaml: pip installs every Python hook, and what it builds with, after a week's wait.
+# shellcheck disable=SC2016 # awk's fields, not the shell's
+expect pass "pre-commit-config, each Python hook has the cooldown" awk '
+  function done() { if (hook != "" && hook !~ /^(gitleaks|actionlint)$/ && !cooled) { print hook " has no cooldown"; bad = 1 } }
+  /^ *- id: / { done(); hook = $3; cooled = 0 }
+  /additional_dependencies: .*(--uploaded-prior-to=P7D|\*cooldown)/ { cooled = 1 }
+  END { done(); exit bad }' "$repo/.pre-commit-config.yaml" </dev/null
 
 [[ "$status" -eq 0 ]] && echo "hooks ok ($cases cases)"
 exit "$status"

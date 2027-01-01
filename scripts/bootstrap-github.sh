@@ -101,12 +101,17 @@ JQ_LIB=$(cat <<'JQ'
 # Embedded in bootstrap-github.sh. Compare only the fields in each requirement.
 def path_join($p; $k): if $p == "" then $k else "\($p).\($k)" end;
 def show: if type == "string" then . else tojson end;
-def covers($w):
+# A list must match in full: an extra bypass actor, excluded branch, merge method or allowed action
+# loosens the setting. In these two lists an extra entry only asks for more, so it is no drift.
+def more_is_stricter: . == "rules" or . == "required_status_checks";
+def covers($w; $key):
   if ($w | type) == "object" then
-    type == "object" and (. as $g | all($w | to_entries[]; . as $e | $g | has($e.key) and (.[$e.key] | covers($e.value))))
+    type == "object" and (. as $g | all($w | to_entries[]; . as $e | $g | has($e.key) and (.[$e.key] | covers($e.value; $e.key))))
   elif ($w | type) == "array" then
-    type == "array" and (. as $g | all($w[]; . as $x | any($g[]; covers($x))))
+    type == "array" and (. as $g | all($w[]; . as $x | any($g[]; covers($x; ""))))
+    and (($key | more_is_stricter) or all(.[]; . as $x | any($w[]; . as $want | $x | covers($want; ""))))
   else . == $w end;
+def covers($w): covers($w; "");
 def misses($w; $p):
   if ($w | type) == "object" then
     if type != "object" then "unknown\t\($p): not in GitHub's answer"
@@ -116,7 +121,11 @@ def misses($w; $p):
     end
   elif ($w | type) == "array" then
     if type != "array" then "drift\t\($p) = \(show) (want \($w | show))"
-    else . as $g | $w[] | . as $x | select(any($g[]; covers($x)) | not) | "drift\t\($p) lacks \($x | show)" end
+    else
+      (. as $g | $w[] | . as $x | select(any($g[]; covers($x)) | not) | "drift\t\($p) lacks \($x | show)"),
+      (select($p | split(".") | last | more_is_stricter | not)
+        | .[] | . as $x | select(any($w[]; . as $want | $x | covers($want)) | not) | "drift\t\($p) has an extra \($x | show)")
+    end
   elif . == $w then empty
   else "drift\t\($p) = \(show) (want \($w | show))" end;
 

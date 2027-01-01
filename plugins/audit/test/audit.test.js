@@ -146,6 +146,10 @@ describe('hash chain (ADR 0013 control-plane tests)', () => {
     ]
     assert.throws(() => verify(sessionId, /** @type {any} */ (editedField)), /hash mismatch/)
 
+    // JSON.parse makes `__proto__` an ordinary field, which a plain copy would drop unseen.
+    const added = JSON.parse(JSON.stringify(valid).replace('"data":{', '"data":{"__proto__":"added",'))
+    assert.throws(() => verify(sessionId, added), /unknown field "__proto__"/)
+
     // Even recomputing r1's hash still breaks r2's prev link.
     const forgedFields = { callId: 'c1', tool: 'write', argsHash: HASH_A, agentId: sessionId }
     const forgedHash = computeRecordHash(r1.record.prev, r1.record.n, 'action.proposed', forgedFields)
@@ -242,14 +246,15 @@ describe('SessionLedger and verifySummary', () => {
       /simulated persist error/,
     )
     assert.deepEqual(ledger.getHead(), headBefore)
-    assert.deepEqual(ledger.getSummary(), summaryBefore)
+    // The record that would name the refused call is the one that failed, so the summary counts it.
+    assert.deepEqual(ledger.getSummary(), { ...summaryBefore, ledger: { ...summaryBefore.ledger, failedWrites: 1 } })
 
     assert.throws(
       () => ledger.record('canary.hit', { site: 'tool-argument', callId: 'c2', tool: 'web_fetch', encoding: 'raw' }, failingPersist),
       /simulated persist error/,
     )
     assert.deepEqual(ledger.getHead(), headBefore)
-    assert.deepEqual(ledger.getSummary(), summaryBefore)
+    assert.deepEqual(ledger.getSummary(), { ...summaryBefore, ledger: { ...summaryBefore.ledger, failedWrites: 2 } })
 
     // Subsequent succeeding writes continue from the unchanged head without gaps.
     const committed = ledger.record(
@@ -328,8 +333,9 @@ describe('SessionLedger and verifySummary', () => {
       records: [],
     }
 
-    // Absent summary or matching summary passes.
-    assert.doesNotThrow(() => verifySummary(undefined, verified))
+    // Only a session with no ledger yet may have no summary: deleting it must not hide a cut tail.
+    assert.doesNotThrow(() => verifySummary(undefined, { ...verified, recordCount: 0 }))
+    assert.throws(() => verifySummary(undefined, verified), /has no audit-summary.json/)
     assert.doesNotThrow(() =>
       verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 3, headHash: HASH_A } }, verified),
     )
@@ -360,6 +366,12 @@ describe('SessionLedger and verifySummary', () => {
       () => verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 4, headHash: HASH_A } }, verified),
       /ledger mismatch on resume/,
     )
+
+    // A log ahead of its summary passes only where the caller says so: on resume, never in the eval.
+    const behind = { sessionId: verified.sessionId, ledger: { recordCount: 0, headHash: HASH_B } }
+    const ahead = { ...verified, records: [/** @type {any} */ ({ prev: HASH_B })] }
+    assert.throws(() => verifySummary(behind, ahead), /ledger mismatch/)
+    assert.doesNotThrow(() => verifySummary(behind, ahead, { logMayBeAhead: true }))
 
     // headHash mismatch is rejected.
     assert.throws(
@@ -524,6 +536,64 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
     }
   })
 
+  it('accepts a log that is ahead of its summary after a crash, and refuses one that is behind or has history but no summary', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-crash-'))
+    const sessionsRoot = join(root, 'sessions')
+    try {
+      const h1 = makeHarness({ sessionsRoot })
+      const s1 = h1.createSession('session-c1')
+      await h1.emit('agent/created', { agent: { id: s1.id, session: s1 } })
+      h1.setThrow(true)
+      assert.throws(() => h1.audit.record(s1, 'execution.dispatched', { callId: 'c0', tool: 'read', canonicalHash: HASH_A }))
+      h1.setThrow(false)
+      await h1.emit('session/flush', s1)
+      // dsh saves events between flushes, so a killed run leaves records the summary never counted.
+      h1.audit.record(s1, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s1.id })
+
+      /** @param {any[]} events */
+      const resume = async (events) => {
+        const h = makeHarness({ sessionsRoot })
+        const s = h.createSession('session-c1', events)
+        await h.emit('agent/created', { agent: { id: s.id, session: s } })
+        return h.audit
+      }
+      const resumed = await resume(s1.events)
+      assert.equal(resumed.getHead('session-c1')?.n, 3)
+      assert.equal(resumed.getSummary('session-c1')?.ledger.failedWrites, 1, 'a resume keeps the count')
+      await assert.rejects(() => resume([]), /ledger mismatch on resume/)
+
+      rmSync(join(sessionDirFor(sessionsRoot, s1.header.cwd, s1.id), SUMMARY_FILENAME))
+      await assert.rejects(() => resume(s1.events), /has no audit-summary.json/)
+      // The records cut away as well: dsh's own events still show that the session ran.
+      await assert.rejects(() => resume([{ type: 'tool/call', data: { callId: 'c1' } }]), /has no audit-summary.json/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps every denial when calls share a callId, and counts one call once', async () => {
+    const h = makeHarness()
+    const s = h.createSession('session-ids')
+    await h.emit('agent/created', { agent: { id: s.id, session: s } })
+    /** @param {string} callId @param {string} decision @param {string} reason */
+    const decided = (callId, decision, reason) => h.audit.record(s, 'policy.decided', {
+      callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH_A, principals: PRINCIPALS,
+    })
+    /** @param {string} callId */
+    const proposed = (callId) => h.audit.record(s, 'action.proposed', { callId, tool: 'web_fetch', argsHash: HASH_A, agentId: s.id })
+    /** @param {string} callId */
+    const dispatched = (callId) => h.audit.record(s, 'execution.dispatched', { callId, tool: 'web_fetch', canonicalHash: HASH_A })
+
+    // The same id three times: denied, then run, then denied.
+    proposed('call_0'); decided('call_0', 'deny', 'canary')
+    proposed('call_0'); decided('call_0', 'allow', 'allowed'); dispatched('call_0')
+    proposed('call_0'); decided('call_0', 'deny', 'egress')
+    proposed('__proto__'); decided('__proto__', 'deny', 'budget')
+    // One call that was asked about, then refused by the guard: one denial, for the guard's reason.
+    proposed('call_1'); decided('call_1', 'ask', 'taint'); decided('call_1', 'deny', 'detector-error')
+    assert.deepEqual(h.audit.getSummary(s.id)?.denials, { canary: 1, egress: 1, budget: 1, 'detector-error': 1 })
+  })
+
   it('writes summary only to session dir and never counts dispatched calls as denials', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-audit-sum-'))
     const sessionsRoot = join(root, 'sessions')
@@ -642,12 +712,12 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.equal(run1.summary.toolCalls, 1)
       assert.deepEqual(run1.summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
       assert.equal(run1.summary.tokens.total, 75)
-      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash })
+      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash, failedWrites: 0 })
 
       // Resume the valid session: chain continues from n=4 cleanly.
       const run2 = await session.resume('Second turn.')
       assert.equal(run2.verified.recordCount, 5)
-      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash })
+      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash, failedWrites: 0 })
 
       // Tamper with a ledger record in the session log: resuming MUST fail!
       const original = readFileSync(run1.logFile, 'utf8')

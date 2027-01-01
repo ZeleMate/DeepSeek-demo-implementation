@@ -123,6 +123,8 @@ export function verify(sessionId, entries) {
     /** @type {Record<string, unknown>} */
     const rawFields = {}
     for (const [key, value] of Object.entries(data)) {
+      // Assigning this key would set the prototype and drop the field before the schema sees it.
+      if (key === '__proto__') throw new Error(`ledger record ${String(i)} (${kind}): unknown field "__proto__"`)
       if (!ENVELOPE_KEYS.has(key)) rawFields[key] = value
     }
     const fields = validateRecordData(kind, rawFields)

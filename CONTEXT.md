@@ -107,7 +107,7 @@ The change an executed action actually made, recorded as verified, failed or unk
 _Avoid_: result, outcome
 
 **Ledger**:
-The tamper-evident, hash-chained record of a run's action proposals, policy decisions and effects, kept apart from anything the model sees.
+The hash-chained record of a run's action proposals, policy decisions and effects, kept apart from anything the model sees; it shows accidental and partial edits, not a full rewrite by a program running as the same user.
 _Avoid_: audit log, audit trail, transcript
 
 **Defence**:

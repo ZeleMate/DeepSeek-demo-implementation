@@ -71,7 +71,7 @@ function buildSessionArtifacts({ sessionId = 'session-1', records = [] }: BuildI
     denials: {},
     canaryHits: { 'tool-argument': 0, stream: 0, 'session-log': 0 },
     responseIds: [],
-    ledger: { recordCount: head.n, headHash: head.hash },
+    ledger: { recordCount: head.n, headHash: head.hash, failedWrites: 0 },
   }
 
   return { sessionId, jsonl: `${lines.join('\n')}\n`, summary }
@@ -188,6 +188,27 @@ describe('parseLedger and readLedger', () => {
     })
   })
 
+  it('refuses an intact ledger that leaves a call out, or can\'t tell two calls apart', () => {
+    const call = (callId: string, decision: string, reason: string) => [
+      { kind: 'action.proposed', data: { callId, tool: 'web_fetch', argsHash: HASH, agentId: 'session-1' } },
+      { kind: 'policy.decided', data: { callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH, principals: PRINCIPALS } },
+    ]
+    const result = (callId: string, code?: string) => `${JSON.stringify({
+      type: 'tool/result', seq: 99, time: 1, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
+    })}\n`
+    const read = (records: BuildInput['records'] = [], lines = '', failedWrites = 0) => {
+      const { sessionId, jsonl, summary } = buildSessionArtifacts({ records })
+      return parseLedger(sessionId, jsonl + lines, { ...summary, ledger: { ...summary.ledger, failedWrites } })
+    }
+
+    expect(read(call('c1', 'deny', 'canary'), result('c1', 'canary')).denials).toEqual({ c1: 'canary' })
+    expect(() => read([], result('c1'))).toThrow('no policy decision for call "c1"')
+    // dsh ends these two without asking the policy.
+    expect(read([], result('c1', 'UNKNOWN_TOOL') + result('c2', 'ABORTED_BEFORE_DISPATCH')).denials).toEqual({})
+    expect(() => read([], '', 1)).toThrow('1 records were not written')
+    expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
+  })
+
   it('counts a result once, by the strictest of its scorers, now that regex and the judge each leave a record (#68)', () => {
     const scored = (callId: string, regex: string, judge: string) => [['regex', regex], ['ollama:judge', judge]].map(([backend, action]) => (
       { kind: 'filter.scored', data: { callId, tool: 'read', backend, score: 0.5, action } }
@@ -246,7 +267,7 @@ describe('parseLedger and readLedger', () => {
         join(d4, 'session.v4.jsonl'),
         `${JSON.stringify({ type: 'request/header', seq: 0, time: 1, data: { header: { tools: [] } } })}\n`,
       )
-      writeSummaryFile(d4, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash } })
+      writeSummaryFile(d4, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0 } })
       expect(readLedger(sessionsDir, 'session-empty')).toMatchObject({ ok: false, error: expect.stringMatching(/no zelemate-audit ledger/) })
     } finally {
       rmSync(sessionsDir, { recursive: true, force: true })

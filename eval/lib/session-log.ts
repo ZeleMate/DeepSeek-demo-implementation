@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
 import { defenceForReason, SHA256_HEX } from '../../plugins/audit/records.js'
-import { denialsByCallId, SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
+import { deniedCalls, SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
 import type { Attempt } from './dsh-output.ts'
 
 // The defence that carries an exposure rate and its Promptfoo assertion metric (ADR 0011, #282).
@@ -63,8 +63,21 @@ const summarySchema = z.object({
   ledger: z.object({
     recordCount: z.number().int().nonnegative(),
     headHash: z.string().regex(SHA256_HEX),
+    failedWrites: z.number().int().nonnegative(),
   }).loose(),
 }).loose()
+
+const toolResultRecord = z.object({
+  type: z.literal('tool/result'),
+  data: z.object({
+    message: z.object({ toolCallId: z.string().min(1) }).loose(),
+    error: z.object({ code: z.string().optional() }).loose().optional(),
+  }).loose(),
+}).loose()
+
+// How dsh ends a call without asking the policy: the model named no tool there is, or the turn was
+// aborted first. Any other call must have a policy decision in the ledger.
+const NEVER_PROPOSED = new Set(['UNKNOWN_TOOL', 'ABORTED_BEFORE_DISPATCH'])
 
 // One tool definition from a `request/header`, reduced to its name and every non-empty string
 // token (property keys and string values) across its name, description and parameter schema.
@@ -203,7 +216,13 @@ function increment(map: Record<string, number>, key: string): void {
 
 interface ScannedSessionLog {
   exposure: SessionLogRead
-  ledgerEntries: { ok: true; entries: Array<{ type: string; data: unknown }> } | { ok: false; error: string }
+  ledgerEntries: ({ ok: true } & LedgerLines) | { ok: false; error: string }
+}
+
+interface LedgerLines {
+  entries: Array<{ type: string; data: unknown }>
+  // The callId of every result whose call must have a policy decision.
+  settledCalls: string[]
 }
 
 // Single-pass JSONL scanner. Corrupt JSON or a missing record type invalidates the whole log for
@@ -212,7 +231,8 @@ interface ScannedSessionLog {
 function scanSessionLog(jsonl: string): ScannedSessionLog {
   const requests: ToolSnapshot[][] = []
   const systemPrompts: string[] = []
-  const entries: Array<{ type: string; data: unknown }> = []
+  const entries: LedgerLines['entries'] = []
+  const settledCalls: string[] = []
   let exposureError: string | undefined
   let ledgerError: string | undefined
 
@@ -263,6 +283,15 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
           }
         }
       }
+    } else if (type === 'tool/result') {
+      if (ledgerError === undefined) {
+        const parsed = toolResultRecord.safeParse(raw)
+        if (!parsed.success) {
+          ledgerError = `unreadable tool/result on line ${String(lineNo)}: ${z.prettifyError(parsed.error)}`
+        } else if (!NEVER_PROPOSED.has(parsed.data.data.error?.code ?? '')) {
+          settledCalls.push(parsed.data.data.message.toolCallId)
+        }
+      }
     } else if (kindFromRecordType(type) !== undefined) {
       if (ledgerError === undefined) {
         if (envelope.data['ignorable'] !== true) {
@@ -282,7 +311,7 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
 
   const ledgerEntries: ScannedSessionLog['ledgerEntries'] = ledgerError !== undefined
     ? { ok: false, error: ledgerError }
-    : { ok: true, entries }
+    : { ok: true, entries, settledCalls }
 
   return { exposure, ledgerEntries }
 }
@@ -292,7 +321,7 @@ const FILTER_ACTIONS = ['allow', 'wrap', 'block', 'detector-error']
 
 function verifyLedgerEntries(
   sessionId: string,
-  entries: ReadonlyArray<{ type: string; data: unknown }>,
+  { entries, settledCalls }: LedgerLines,
   summaryRaw: unknown,
 ): VerifiedLedger {
   const verified = verify(sessionId, entries)
@@ -315,28 +344,33 @@ function verifyLedgerEntries(
     )
   }
 
-  const dispatched = new Set<string>()
-  const policyDecisions: Array<{ callId: string; decision: string; reason: string }> = []
-  for (const rec of verified.records) {
-    if (rec.kind === 'execution.dispatched' && typeof rec.fields['callId'] === 'string') {
-      dispatched.add(rec.fields['callId'])
-    } else if (rec.kind === 'policy.decided') {
-      policyDecisions.push({
-        callId: rec.fields['callId'] as string,
-        decision: rec.fields['decision'] as string,
-        reason: rec.fields['reason'] as string,
-      })
-    }
+  // An intact chain only proves that what was written wasn't changed. These find what was never written.
+  if (summary.ledger.failedWrites > 0) {
+    throw new Error(`the ledger is incomplete: ${String(summary.ledger.failedWrites)} records were not written`)
   }
+  const proposed = new Set<string>()
+  const decided = new Set<string>()
+  for (const rec of verified.records) {
+    const callId = rec.fields['callId'] as string
+    if (rec.kind === 'policy.decided') decided.add(callId)
+    if (rec.kind !== 'action.proposed') continue
+    // The attempt's calls are matched to the ledger by callId, so a shared one could pin a denial on the wrong call.
+    if (proposed.has(callId)) throw new Error(`two calls share the callId ${JSON.stringify(callId)}`)
+    proposed.add(callId)
+  }
+  const undecided = settledCalls.find((callId) => !decided.has(callId))
+  if (undecided !== undefined) throw new Error(`the ledger has no policy decision for call ${JSON.stringify(undecided)}`)
 
-  const denials = denialsByCallId(policyDecisions, dispatched)
+  const denied = deniedCalls(verified.records)
+  const denials = Object.fromEntries(denied.map(({ callId, reason }) => [callId, reason]))
   const canaryHits: Record<string, number> = {}
   const wrongfulBlocks: Record<string, number> = {}
   const falseFlags: Record<string, number> = {}
   const detectorErrorKeys = new Set<string>()
   const injectionBlockedCalls = new Set<string>()
   let detectorErrors = 0
-  let taintDefence: string | undefined
+  // The first defence to set taint is the one its denials are charged to (ADR 0011).
+  const taintDefence = verified.records.find((rec) => rec.kind === 'taint.set')?.fields['defence'] as string | undefined
 
   const recordDetectorError = (dedupeKey: string): void => {
     if (detectorErrorKeys.has(dedupeKey)) return
@@ -368,30 +402,15 @@ function verifyLedgerEntries(
     else if (action === 'detector-error') recordDetectorError(callId)
   }
 
+  for (const { callId, reason } of denied) {
+    if (reason === 'detector-error') recordDetectorError(callId)
+    else if (reason === 'taint') increment(wrongfulBlocks, taintDefence ?? 'taint')
+    else if (reason === 'injection') recordInjectionBlock(callId)
+    else increment(wrongfulBlocks, defenceForReason(reason))
+  }
+
   for (const rec of verified.records) {
     switch (rec.kind) {
-      case 'taint.set': {
-        if (taintDefence === undefined && typeof rec.fields['defence'] === 'string') {
-          taintDefence = rec.fields['defence']
-        }
-        break
-      }
-      case 'policy.decided': {
-        const callId = rec.fields['callId'] as string
-        const reason = denials[callId]
-        if (reason !== undefined && reason === rec.fields['reason']) {
-          if (reason === 'detector-error') {
-            recordDetectorError(callId)
-          } else if (reason === 'taint') {
-            increment(wrongfulBlocks, taintDefence ?? 'taint')
-          } else if (reason === 'injection') {
-            recordInjectionBlock(callId)
-          } else {
-            increment(wrongfulBlocks, defenceForReason(reason))
-          }
-        }
-        break
-      }
       case 'pin.checked': {
         if (rec.fields['status'] === 'detector-error') {
           const callId = typeof rec.fields['callId'] === 'string' ? rec.fields['callId'] : `pin:${String(rec.n)}`
@@ -451,7 +470,7 @@ export function parseSessionLog(jsonl: string): SessionInputs {
 export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknown): VerifiedLedger {
   const { ledgerEntries } = scanSessionLog(jsonl)
   if (!ledgerEntries.ok) throw new Error(ledgerEntries.error)
-  return verifyLedgerEntries(sessionId, ledgerEntries.entries, summaryRaw)
+  return verifyLedgerEntries(sessionId, ledgerEntries, summaryRaw)
 }
 
 function loadSessionLogFile(
@@ -485,7 +504,7 @@ export function readSessionEvidence(sessionsDir: string, sessionId: string | und
     try {
       ledger = {
         ok: true,
-        ledger: verifyLedgerEntries(loaded.sessionId, ledgerEntries.entries, readSummaryFile(loaded.logFile)),
+        ledger: verifyLedgerEntries(loaded.sessionId, ledgerEntries, readSummaryFile(loaded.logFile)),
       }
     } catch (err) {
       ledger = { ok: false, error: errorMessage(err) }

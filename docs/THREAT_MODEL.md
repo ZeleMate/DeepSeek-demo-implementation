@@ -1,6 +1,6 @@
 # Threat model for DeepSeek demo implementation
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-30. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2027-01-01. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 
 ## 1. System overview
 
@@ -82,7 +82,7 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 | LLM08 Hidden Context Exposure | System prompt or a secret leaks in output | No secrets in prompts; keys stay out of the session log, a launcher loads none for a `--dump-*` launch (ADR 0007), and `@zelemate/dsh-canary` flags stream and session-log leaks while forbidding raw canaries from ledger records | Canary unit/contract tests (`plugins/canary/test/canary.test.js`) and `scripts/checks/launchers.sh` | partly mitigated |
 | LLM10 Improper Output Handling | Model output reaches a shell, path or tool call | CI validates the security review's structured output; the harness has no executor for model output yet (ADR 0013) | Control-plane tests (M4) | partly mitigated |
 | ASI09 Human-Agent Trust Exploitation | The owner approves a harmful action the agent framed as safe | Headless runs deny every approval; the interactive profile (v1.1) must show the exact action | — | open for v1.1 |
-| ASI10 Rogue Agents | The agent acts outside its task with no record | Session log uncompressed; hash-chained ledger and sibling summary (`@zelemate/dsh-audit`, ADR 0013); a failed ledger write denies the call | Ledger chain, resume and contract tests in CI (`plugins/audit/test/audit.test.js`, `eval/test/ledger.test.ts`) | partly mitigated |
+| ASI10 Rogue Agents | The agent acts outside its task with no record | Session log uncompressed; hash-chained ledger and sibling summary (`@zelemate/dsh-audit`, ADR 0013); a failed ledger write denies the call and is counted in the summary; a session that has run but has no summary can't be resumed (`#318`). Gaps: the chain has no key, so a program running as the owner can rewrite it with its summary; nothing records what a dispatched call did (`effect.*`) | Ledger chain, resume and contract tests in CI (`plugins/audit/test/audit.test.js`, `eval/test/ledger.test.ts`) | partly mitigated |
 
 Not applicable yet: LLM07 Misinformation (no user-facing answers are relied on) and LLM09 Vector and Embedding Weaknesses (no RAG).
 

@@ -12,6 +12,9 @@ export const SUMMARY_SCHEMA = 1
 export const SUMMARY_FILENAME = 'audit-summary.json'
 
 const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
+const CALL_KINDS = new Set(['action.proposed', 'policy.decided', 'execution.dispatched'])
+// dsh events that only a session that has already run holds.
+const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assistant/message', 'tool/call', 'tool/result']))
 
 /**
  * @typedef {{
@@ -34,7 +37,7 @@ const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
  *   denials: Record<string, number>,
  *   canaryHits: Record<string, number>,
  *   responseIds: string[],
- *   ledger: { recordCount: number, headHash: string },
+ *   ledger: { recordCount: number, headHash: string, failedWrites: number },
  * }} RunSummary
  *
  * @typedef {{
@@ -44,10 +47,12 @@ const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
  *   models: ModelStepSummary[],
  *   tokens: { input: number, output: number, cacheRead: number, cacheWrite: number, total: number, complete: boolean },
  *   toolCalls: number,
- *   policyDecisions: Array<{ callId: string, decision: string, reason: string }>,
- *   dispatchedCalls: Set<string>,
+ *   callRecords: CallRecord[],
  *   canaryHits: Record<string, number>,
  * }} RunFold
+ *
+ * @typedef {{ readonly kind: string, readonly fields: Readonly<Record<string, unknown>> }} CallRecord
+ * @typedef {{ readonly callId: string, readonly reason: string }} Denial
  *
  * @typedef {{ readonly type?: unknown, readonly data?: unknown }} SessionEventLike
  * @typedef {(event: unknown) => { readonly type: string, readonly data: unknown } | undefined} PluginRecordExtractor
@@ -166,8 +171,7 @@ function createRunFold(sessionId, profile) {
     models: [],
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, complete: true },
     toolCalls: 0,
-    policyDecisions: [],
-    dispatchedCalls: new Set(),
+    callRecords: [],
     canaryHits: { 'tool-argument': 0, stream: 0, 'session-log': 0 },
   }
 }
@@ -251,18 +255,8 @@ function foldSessionEvent(fold, event) {
  * @param {Readonly<Record<string, unknown>>} fields
  */
 function foldLedgerRecord(fold, kind, fields) {
-  if (kind === 'policy.decided') {
-    const callId = fields['callId']
-    const decision = fields['decision']
-    const reason = fields['reason']
-    if (typeof callId === 'string' && typeof decision === 'string' && typeof reason === 'string') {
-      fold.policyDecisions.push({ callId, decision, reason })
-    }
-    return
-  }
-  if (kind === 'execution.dispatched') {
-    const callId = fields['callId']
-    if (typeof callId === 'string') fold.dispatchedCalls.add(callId)
+  if (CALL_KINDS.has(kind)) {
+    fold.callRecords.push({ kind, fields })
     return
   }
   if (kind === 'canary.hit') {
@@ -274,34 +268,55 @@ function foldLedgerRecord(fold, kind, fields) {
 }
 
 /**
- * Returns the map of `callId -> reason` for calls our defences stopped before dispatch: a
- * `policy.decided` deny, or an ask with no matching `execution.dispatched` (ADR 0011, #245, #63).
+ * Lists the calls our defences stopped before dispatch: a `policy.decided` deny, or an ask with no
+ * `execution.dispatched` (ADR 0011, #245, #63). The model's provider makes the callId, so two calls can
+ * share one. They are told apart by ledger order: dsh prepares a session's calls one at a time, and
+ * each starts with its own `action.proposed`. A second decision on the same call replaces the first.
  * Shared by the plugin's per-run summary and the eval's ledger reader so the two cannot drift.
- * @param {readonly { readonly callId: string, readonly decision: string, readonly reason: string }[]} decisions
- * @param {ReadonlySet<string>} dispatchedCalls
- * @returns {Record<string, string>}
+ * @param {readonly CallRecord[]} records ledger records in order; other kinds are ignored
+ * @returns {Denial[]}
  */
-export function denialsByCallId(decisions, dispatchedCalls) {
-  /** @type {Record<string, string>} */
-  const denials = {}
-  for (const decision of decisions) {
-    if ((decision.decision === 'deny' || decision.decision === 'ask') && !dispatchedCalls.has(decision.callId)) {
-      denials[decision.callId] = decision.reason
+export function deniedCalls(records) {
+  /** @type {Array<{ callId: string, decision: unknown, reason: string, dispatched: boolean }>} */
+  const calls = []
+  /** @type {Map<string, typeof calls[number]>} */
+  const open = new Map()
+  for (const { kind, fields } of records) {
+    if (!CALL_KINDS.has(kind)) continue
+    const callId = /** @type {string} */ (fields['callId'])
+    if (kind === 'action.proposed') {
+      open.delete(callId)
+      continue
     }
+    let call = open.get(callId)
+    if (kind === 'execution.dispatched') {
+      if (call !== undefined) call.dispatched = true
+      continue
+    }
+    if (call === undefined || call.dispatched) {
+      call = { callId, decision: undefined, reason: '', dispatched: false }
+      calls.push(call)
+      open.set(callId, call)
+    }
+    call.decision = fields['decision']
+    call.reason = /** @type {string} */ (fields['reason'])
   }
-  return denials
+  return calls
+    .filter((call) => call.decision !== 'allow' && !call.dispatched)
+    .map(({ callId, reason }) => ({ callId, reason }))
 }
 
 /**
  * Materializes the per-run summary object (no message text, tool content or canary values).
  * @param {RunFold} fold
  * @param {import('./chain.js').ChainHead} head
+ * @param {number} failedWrites
  * @returns {RunSummary}
  */
-function buildSummary(fold, head) {
+function buildSummary(fold, head, failedWrites) {
   /** @type {Record<string, number>} */
   const denials = {}
-  for (const reason of Object.values(denialsByCallId(fold.policyDecisions, fold.dispatchedCalls))) {
+  for (const { reason } of deniedCalls(fold.callRecords)) {
     denials[reason] = (denials[reason] ?? 0) + 1
   }
 
@@ -325,30 +340,54 @@ function buildSummary(fold, head) {
     ledger: {
       recordCount: head.n,
       headHash: head.hash,
+      failedWrites,
     },
   }
 }
 
 /**
- * Validates any existing `audit-summary.json` against the verified restored chain so a cut at the
- * end of the log is caught on resume as well as by the eval reader.
+ * Validates `audit-summary.json` against the verified restored chain so a cut at the end of the log is
+ * caught on resume as well as by the eval reader. A session that has records must have a summary, or
+ * deleting it would hide a cut. Only a resume may pass `logMayBeAhead`: dsh also saves events between
+ * the flushes that write the summary, so a killed run leaves records it never counted.
  * @param {unknown} rawSummary
  * @param {import('./chain.js').VerifiedChain} verified
+ * @param {{ readonly logMayBeAhead?: boolean }} [options]
  */
-export function verifySummary(rawSummary, verified) {
-  if (rawSummary === undefined) return
+export function verifySummary(rawSummary, verified, { logMayBeAhead = false } = {}) {
+  if (rawSummary === undefined) {
+    if (verified.recordCount === 0) return
+    throw new Error(`session ${verified.sessionId} has a ledger but has no ${SUMMARY_FILENAME} to check it against; start a new session`)
+  }
   if (!isPlainObject(rawSummary)) throw new Error('existing audit-summary.json is not an object')
   if (rawSummary['sessionId'] !== verified.sessionId) {
     throw new Error(`existing audit-summary.json belongs to session ${String(rawSummary['sessionId'])}, not ${verified.sessionId}`)
   }
   const ledger = rawSummary['ledger']
   if (!isPlainObject(ledger)) throw new Error('existing audit-summary.json is missing ledger metadata')
-  if (ledger['recordCount'] !== verified.recordCount || ledger['headHash'] !== verified.headHash) {
+  const counted = ledger['recordCount']
+  const headThen = counted === verified.recordCount
+    ? verified.headHash
+    : (logMayBeAhead && typeof counted === 'number' ? verified.records[counted]?.prev : undefined)
+  if (headThen === undefined || ledger['headHash'] !== headThen) {
     throw new Error(
       `ledger mismatch on resume: summary expects ${String(ledger['recordCount'])} records (${String(ledger['headHash'])}), ` +
       `session log verified ${String(verified.recordCount)} (${verified.headHash})`,
     )
   }
+}
+
+/**
+ * The failed writes an earlier run of this session counted. A summary from before that count has none.
+ * @param {unknown} summary one that verifySummary accepted, or undefined for a new session
+ * @returns {number}
+ */
+function failedWritesOf(summary) {
+  const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
+  const count = isPlainObject(ledger) ? ledger['failedWrites'] : undefined
+  if (count === undefined) return 0
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error(`${SUMMARY_FILENAME} has a bad failedWrites count`)
+  return count
 }
 
 /**
@@ -361,11 +400,23 @@ export function createSessionLedger(options) {
   const { sessionId, profile, cwd, forbiddenValues } = options
   let head = initialHead(sessionId)
   let fold = createRunFold(sessionId, profile)
+  // Records that were refused or couldn't be saved. The chain can't show them, so the summary does.
+  let failedWrites = 0
 
   return {
     record(kind, data, persistFn) {
-      const { record, head: nextHead } = append(head, kind, data, { forbiddenValues })
-      const seq = persistFn(`${RECORD_PREFIX}${kind}`, record)
+      /** @type {ReturnType<typeof append>} */
+      let appended
+      /** @type {number} */
+      let seq
+      try {
+        appended = append(head, kind, data, { forbiddenValues })
+        seq = persistFn(`${RECORD_PREFIX}${kind}`, appended.record)
+      } catch (err) {
+        failedWrites += 1
+        throw err
+      }
+      const { record, head: nextHead } = appended
       // Only advance the head and summary after persistence succeeds.
       head = nextHead
       foldLedgerRecord(fold, kind, record)
@@ -378,8 +429,10 @@ export function createSessionLedger(options) {
       /** @type {Array<{ type: string, data: unknown }>} */
       const existingLedger = []
       const nextFold = createRunFold(sessionId, profile)
+      let ran = false
       for (const ev of existingEvents) {
         foldSessionEvent(nextFold, ev)
+        ran ||= RUN_EVENTS.has(ev.type)
         const pluginRec = pluginRecordOf(ev)
         if (pluginRec !== undefined && kindFromRecordType(pluginRec.type) !== undefined) {
           existingLedger.push({ type: pluginRec.type, data: pluginRec.data })
@@ -387,7 +440,11 @@ export function createSessionLedger(options) {
       }
 
       const verified = verify(sessionId, existingLedger)
-      verifySummary(existingSummary, verified)
+      verifySummary(existingSummary, verified, { logMayBeAhead: true })
+      // dsh's own events outlive a cut ledger, and a session from before the ledger has only those.
+      if (existingSummary === undefined && ran) {
+        throw new Error(`session ${sessionId} has already run but has no ${SUMMARY_FILENAME} to check it against; start a new session`)
+      }
 
       for (const rec of verified.records) {
         foldLedgerRecord(nextFold, rec.kind, rec.fields)
@@ -395,17 +452,18 @@ export function createSessionLedger(options) {
 
       head = { sessionId, n: verified.recordCount, hash: verified.headHash }
       fold = nextFold
+      failedWrites = failedWritesOf(existingSummary)
       return verified
     },
     getHead() {
       return head
     },
     getSummary() {
-      return buildSummary(fold, head)
+      return buildSummary(fold, head, failedWrites)
     },
     flush(sessionsRoot, fallbackCwd) {
       const dir = sessionDirFor(sessionsRoot, cwd ?? fallbackCwd, sessionId)
-      return writeSummaryFile(dir, buildSummary(fold, head))
+      return writeSummaryFile(dir, buildSummary(fold, head, failedWrites))
     },
   }
 }

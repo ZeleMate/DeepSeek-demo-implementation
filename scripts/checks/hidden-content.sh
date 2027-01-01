@@ -14,7 +14,7 @@ GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null)
 export GIT_ATTR_SOURCE
 allow_comment='gitleaks'':allow' # split, so this line isn't one
 # "separate" compares a merge with each of its parents in turn, so what the merge itself added is checked too.
-log=(git log --diff-merges=separate --no-renames --no-ext-diff --no-textconv --no-color --format='commit %h')
+log=(git log --diff-merges=separate --root --no-renames --no-ext-diff --no-textconv --no-color --format='commit %h')
 
 # Fails closed: if git can't list the commits, nothing was checked.
 # In --numstat, git writes "-<tab>-<tab>path" for a file it can't show as text.

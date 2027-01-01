@@ -5,6 +5,8 @@
 # shellcheck disable=SC2016 # the jq filters are in single quotes, with jq's variables
 set -euo pipefail
 
+while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
+
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -34,7 +36,6 @@ GH
 chmod +x "$tmp/bin/gh"
 
 # A copy of the script and its inputs in a repo of its own, so apply mode has nothing real to touch.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 work=$tmp/work
 mkdir -p "$work/scripts" "$work/docs"
 cp "$repo/scripts/bootstrap-github.sh" "$work/scripts/"
@@ -93,6 +94,10 @@ drift "another included branch" '.[$ruleset].conditions.ref_name.include += ["re
   'conditions.ref_name.include has an extra refs/heads/x'
 drift "another merge method" '(.[$ruleset].rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods) += ["squash"]' \
   'rules lacks {"type":"pull_request"'
+drift "an extra merge_queue rule" '.[$ruleset].rules += [{type: "merge_queue", parameters: {merge_method: "SQUASH"}}]' \
+  'rules has an extra {"type":"merge_queue"'
+drift "a duplicate pull_request rule" '.[$ruleset].rules += [{type: "pull_request", parameters: {allowed_merge_methods: ["merge","squash"]}}]' \
+  'rules has an extra {"type":"pull_request"'
 drift "a missing rule" '.[$ruleset].rules |= map(select(.type != "non_fast_forward"))' 'rules lacks {"type":"non_fast_forward"}'
 drift "a disabled ruleset" '.[$ruleset].enforcement = "disabled"' 'enforcement = disabled'
 drift "a missing ruleset" '.["\($repo)/rulesets"] = []' 'missing: no item matching'

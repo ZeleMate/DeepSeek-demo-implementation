@@ -6,6 +6,9 @@
 set -euo pipefail
 
 [[ $# -gt 0 ]] || { echo "usage: secret-scan.sh <git log range>..."; exit 1; }
+if [[ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)" != "false" ]]; then
+  echo "secret-scan: refusing to scan a shallow repository (full history is required)"; exit 1
+fi
 # shellcheck source=scripts/checks/gitleaks-skips.sh
 source "$(dirname "$0")/gitleaks-skips.sh"
 # gitleaks reads git's diffs. The empty tree as the source of attributes, and no inline allow
@@ -16,13 +19,14 @@ flags=(--redact --no-banner --ignore-gitleaks-allow)
 
 status=0
 # "separate" compares a merge with each of its parents in turn, however many it has, so what the merge itself
-# added is scanned. Dismiss a finding in .gitleaksignore as file:rule:line, without the commit, or it
-# comes back with the next merge.
-gitleaks git "${flags[@]}" --log-opts="--diff-merges=separate $*" || status=1
+# added is scanned. Explicit --no-color/--no-textconv/--no-ext-diff/--no-renames/--root/--text prevent local
+# git config or .git/info/attributes from blinding the scan. Dismiss a finding in .gitleaksignore as
+# file:rule:line, without the commit, or it comes back with the next merge.
+gitleaks git "${flags[@]}" --log-opts="--diff-merges=separate --no-color --no-textconv --no-ext-diff --no-renames --root --text $*" || status=1
 
 # The files gitleaks skips by path are scanned as copies named after their blob, each version once.
 # Fails closed: if git can't list or read them, nothing was checked.
-if ! files=$(git -c core.quotePath=false log --diff-merges=separate --raw --no-abbrev --no-renames --format='commit %h' "$@" \
+if ! files=$(git -c core.quotePath=false log --diff-merges=separate --root --no-color --raw --no-abbrev --no-renames --format='commit %h' "$@" \
   | LC_ALL=C awk -F'\t' -v skips="$(tr '[:upper:]' '[:lower:]' <<<"$gitleaks_skips" | sed 's/\\/\\\\/g')" '
       /^commit / { commit = substr($0, 8); next }
       { path = $2; gsub(/^"|"$/, "", path) } # git quotes a name with a quote or a control character

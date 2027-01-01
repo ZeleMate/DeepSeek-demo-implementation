@@ -4,6 +4,9 @@
 # Usage: hooks.sh
 set -euo pipefail
 
+# Hooks set GIT_DIR/GIT_COMMON_DIR/GIT_WORK_TREE/etc.; clear every local git env var before any git call.
+while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
+
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 checks=$repo/scripts/checks
 tmp=$(mktemp -d)
@@ -44,9 +47,9 @@ done
 for path in .gitattributes a/.gitattributes; do
   expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
 done
-# Refused because gitleaks never looks at them.
-for path in logo.svg a/LOGO.SVG a.pdf a.xlsx font.woff2 package-lock.json a/pnpm-lock.yaml go.sum yarn.lock \
-  a/node_modules/x.js a/.gitleaks.toml gitleaks.toml vendor/github.com/x/y.go web/jquery-3.min.js \
+# Refused because gitleaks never looks at them, or wrong case for exact root exemptions.
+for path in logo.svg a/LOGO.SVG a.pdf a.xlsx font.woff2 package-lock.json a/pnpm-lock.yaml PNPM-LOCK.YAML go.sum yarn.lock \
+  a/node_modules/x.js a/.gitleaks.toml .GITLEAKS.TOML gitleaks.toml vendor/github.com/x/y.go web/jquery-3.min.js \
   venv/lib/x.py lib/python3.13/x.py a/x-1.2.dist-info/METADATA; do
   expect fail "forbidden-paths, $path" "$checks/forbidden-paths.sh" ok.txt "$path" </dev/null
 done
@@ -115,8 +118,6 @@ planted="token = ghp""_PLANTED7rK2mXq9Wb4TzN8vLc3HdY6sJf1Ga"
 null=0000000000000000000000000000000000000000
 work=$tmp/work
 mail=t@users.noreply.github.com
-# Hooks that set GIT_DIR must not point these commands at the real repo.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 g() {
   git -C "$work" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false -c core.hooksPath="$tmp/no-hooks" "$@"
 }
@@ -130,8 +131,26 @@ push() { # pass|fail, label, the ref line git sends
 }
 git init -q -b main "$work"
 git -C "$work" config log.diffMerges off # a user's own setting must not hide a merge from the checks
+git -C "$work" config color.ui always
+git -C "$work" config log.showRoot false
 commit a one
 base=$(g rev-parse HEAD)
+# Pushing a tag pointing directly to a blob (not a commit) must fail closed.
+blob_sha=$(printf '%s\n' "$planted" | git -C "$work" hash-object -w --stdin)
+push fail "a tag pointing to a blob" "refs/tags/blobtag $blob_sha refs/tags/blobtag $null"
+# A shallow clone must fail closed in secret-scan.sh.
+shallow=$tmp/shallow
+git clone -q --depth=1 "file://$work" "$shallow"
+expect fail "secret-scan, a shallow clone" env -C "$shallow" "$checks/secret-scan.sh" HEAD </dev/null
+# .git/info/attributes with -diff must not blind secret-scan.sh.
+attr_repo=$tmp/attr-repo
+git init -q -b main "$attr_repo"
+printf '* -diff\n' >>"$attr_repo/.git/info/attributes"
+printf '%s\n' "$planted" >"$attr_repo/secret.txt"
+git -C "$attr_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$attr_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm secret
+expect fail "secret-scan, .git/info/attributes -diff" env -C "$attr_repo" "$checks/secret-scan.sh" HEAD </dev/null
+no_value "secret-scan, .git/info/attributes -diff"
 g switch -qc topic
 commit b two
 commit a topic

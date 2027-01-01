@@ -29,8 +29,8 @@ for f in "$@"; do
     prototypes/*/out/*)
       echo "forbidden: $f (prototype run output)"; status=1 ;;
   esac
-  # The repo needs these two. secret-scan.sh scans them in every commit, and the rest of the history.
-  case "$f" in pnpm-lock.yaml | .gitleaks.toml) continue ;; esac
+  # The repo needs these two (exact lower-case names). secret-scan.sh scans them in every commit, and the rest of the history.
+  if [ "$f" = "pnpm-lock.yaml" ] || [ "$f" = ".gitleaks.toml" ]; then continue; fi
   if [[ "$f" =~ $gitleaks_skips ]]; then
     echo "forbidden: $f (gitleaks skips this kind of file, so a secret in it would go unseen)"; status=1
   fi

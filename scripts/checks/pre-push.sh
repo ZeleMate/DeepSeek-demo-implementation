@@ -15,6 +15,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     echo "push to main refused: open a PR instead"; status=1; continue
   fi
   [[ "$local_sha" = "$null_sha" ]] && continue # branch deletion: nothing to scan
+  if ! git cat-file -e "$local_sha^{commit}" 2>/dev/null; then
+    echo "push refused: $remote_ref does not point to a commit"; status=1; continue
+  fi
   if [[ "$remote_sha" = "$null_sha" ]] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
     log_opts="$local_sha --not --remotes" # new branch, or remote tip not fetched: commits no remote branch has yet
   else

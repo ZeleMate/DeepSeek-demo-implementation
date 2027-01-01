@@ -204,6 +204,9 @@ check() {
     mkdir -p "$root/$(dirname "$stray")"
     : >"$root/$stray"
     refuses "$launcher" "$root" "$stray exists" "a stray $stray"
+    rm "$root/$stray"
+    ln -s "$root/no-target" "$root/$stray"
+    refuses "$launcher" "$root" "$stray exists" "a link with no target at $stray"
   done
 
   for stray in AGENTS.md AGENTS.local.md CLAUDE.md CLAUDE.local.md .agents .dsh; do
@@ -211,6 +214,9 @@ check() {
     mkdir -p "$root/$workspace"
     : >"$root/$workspace/$stray"
     refuses "$launcher" "$root" "$workspace/$stray exists" "a stray $workspace/$stray"
+    rm "$root/$workspace/$stray"
+    ln -s "$root/no-target" "$root/$workspace/$stray"
+    refuses "$launcher" "$root" "$workspace/$stray exists" "a link with no target at $workspace/$stray"
   done
 
   # dsh never starts inside a git repo, where it would read the repo's files as its own (ADR 0009).
@@ -226,6 +232,40 @@ check() {
   root=$(fresh_root "$profile" "$home" "$bundle")
   printf -- '- id: x\n' >"$root/$home/cordis.patch.yml"
   refuses "$launcher" "$root" "must be exactly \[\]" "a non-empty home patch"
+  rm "$root/$home/cordis.patch.yml"
+  ln -s "$root/no-target" "$root/$home/cordis.patch.yml"
+  refuses "$launcher" "$root" "must be exactly \[\]" "a home patch that links to nothing"
+
+  # The profile holds our bundle's link and no other package (#318). First what `dsh plugin add` writes,
+  # with a link to another checkout, which must start.
+  local profile_dir package kind
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  profile_dir=$root/$home/profiles/$profile
+  add_dependency() {
+    node -e '
+      const fs = require("node:fs"), [file, kind, name, from] = process.argv.slice(1)
+      const manifest = JSON.parse(fs.readFileSync(file, "utf8"))
+      manifest[kind] = { ...manifest[kind], [name]: from }
+      fs.writeFileSync(file, JSON.stringify(manifest))
+    ' "$profile_dir/package.json" "$@"
+  }
+  add_dependency dependencies "$bundle" "link:/another/checkout/bundles/$profile"
+  mkdir -p "$profile_dir/node_modules/.pnpm" "$profile_dir/node_modules/@zelemate"
+  ln -s "/another/checkout/bundles/$profile" "$profile_dir/node_modules/$bundle"
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with its bundle linked: $out"
+  for package in @deepseek-ai/dsh-headless @zelemate/dsh-other other; do
+    mkdir -p "$profile_dir/node_modules/$package"
+    refuses "$launcher" "$root" "no package but our own bundle" "$package in the profile's node_modules"
+    rm -r "$profile_dir/node_modules/$package"
+  done
+  cp "$profile_dir/package.json" "$tmp/$profile-package.json"
+  for kind in dependencies optionalDependencies peerDependencies devDependencies; do
+    add_dependency "$kind" other 1.0.0
+    refuses "$launcher" "$root" "no package but our own bundle" "another package in the profile's $kind"
+    cp "$tmp/$profile-package.json" "$profile_dir/package.json"
+  done
+  add_dependency dependencies "$bundle" 1.0.0
+  refuses "$launcher" "$root" "no package but our own bundle" "our bundle's name on a registry version"
 
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
   refuses "$launcher" "$root" "refusing to start" "no bundle"
@@ -248,9 +288,10 @@ check() {
   local late
   for late in "$home/profiles/$profile/cordis.patch.yml|must be absent or exactly \[\]" \
     "$home/cordis.patch.yml|must be exactly \[\]" "$home/settings.yaml|settings.yaml exists" \
-    "$home/profiles/$profile/package.json|in that order; refusing to start"; do
+    "$home/profiles/$profile/package.json|in that order; refusing to start" \
+    "$home/profiles/$profile/node_modules/other/package.json|no package but our own bundle"; do
     root=$(fresh_root "$profile" "$home" "$bundle")
-    printf 'echo "- id: x" >"%s"\n' "$root/${late%%|*}" >"$tmp/stubs/boot-run"
+    printf 'mkdir -p "%s"; echo "{}" >"%s"\n' "$(dirname "$root/${late%%|*}")" "$root/${late%%|*}" >"$tmp/stubs/boot-run"
     refuses "$launcher" "$root" "${late#*|}" "${late%%|*} written during the startup check"
     compgen -G "$root/$workspace/run.*" >/dev/null && fail "$launcher left a run directory after ${late%%|*} changed"
   done
@@ -589,7 +630,13 @@ launch dsh-redteam "$root" >/dev/null 2>&1 || fail "dsh-redteam refused a built 
 # stands in for macOS's security tool, which the launcher calls by path.
 mv "$tmp/repo/bin/lib/launcher.sh" "$tmp/launcher.sh"
 sed "s#/usr/bin/security#$tmp/stubs/security#" "$tmp/launcher.sh" >"$tmp/repo/bin/lib/launcher.sh"
-printf '#!/bin/sh\necho stub-value\n' >"$tmp/stubs/security"
+# The launcher calls this one by path, so it notes by itself that it ran and whether it saw a key.
+printf '#!/bin/sh\nstubs=%s\n' "$tmp/stubs" >"$tmp/stubs/security"
+cat >>"$tmp/stubs/security" <<'EOF'
+echo security >>"$stubs/ran-helpers"
+[ -z "${OPENROUTER_API_KEY:-}${OPENAI_API_KEY:-}" ] || echo security >>"$stubs/saw-key"
+echo stub-value
+EOF
 chmod +x "$tmp/stubs/security"
 helper_path=
 keyed_job() {
@@ -612,10 +659,10 @@ for helper in $helpers; do
     "$helper" "$tmp/stubs" "$helper" "$tmp/stubs" "$real" >"$tmp/helpers/$helper"
   chmod +x "$tmp/helpers/$helper"
 done
-rm -f "$tmp/stubs/saw-key"
+rm -f "$tmp/stubs/saw-key" "$tmp/stubs/ran-helpers"
 out=$(helper_path=$tmp/helpers; keyed_job "a task") || fail "dsh-job did not start with wrapped helpers: $out"
 grep -qxF "OPENAI_API_KEY=stub-value" <<<"$out" || fail "dsh-job gave dsh no key with wrapped helpers"
-for helper in $helpers; do
+for helper in $helpers security; do
   grep -qxF "$helper" "$tmp/stubs/ran-helpers" || fail "the key check never saw $helper run"
 done
 if [[ -e "$tmp/stubs/saw-key" ]]; then

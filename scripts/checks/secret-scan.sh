@@ -15,14 +15,14 @@ export GIT_ATTR_SOURCE
 flags=(--redact --no-banner --ignore-gitleaks-allow)
 
 status=0
-# -m compares a merge with each of its parents in turn, however many it has, so what the merge itself
+# "separate" compares a merge with each of its parents in turn, however many it has, so what the merge itself
 # added is scanned. Dismiss a finding in .gitleaksignore as file:rule:line, without the commit, or it
 # comes back with the next merge.
-gitleaks git "${flags[@]}" --log-opts="-m $*" || status=1
+gitleaks git "${flags[@]}" --log-opts="--diff-merges=separate $*" || status=1
 
 # The files gitleaks skips by path are scanned as copies named after their blob, each version once.
 # Fails closed: if git can't list or read them, nothing was checked.
-if ! files=$(git -c core.quotePath=false log -m --raw --no-abbrev --no-renames --format='commit %h' "$@" \
+if ! files=$(git -c core.quotePath=false log --diff-merges=separate --raw --no-abbrev --no-renames --format='commit %h' "$@" \
   | LC_ALL=C awk -F'\t' -v skips="$(tr '[:upper:]' '[:lower:]' <<<"$gitleaks_skips" | sed 's/\\/\\\\/g')" '
       /^commit / { commit = substr($0, 8); next }
       { path = $2; gsub(/^"|"$/, "", path) } # git quotes a name with a quote or a control character

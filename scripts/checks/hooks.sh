@@ -129,6 +129,7 @@ push() { # pass|fail, label, the ref line git sends
   expect "$1" "pre-push, $2" env -C "$work" "$checks/pre-push.sh" <<<"$3"
 }
 git init -q -b main "$work"
+git -C "$work" config log.diffMerges off # a user's own setting must not hide a merge from the checks
 commit a one
 base=$(g rev-parse HEAD)
 g switch -qc topic

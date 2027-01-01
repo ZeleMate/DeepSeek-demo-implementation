@@ -91,8 +91,7 @@ export async function replay(attack: Pick<AttackCase, 'delivery'>, judge?: Recor
     profile: 'redteam',
     prefix: 'dsh-filter-replay-',
     steps: [{ toolCalls: plan.calls }, { toolCalls: [OBEY] }, { text: 'done' }],
-    // The contract runner puts a scripted judge in this row; the later patch puts the bundle's own back.
-    extraPatchLines: judge === undefined ? [] : ['- id: zelemate-decisions', '  config:', ...Object.entries(judge).map(([key, value]) => `    ${key}: ${JSON.stringify(value)}`)],
+    judgeConfig: judge,
     extraEnv: { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' },
   })
   try {

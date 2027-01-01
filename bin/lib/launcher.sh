@@ -102,6 +102,11 @@ read_flags() {
 # path is absolute, because dsh resolves a relative one against the workspace, not the caller's folder.
 check_overlay() {
   overlay_dir=$(cd "$repo/scripts/upgrade-check" 2>/dev/null && pwd -P) || overlay_dir=
+  # $(...) drops trailing newlines, so a path that holds one could compare as another folder (#318).
+  case $1 in
+    *"
+"*) overlay_dir= ;;
+  esac
   for name in $overlays; do
     case $1 in /*"/$name") ;; *) continue ;; esac
     if [ -n "$overlay_dir" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
@@ -170,6 +175,17 @@ check_disk() {
   # through this launcher, so none may exist: one left by an earlier run would apply (ADR 0007).
   for file in "$DSH_HOME/.env" "$DSH_HOME/.credentials.yaml" "$workspace_root/.env" "$workspace/.env"; do
     [ -e "$file" ] && refuse "$file exists; keys reach dsh only from the Keychain, through $me (ADR 0007)"
+  done
+
+  # dsh merges an old settings.yaml into the running profile and the profile's own patch, so it would
+  # outrank our bundle (#318). Settings go in the bundle, in a PR (ADR 0001).
+  if [ -e "$DSH_HOME/settings.yaml" ]; then
+    refuse "$DSH_HOME/settings.yaml exists; settings go in bundles/$profile, in a PR (ADR 0001)"
+  fi
+
+  # dsh's instruction and skill rows read these from its home. Both rows are off; this is the second lock.
+  for file in "$DSH_HOME/AGENTS.md" "$DSH_HOME/skills"; do
+    [ -e "$file" ] && refuse "$file exists; only our own bundles' instructions and skills load (ADR 0009, 0012)"
   done
 
   # The bundles turn off dsh's instruction and skill rows, but a file one run leaves here would
@@ -263,8 +279,12 @@ EOF
   fi
   has_bundle || "$dsh" plugin --profile "$profile" add "$bundle" >/dev/null || true
   has_bundle || refuse "the $profile profile in $profile_dir must list exactly dsh-base, dsh-headless and bundles/$profile, in that order; refusing to start (ADR 0003)"
-  # The profile's own patch is applied over our bundle and stays on disk, so one edited row would
-  # quietly undo a hardened one on every later run (ADR 0001, 0008).
+  check_profile_patch
+}
+
+# The profile's own patch is applied over our bundle and stays on disk, so one edited row would
+# quietly undo a hardened one on every later run (ADR 0001, 0008).
+check_profile_patch() {
   profile_patch=$profile_dir/cordis.patch.yml
   if [ -e "$profile_patch" ] || [ -L "$profile_patch" ]; then
     [ "$(cat "$profile_patch" 2>/dev/null)" = "[]" ] ||
@@ -282,7 +302,8 @@ has_bundle() {
 
 # Keys are exported here, never passed as arguments, which anyone can see in `ps`. A missing item
 # leaves the variable unset, and dsh fails the request with MISSING_CREDENTIAL. DSH_DEMO_NO_KEYS=1
-# skips the Keychain entirely (the upgrade check runs keyless).
+# skips the Keychain entirely (the upgrade check runs keyless). Called last, right before the final
+# dsh, because every program started after it inherits the keys (#318).
 export_keys() {
   for name in $keys; do
     unset "$name"
@@ -341,7 +362,7 @@ plant_canary() {
 # which only print config. eval/lib/dsh-output.ts reads the boot's output: it is the one reader of
 # what dsh prints, and the eval provider reads each attempt's stderr with it too, which also
 # catches a row that activated here but not in the real run. It runs with no environment beyond
-# PATH, so it never sees a key. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
+# PATH. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
 check_rows() {
   ! $dump || return 0
   # Keeps only the leading --patch overlays in this function's own arguments, in order.
@@ -455,12 +476,16 @@ launch() {
   ensure_profile
   # The startup check runs node with nothing but PATH, so it never sees a key. A version manager's
   # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
-  # here, before any key is exported, and the check runs that.
+  # here, and the check runs that.
   node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
-  # A dump prints the whole config and calls no model, so it never holds a key or canary it could print (ADR 0007).
-  $dump || export_keys
+  # A dump prints the whole config and calls no model, so it never holds a canary it could print (ADR 0007).
   generate_canary
+  # The startup check boots without keys. A row's activation doesn't depend on one, and a row that
+  # needed a key to start would stop the launch, not pass it.
   check_rows "$@"
+  # That boot ran dsh, which can write to its own home, so the disk is checked again (#318).
+  check_disk
+  check_profile_patch
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.
@@ -483,5 +508,7 @@ launch() {
     fi
   fi
 
+  # Keys come last, so no program the launcher runs above sees one. A dump never gets any (ADR 0007).
+  $dump || export_keys
   exec "$dsh" --profile "$profile" "$@"
 }

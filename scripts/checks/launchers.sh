@@ -42,12 +42,15 @@ cp "$repo"/scripts/upgrade-check/*.patch.yml "$overlays/"
 # it with what the pinned dsh printed for that boot (eval/test/fixtures/dsh/), and logs its
 # arguments to stubs/rows-args. stubs/inactive swaps in the stderr of a boot with an inactive row;
 # stubs/skipped swaps in that of a boot that skipped a bundle, stubs/no-runner makes the boot stop
-# short, and stubs/hang makes it wait, with its pid in stubs/boot-pid.
+# short, and stubs/hang makes it wait, with its pid in stubs/boot-pid. stubs/boot-run is a script the
+# boot runs, for a check that changes the disk while it runs. A boot that can see a key says so in stubs/saw-key.
 printf '#!/bin/sh\nstubs=%s\nfixtures=%s\n' "$tmp/stubs" "$repo/eval/test/fixtures/dsh" >"$tmp/repo/node_modules/.bin/dsh"
 cat >>"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
 for arg; do before=${last-}; last=$arg; done
 if [ "${before-} ${last-}" = "--json -" ]; then
   printf '%s\n' "$*" >>"$stubs/rows-args"
+  env | grep -q '_API_KEY=' && echo 'the startup boot' >>"$stubs/saw-key"
+  [ -e "$stubs/boot-run" ] && . "$stubs/boot-run"
   [ -e "$stubs/hang" ] && { echo $$ >"$stubs/boot-pid"; exec sleep 30; }
   [ -e "$stubs/no-runner" ] && { echo 'dsh: plugin tree failed to load' >&2; exit 1; }
   cat "$fixtures/boot.ndjson"
@@ -194,19 +197,31 @@ check() {
     fail "$launcher stopped with DSH_DEMO_NO_KEYS, but not at its guard: $out"
   fi
 
-  for stray in "$workspace/.env" "$home/.env" "$home/.credentials.yaml"; do
+  # settings.yaml: dsh merges it into the profile and writes it to the profile's own patch (#318).
+  for stray in "$workspace/.env" "$home/.env" "$home/.credentials.yaml" \
+    "$home/settings.yaml" "$home/AGENTS.md" "$home/skills"; do
     root=$(fresh_root "$profile" "$home" "$bundle")
     mkdir -p "$root/$(dirname "$stray")"
     : >"$root/$stray"
     refuses "$launcher" "$root" "$stray exists" "a stray $stray"
   done
 
-  for stray in AGENTS.md CLAUDE.local.md .agents; do
+  for stray in AGENTS.md AGENTS.local.md CLAUDE.md CLAUDE.local.md .agents .dsh; do
     root=$(fresh_root "$profile" "$home" "$bundle")
     mkdir -p "$root/$workspace"
     : >"$root/$workspace/$stray"
     refuses "$launcher" "$root" "$workspace/$stray exists" "a stray $workspace/$stray"
   done
+
+  # dsh never starts inside a git repo, where it would read the repo's files as its own (ADR 0009).
+  # The folder is a real repo, and the launch must work once it no longer is one.
+  root=$(fresh_root "$profile" "$home" "$bundle")
+  # A git hook runs this script with GIT_DIR set, which would point git init at this repo, so the
+  # environment is cleared.
+  env -i PATH="$PATH" HOME="$tmp" git init -q "$root"
+  refuses "$launcher" "$root" "is inside a git repo" "a workspace inside a git repo"
+  rm -rf "$root/.git"
+  out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start once its root was no git repo: $out"
 
   root=$(fresh_root "$profile" "$home" "$bundle")
   printf -- '- id: x\n' >"$root/$home/cordis.patch.yml"
@@ -227,6 +242,18 @@ check() {
   refuses "$launcher" "$root" "must be absent or exactly \[\]" "a profile patch that turns bash on"
   printf '[]\n' >"$root/$home/profiles/$profile/cordis.patch.yml"
   out=$(launch "$launcher" "$root" 2>&1) || fail "$launcher did not start with an empty profile patch: $out"
+
+  # dsh itself can write a patch or find a settings.yaml while the startup check boots it, after the
+  # first look at the disk. The launcher looks again before the real run (#318).
+  local late
+  for late in "$home/profiles/$profile/cordis.patch.yml|must be absent or exactly \[\]" \
+    "$home/cordis.patch.yml|must be exactly \[\]" "$home/settings.yaml|settings.yaml exists"; do
+    root=$(fresh_root "$profile" "$home" "$bundle")
+    printf 'echo "- id: x" >"%s"\n' "$root/${late%%|*}" >"$tmp/stubs/boot-run"
+    refuses "$launcher" "$root" "${late#*|}" "${late%%|*} written during the startup check"
+    compgen -G "$root/$workspace/run.*" >/dev/null && fail "$launcher left a run directory after ${late%%|*} changed"
+  done
+  rm "$tmp/stubs/boot-run"
 
   # Session logs and run directories are the owner's alone, also where an older launch made them.
   root=$(fresh_root "$profile" "$home" "$bundle")
@@ -340,6 +367,15 @@ check() {
     launch_args=(--dump-config --patch "$overlay")
     refuses "$launcher" "$root" "is not an overlay $launcher takes" "a dump with --patch $overlay"
   done
+  # A folder whose name ends in a newline: $(dirname) drops it, so the path would compare as the real one (#318).
+  local newline=$'\n'
+  mkdir "$overlays$newline"
+  cp "$overlays/ollama.patch.yml" "$overlays$newline/ollama.patch.yml"
+  launch_args=(--patch "$overlays$newline/ollama.patch.yml" "a task")
+  refuses "$launcher" "$root" "is not an overlay $launcher takes" "an overlay folder ending in a newline"
+  launch_args=("--patch=$overlays$newline/ollama.patch.yml" "a task")
+  refuses "$launcher" "$root" "is not an overlay $launcher takes" "--patch= with a folder ending in a newline"
+  rm -r "$overlays$newline"
   # A symlink with an allowed name, pointing out of the folder.
   mv "$overlays/ollama.patch.yml" "$tmp/ollama.patch.yml"
   ln -s "$tmp/elsewhere/ollama.patch.yml" "$overlays/ollama.patch.yml"
@@ -554,14 +590,36 @@ mv "$tmp/repo/bin/lib/launcher.sh" "$tmp/launcher.sh"
 sed "s#/usr/bin/security#$tmp/stubs/security#" "$tmp/launcher.sh" >"$tmp/repo/bin/lib/launcher.sh"
 printf '#!/bin/sh\necho stub-value\n' >"$tmp/stubs/security"
 chmod +x "$tmp/stubs/security"
+helper_path=
 keyed_job() {
-  env -i HOME="$HOME" USER=u PATH="$tmp/stubs:$PATH" DSH_DEMO_ROOT="$(fresh_root job home @zelemate/dsh-bundle-job)" \
-    "$tmp/repo/bin/dsh-job" "$@" 2>&1
+  env -i HOME="$HOME" USER=u PATH="${helper_path:+$helper_path:}$tmp/stubs:$PATH" \
+    DSH_DEMO_ROOT="$(fresh_root job home @zelemate/dsh-bundle-job)" "$tmp/repo/bin/dsh-job" "$@" 2>&1
 }
 out=$(keyed_job "a task") || fail "dsh-job did not start with a key: $out"
 for key in OPENROUTER_API_KEY OPENAI_API_KEY; do
   grep -qxF "$key=stub-value" <<<"$out" || fail "dsh-job did not export its Keychain key $key"
 done
+# The launcher finds its helper programs on the caller's PATH, so none may run with a key in its
+# environment, and neither may the startup check's boot: the keys are only for the final dsh (#318).
+# Each wrapper notes that it ran, so a helper the launcher stops using can't pass unseen.
+helpers="openssl mktemp mkdir mv rm chmod git node"
+mkdir "$tmp/helpers"
+for helper in $helpers; do
+  real=$(PATH="$tmp/stubs:$PATH" command -v "$helper")
+  # shellcheck disable=SC2016 # $@ is the wrapper's own, expanded when it runs
+  printf '#!/bin/sh\necho %s >>"%s/ran-helpers"\n[ -z "${OPENROUTER_API_KEY:-}${OPENAI_API_KEY:-}" ] || echo %s >>"%s/saw-key"\nexec "%s" "$@"\n' \
+    "$helper" "$tmp/stubs" "$helper" "$tmp/stubs" "$real" >"$tmp/helpers/$helper"
+  chmod +x "$tmp/helpers/$helper"
+done
+rm -f "$tmp/stubs/saw-key"
+out=$(helper_path=$tmp/helpers; keyed_job "a task") || fail "dsh-job did not start with wrapped helpers: $out"
+grep -qxF "OPENAI_API_KEY=stub-value" <<<"$out" || fail "dsh-job gave dsh no key with wrapped helpers"
+for helper in $helpers; do
+  grep -qxF "$helper" "$tmp/stubs/ran-helpers" || fail "the key check never saw $helper run"
+done
+if [[ -e "$tmp/stubs/saw-key" ]]; then
+  fail "a key reached something other than the final dsh: $(sort -u "$tmp/stubs/saw-key" | tr '\n' ' ')"
+fi
 for dump in --dump-config --dump-config-schema --dump-default-config; do
   out=$(keyed_job "$dump") || fail "dsh-job $dump did not start: $out"
   if grep -q stub-value <<<"$out"; then fail "dsh-job loaded its key for $dump"; fi

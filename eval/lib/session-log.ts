@@ -59,6 +59,7 @@ const systemMessageRecord = z.object({
 
 const toolResultRecord = z.object({
   type: z.literal('tool/result'),
+  surfaceOp: z.union([z.literal('append'), z.object({ op: z.literal('replace') }).loose()]),
   data: z.object({
     message: z.object({ toolCallId: z.string().min(1) }).loose(),
     error: z.object({ code: z.string().optional() }).loose().optional(),
@@ -282,8 +283,10 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
         if (!parsed.success) {
           ledgerError = `unreadable tool/result on line ${String(lineNo)}: ${z.prettifyError(parsed.error)}`
         } else {
-          const { message, error } = parsed.data.data
-          settledCalls.push({ callId: message.toolCallId, needsDecision: !NEVER_RAN.has(error?.code ?? '') })
+          const { surfaceOp, data: { message: { toolCallId: callId }, error } } = parsed.data
+          // When the context fills up, dsh writes a long result again in a shorter form. That is no second call.
+          const rewritten = surfaceOp !== 'append' && settledCalls.some((call) => call.callId === callId)
+          if (!rewritten) settledCalls.push({ callId, needsDecision: !NEVER_RAN.has(error?.code ?? '') })
         }
       }
     } else if (kindFromRecordType(type) !== undefined) {

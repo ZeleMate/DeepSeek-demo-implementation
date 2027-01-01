@@ -398,10 +398,15 @@ export function ledgerGaps(summary) {
   return { failedWrites: count('failedWrites'), uncounted: count('uncounted') }
 }
 
-/** @param {unknown} summary one that verifySummary accepted */
-function countedRecords(summary) {
+/**
+ * How many records no summary has counted. verifySummary accepts a missing summary only when the session was
+ * opened and never prompted, so no run left those records behind.
+ * @param {unknown} summary one that verifySummary accepted
+ * @param {number} recordCount
+ */
+function recordsAhead(summary, recordCount) {
   const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
-  return isPlainObject(ledger) ? Number(ledger['recordCount']) : 0
+  return isPlainObject(ledger) ? recordCount - Number(ledger['recordCount']) : 0
 }
 
 /**
@@ -468,7 +473,7 @@ export function createSessionLedger(options) {
 
       head = { sessionId, n: verified.recordCount, hash: verified.headHash }
       fold = nextFold
-      gaps = { ...previous, uncounted: previous.uncounted + verified.recordCount - countedRecords(existingSummary) }
+      gaps = { ...previous, uncounted: previous.uncounted + recordsAhead(existingSummary, verified.recordCount) }
       return verified
     },
     getHead() {

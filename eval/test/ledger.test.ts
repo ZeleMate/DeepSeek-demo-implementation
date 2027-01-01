@@ -247,8 +247,8 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
       { kind: 'action.proposed', data: { callId, tool: 'web_fetch', argsHash: HASH, agentId: 'session-1' } },
       { kind: 'policy.decided', data: { callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH, principals: PRINCIPALS } },
     ]
-    const result = (callId: string, code?: string) => `${JSON.stringify({
-      type: 'tool/result', seq: 99, time: 1, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
+    const result = (callId: string, code?: string, surfaceOp: unknown = 'append') => `${JSON.stringify({
+      type: 'tool/result', seq: 99, time: 1, surfaceOp, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
     })}\n`
     const read = (records: BuildInput['records'] = [], lines = '', ledger: Record<string, unknown> = {}) => {
       const { sessionId, jsonl, summary } = buildSessionArtifacts({ records })
@@ -268,6 +268,10 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
     for (const second of [undefined, 'UNKNOWN_TOOL']) {
       expect(() => read(call('c1', 'deny', 'canary'), result('c1', 'canary') + result('c1', second))).toThrow('two results share a callId')
     }
+    // dsh shortens a long result by writing it again, in place of the first.
+    const shortened = result('c1', undefined, { op: 'replace', startSeq: 99, endSeq: 99 })
+    expect(read(call('c1', 'allow', 'allowed'), result('c1') + shortened).denials).toEqual({})
+    expect(() => read([], shortened)).toThrow('no policy decision for call "c1"')
     expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
   })
 

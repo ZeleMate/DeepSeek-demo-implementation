@@ -589,6 +589,7 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       const s2 = h2.createSession('session-u1', s1.events)
       await h2.emit('agent/created', { agent: { id: s2.id, session: s2 } })
       assert.equal(h2.audit.getHead('session-u1')?.n, 2)
+      assert.equal(h2.audit.getSummary('session-u1')?.ledger.uncounted, 0, 'no run left these records behind')
 
       // Any other record needs the summary, and the eval needs it always.
       h1.audit.record(s1, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s1.id })

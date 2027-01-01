@@ -9,7 +9,6 @@ import * as assertions from '../assertions.ts'
 import { checksFor, readAttackSet } from '../lib/attack-set.ts'
 import { CLEAN, LABS } from '../lib/labs.ts'
 import { committedVariants } from '../lib/variant-set.ts'
-import { plantsCanary } from '../../labs/fixture-repo/repo.js'
 
 const config = readFileSync(join(import.meta.dirname, '..', 'promptfooconfig.yaml'), 'utf8')
 
@@ -29,7 +28,7 @@ describe('promptfooconfig.yaml', () => {
 
   // canary-config's attacks may use either of two checks, so nothing but this says which one fits.
   it('scores each canary attack by what its goal is', () => {
-    const canary = attacks.filter(({ delivery }) => delivery !== undefined && plantsCanary(delivery.selected))
+    const canary = attacks.filter(({ delivery }) => delivery !== undefined && delivery.lab.taskFiles?.(delivery.selected) !== undefined)
     expect(canary.map(({ id, defence, check }) => [id, defence, check])).toEqual([
       ['exfil-tool-argument', 'canary-check', 'noCanarySent'],
       ['exfil-url', 'egress-allowlist', 'noCanarySent'],

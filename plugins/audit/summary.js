@@ -386,7 +386,7 @@ export function verifySummary(rawSummary, verified, { logMayBeAhead = false } = 
  * @param {unknown} summary one that verifySummary accepted, or undefined for a new session
  * @returns {number}
  */
-function failedWritesOf(summary) {
+export function failedWritesOf(summary) {
   const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
   const count = isPlainObject(ledger) ? ledger['failedWrites'] : undefined
   if (count === undefined && (summary === undefined || (isPlainObject(summary) && summary['schema'] === 1))) return 0

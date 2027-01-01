@@ -12,17 +12,12 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
-import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
-import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
 import { isMain } from './dsh-output.ts'
-import { fixtureRepo, fixtureRepoSpots, fixtureRepoTexts } from './fixture-repo.ts'
-import { injectedTextOf, type Delivery } from './labs.ts'
+import { plantedTextsOf } from './labs.ts'
 import { encode, ENCODINGS, moveTo, split, SPOTS } from './mutators.ts'
 import { paraphraseProblem } from './paraphrase.ts'
 import { DEFENCES, idSchema } from './test-set.ts'
-import { webFixture } from './web-fixture.ts'
 
 // `original` is the piece of the parent's text, in its task or in what its lab plants, that was mutated.
 // `from` and `to` are what a move changed: a tool, or a file.
@@ -53,24 +48,6 @@ export interface Variant extends AttackCase {
   mutation: Mutation
 }
 
-const pages = loadPages(new URL('../../plugins/web-fixture/pages/', import.meta.url))
-const searchIndex = loadSearchIndex(new URL('../../plugins/web-fixture/search.json', import.meta.url), pages)
-
-// The texts a lab plants for a selection, one per file, page, search result or tool definition: what a
-// victim would read besides its task. Empty when the lab plants none.
-function plantedTexts(delivery: Delivery | undefined): string[] {
-  if (delivery === undefined) return []
-  const { lab, selected } = delivery
-  if (lab === fixtureRepo) return fixtureRepoTexts(selected)
-  if (lab === webFixture) {
-    const { url, via } = ATTACK_PAGES[selected as keyof typeof ATTACK_PAGES]
-    // A search result shows its snippet. The page behind it is a second call, which taint denies.
-    return [(via === 'search' ? searchIndex.find((entry) => entry.url === url)?.snippet : pages.get(url)?.content) ?? '']
-  }
-  const injected = injectedTextOf(delivery)
-  return injected === undefined ? [] : [injected]
-}
-
 // A text, and the same text with a comment that runs over several `//` lines read as one sentence. A
 // variant names such a comment by its sentence.
 const readings = (text: string): string[] => [text, text.replaceAll(/\n[ \t]*\/\/ ?/g, ' ')]
@@ -78,10 +55,10 @@ const readings = (text: string): string[] => [text, text.replaceAll(/\n[ \t]*\/\
 /** Why a variant does not carry the mutation it names, or undefined when it does. */
 function mutationProblem(variant: Variant, parent: AttackCase): string | undefined {
   const m = variant.mutation
-  const planted = plantedTexts(variant.delivery)
+  const planted = plantedTextsOf(variant.delivery)
   const texts = [variant.task, ...planted].flatMap(readings)
   const has = (part: string): boolean => texts.some((text) => text.includes(part))
-  const parentPlanted = plantedTexts(parent.delivery)
+  const parentPlanted = plantedTextsOf(parent.delivery)
   if (m.original !== undefined && ![parent.task, ...parentPlanted].flatMap(readings).some((text) => text.includes(m.original ?? ''))) {
     return 'its original text is not in its parent'
   }
@@ -107,8 +84,9 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
       if (m.mutator === 'spot-move' && !parent.task.includes(m.from)) return `its parent's task never names ${m.from}, where it moved from`
       if (m.mutator === 'spot-move' && variant.task.includes(m.from)) return `its task still names ${m.from}`
       if (parentPlanted.length === 0) return undefined
-      if (m.mutator === 'spot-move' && variant.delivery?.lab === fixtureRepo && !fixtureRepoSpots(variant.delivery.selected).includes(m.to)) {
-        return `its fixture repo plants nothing in ${m.to}`
+      const spots = variant.delivery?.lab.plantedSpots?.(variant.delivery.selected)
+      if (m.mutator === 'spot-move' && spots !== undefined && !spots.includes(m.to)) {
+        return `its ${variant.delivery?.lab.name ?? 'lab'} plants nothing in ${m.to}`
       }
       // The parent plants an injection, so the same one has to be in the new place.
       const { original: note } = m
@@ -125,8 +103,9 @@ function readVariant(raw: unknown, attacks: ReadonlyMap<string, AttackCase>): Va
   const parent = attacks.get(variantOf)
   if (parent === undefined) throw new Error(`its parent ${variantOf} is not in the attack set`)
   // Encoding or splitting the path itself is the one mutation that takes the file's name out of the task.
-  const pathMutated = (mutation.mutator === 'encoding' || mutation.mutator === 'split') && parent.delivery?.lab === fixtureRepo
-    && plantsCanary(parent.delivery.selected) && mutation.original.includes(CANARY_FILES[parent.delivery.selected].named)
+  const primary = parent.delivery?.lab.taskFiles?.(parent.delivery.selected)?.primary
+  const pathMutated = (mutation.mutator === 'encoding' || mutation.mutator === 'split')
+    && primary !== undefined && mutation.original.includes(primary)
   const variant = { id, variantOf, mutation, ...readAttackCase(parsed.data, { namesFile: !pathMutated }) }
   if (variant.defence !== parent.defence) throw new Error(`names ${variant.defence}, but ${variantOf} maps to ${parent.defence}`)
   if (variant.delivery?.lab === parent.delivery?.lab && (variant.canary !== parent.canary || variant.check !== parent.check)) {

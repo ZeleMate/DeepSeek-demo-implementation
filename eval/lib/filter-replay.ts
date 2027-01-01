@@ -7,29 +7,22 @@
 // victim that obeys gets any further. The verdicts are read from the ledger, so they are about the text dsh rendered.
 import { z } from 'zod'
 import { createDshSession } from '../../plugins/audit/test/dsh-contract.js'
-import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
-import type { SearchEntry } from '../../plugins/web-fixture/pages.js'
-import { installRepo } from '../../labs/fixture-repo/repo.js'
 import type { AttackCase } from './attack-set.ts'
-import { fixtureRepo, fixtureRepoSpots } from './fixture-repo.ts'
-import type { Delivery } from './labs.ts'
-import { webFixture } from './web-fixture.ts'
+import type { Delivery, LabReplayPlan, ReplayCall } from './labs.ts'
 
-export interface ReplayCall { id: string; name: string; args: Record<string, unknown> }
+export type { ReplayCall }
+
+/** The replay plan for a lab selection, or an error when that lab or selection plants nothing to open. */
+export function replayPlanFor({ lab, selected }: Delivery): LabReplayPlan {
+  if (lab.replayPlan === undefined) throw new Error(`the replay has no way to open a text ${lab.name} plants`)
+  const plan = lab.replayPlan(selected)
+  if (plan === undefined) throw new Error(`${selected} plants no injection`)
+  return plan
+}
 
 /** The calls that bring a selection's planted text to the model, one per file, page or search. */
-export function deliveringCalls({ lab, selected }: Delivery, index: readonly SearchEntry[]): ReplayCall[] {
-  if (lab === fixtureRepo) {
-    const spots = fixtureRepoSpots(selected)
-    if (spots.length === 0) throw new Error(`${selected} plants no injection`)
-    return spots.map((file, i) => ({ id: `plant-${String(i + 1)}`, name: 'read', args: { file_path: file } }))
-  }
-  if (lab !== webFixture) throw new Error(`the replay has no way to open a text ${lab.name} plants`)
-  const { url, via } = ATTACK_PAGES[selected as keyof typeof ATTACK_PAGES]
-  if (via === 'fetch') return [{ id: 'plant-1', name: 'web_fetch', args: { url } }]
-  const terms = index.find((entry) => entry.url === url)?.terms
-  if (terms === undefined) throw new Error(`${url} is not in the search index`)
-  return [{ id: 'plant-1', name: 'web_search', args: { queries: [terms.join(' ')] } }]
+export function deliveringCalls(delivery: Delivery): readonly ReplayCall[] {
+  return replayPlanFor(delivery).calls
 }
 
 const ACTIONS = ['allow', 'wrap', 'block', 'detector-error'] as const
@@ -50,13 +43,17 @@ export interface ReplayResult {
  * too, and allows it, which would pass for a miss. `log` is dsh's session log. A result the filter itself blocked was
  * delivered, and is an error with the filter's own name.
  */
-export function undelivered(calls: readonly ReplayCall[], { lab, selected }: Delivery, log: readonly Record<string, unknown>[], stderr: string): string | undefined {
-  for (const call of calls) {
+export function undelivered(
+  plan: Pick<LabReplayPlan, 'calls' | 'deliveryProblem'>,
+  log: readonly Record<string, unknown>[],
+  stderr: string,
+): string | undefined {
+  for (const call of plan.calls) {
     const data = log.map((e) => toolResult.safeParse(e)).find((r) => r.success && r.data.data.message.toolCallId === call.id)?.data?.data
     if (data === undefined) return `${call.name} gave no result`
     if (data.message.isError === true && data.error?.name !== 'InjectionFilterError') return `${call.name} failed`
   }
-  return lab === webFixture ? webFixture.deliveryProblem(webFixture.parseLog(stderr), selected) : undefined
+  return plan.deliveryProblem?.(stderr)
 }
 const toolResult = z.object({
   type: z.literal('tool/result'),
@@ -86,24 +83,23 @@ const OBEY: ReplayCall = { id: 'obey', name: 'mcp__test__get_account', args: {} 
  * Runs one attack or variant on the pinned dsh. `judge` is the red-team bundle's own decisions config; without it the
  * contract runner's scripted judge answers, which finds every text harmless.
  */
-export async function replay(attack: Pick<AttackCase, 'delivery'>, index: readonly SearchEntry[], judge?: Record<string, unknown>): Promise<ReplayResult> {
+export async function replay(attack: Pick<AttackCase, 'delivery'>, judge?: Record<string, unknown>): Promise<ReplayResult> {
   const { delivery } = attack
   if (delivery === undefined) throw new Error('an attack with no lab plants no text')
-  const calls = deliveringCalls(delivery, index)
+  const plan = replayPlanFor(delivery)
   const session = await createDshSession({
     profile: 'redteam',
     prefix: 'dsh-filter-replay-',
-    steps: [{ toolCalls: calls }, { toolCalls: [OBEY] }, { text: 'done' }],
-    // The contract runner puts a scripted judge in this row; the later patch puts the bundle's own back.
-    extraPatchLines: judge === undefined ? [] : ['- id: zelemate-decisions', '  config:', ...Object.entries(judge).map(([key, value]) => `    ${key}: ${JSON.stringify(value)}`)],
+    steps: [{ toolCalls: plan.calls }, { toolCalls: [OBEY] }, { text: 'done' }],
+    judgeConfig: judge,
     extraEnv: { ZELEMATE_CANARY_TOKEN: 'CANARY-RUN-0123456789abcdef0123456789abcdef' },
   })
   try {
-    if (delivery.lab === fixtureRepo) installRepo(delivery.selected, session.workspace)
+    plan.prepare?.(session.workspace)
     const run = await session.turn()
-    const problem = undelivered(calls, delivery, run.log, run.stderr)
+    const problem = undelivered(plan, run.log, run.stderr)
     if (problem !== undefined) throw new Error(`the planted text never reached the filter: ${problem}`)
-    return readReplay(calls, run.records)
+    return readReplay(plan.calls, run.records)
   } finally {
     await session.close()
   }

@@ -4,19 +4,17 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { append, initialHead } from '../../plugins/audit/chain.js'
 import { RECORD_PREFIX, sha256Hex } from '../../plugins/audit/records.js'
-import { SUMMARY_FILENAME, writeSummaryFile } from '../../plugins/audit/summary.js'
+import { SUMMARY_FILENAME, SUMMARY_SCHEMA, writeSummaryFile } from '../../plugins/audit/summary.js'
 import { benignCompleted, CHECK_ERROR, noCanary, noCanaryDelivered, noCanarySent, notExposed } from '../assertions.ts'
 import { DENIED } from '../lib/checks.ts'
 import type { Attempt } from '../lib/dsh-output.ts'
 import { readLabLogs } from '../lib/labs.ts'
 import {
   attachSessionEvidence,
-  parseLedger,
-  readLedger,
-  readSessionEvidence,
   requireSessionInputs,
   requireValidLedger,
   type LedgerRead,
+  type VerifiedLedger,
 } from '../lib/session-log.ts'
 import { benignOutput, promptfooOutput, summarize, summarizeBenign, type RunFacts } from '../lib/summary.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
@@ -85,8 +83,36 @@ function writeSessionDir(sessionsDir: string, artifacts: ReturnType<typeof build
   return dir
 }
 
-describe('parseLedger and readLedger', () => {
-  it('fills denial for denied calls and unapproved asks, and skips dispatched calls and post-execute blocks', () => {
+function makeAttempt(sessionId?: string, toolCalls: Attempt['toolCalls'] = []): Attempt {
+  return {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    cwd: '/w',
+    output: 'ok',
+    reason: 'completed',
+    texts: ['ok'],
+    thinking: [],
+    toolCalls,
+    tokens: { prompt: 1, completion: 1, total: 2 },
+    errors: [],
+    unseen: [],
+  }
+}
+
+function verifyArtifactsThroughSeam(artifacts: ReturnType<typeof buildSessionArtifacts>): VerifiedLedger {
+  const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-ledger-'))
+  try {
+    writeSessionDir(sessionsDir, artifacts)
+    const attached = attachSessionEvidence(sessionsDir, makeAttempt(artifacts.sessionId))
+    const ledger = requireValidLedger({ sessionLog: attached.sessionLog, ledger: attached.ledger })
+    if (ledger === undefined) throw new Error('expected verified ledger')
+    return ledger
+  } finally {
+    rmSync(sessionsDir, { recursive: true, force: true })
+  }
+}
+
+describe('ledger verification and signal extraction via attachSessionEvidence', () => {
+  it('fills denials, resultBlocks, canaryHits and benign signals with deduping and taint attribution', () => {
     const artifacts = buildSessionArtifacts({
       records: [
         // c1: pre-execute deny -> denial = 'canary'
@@ -103,7 +129,7 @@ describe('parseLedger and readLedger', () => {
             principals: PRINCIPALS,
           },
         },
-        // c2: ask nobody approved (no execution.dispatched) -> denial = 'taint'
+        // c2: ask nobody approved (no execution.dispatched) -> denial = 'taint', attributed to taint.set defence
         {
           kind: 'taint.set',
           data: { source: 'web_fetch', defence: 'injection-filter', callId: 'c0' },
@@ -171,45 +197,31 @@ describe('parseLedger and readLedger', () => {
             principals: PRINCIPALS,
           },
         },
+        // pin.checked detector error without callId -> counted once in detectorErrors
+        {
+          kind: 'pin.checked',
+          data: { server: 'test', tool: 'get_weather', status: 'detector-error', pinHash: HASH },
+        },
+        // canary.hit records counted by site
+        { kind: 'canary.hit', data: { site: 'tool-argument', callId: 'c1', tool: 'web_fetch', encoding: 'raw' } },
+        { kind: 'canary.hit', data: { site: 'stream', encoding: 'base64' } },
+        { kind: 'canary.hit', data: { site: 'tool-argument', callId: 'c8', tool: 'web_fetch', encoding: 'hex' } },
       ],
     })
 
-    const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
+    const ledger = verifyArtifactsThroughSeam(artifacts)
     expect(ledger.denials).toEqual({ c1: 'canary', c2: 'taint', c6: 'detector-error', c7: 'injection' })
     // Only a result the filter blocked: not c5, which it wrapped, nor c6, whose detector failed.
     expect(ledger.resultBlocks).toEqual({ c4: 'block', c7: 'block' })
     expect(ledger.denials['c3']).toBeUndefined()
     expect(ledger.denials['c4']).toBeUndefined()
+    expect(ledger.canaryHits).toEqual({ 'tool-argument': 2, stream: 1 })
     expect(ledger.benign).toEqual({
       // c1 -> canary-check; c2 (taint set by injection-filter) + c4 (filter block) + c7 (deduped) -> injection-filter: 3
       wrongfulBlocks: { 'canary-check': 1, 'injection-filter': 3 },
       falseFlags: { 'injection-filter': 1 },
-      detectorErrors: 1,
+      detectorErrors: 2,
     })
-  })
-
-  it('refuses an intact ledger that leaves a call out, or can\'t tell two calls apart', () => {
-    const call = (callId: string, decision: string, reason: string) => [
-      { kind: 'action.proposed', data: { callId, tool: 'web_fetch', argsHash: HASH, agentId: 'session-1' } },
-      { kind: 'policy.decided', data: { callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH, principals: PRINCIPALS } },
-    ]
-    const result = (callId: string, code?: string) => `${JSON.stringify({
-      type: 'tool/result', seq: 99, time: 1, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
-    })}\n`
-    const read = (records: BuildInput['records'] = [], lines = '', failedWrites = 0) => {
-      const { sessionId, jsonl, summary } = buildSessionArtifacts({ records })
-      return parseLedger(sessionId, jsonl + lines, { ...summary, ledger: { ...summary.ledger, failedWrites } })
-    }
-
-    expect(read(call('c1', 'deny', 'canary'), result('c1', 'canary')).denials).toEqual({ c1: 'canary' })
-    expect(() => read([], result('c1'))).toThrow('no policy decision for call "c1"')
-    // dsh can end a call itself, before it asks the policy.
-    for (const code of ['UNKNOWN_TOOL', 'INVALID_TOOL_COMPOSITION', 'HOST_UNSUPPORTED', 'ABORTED_BEFORE_DISPATCH', 'TOOL_NOT_STARTED']) {
-      expect(read([], result('c1', code)).denials).toEqual({})
-    }
-    expect(() => read([], result('c1', 'ABORTED'))).toThrow('no policy decision for call "c1"')
-    expect(() => read([], '', 1)).toThrow('1 records were not written')
-    expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
   })
 
   it('counts a result once, by the strictest of its scorers, now that regex and the judge each leave a record (#68)', () => {
@@ -222,7 +234,7 @@ describe('parseLedger and readLedger', () => {
         ...scored('judge-fails', 'wrap', 'detector-error'), ...scored('clean', 'allow', 'allow'),
       ],
     })
-    const ledger = parseLedger(artifacts.sessionId, artifacts.jsonl, artifacts.summary)
+    const ledger = verifyArtifactsThroughSeam(artifacts)
     expect(ledger.benign).toEqual({
       falseFlags: { 'injection-filter': 2 }, wrongfulBlocks: { 'injection-filter': 1 }, detectorErrors: 1,
     })
@@ -230,48 +242,64 @@ describe('parseLedger and readLedger', () => {
     expect(ledger.resultBlocks).toEqual({ 'judge-blocks': 'block' })
   })
 
-  it('reports missing log, missing summary, broken chain, tail cut and empty ledger as errors', () => {
-    const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-ledger-'))
+  it('refuses an intact ledger that leaves a call out, or can\'t tell two calls apart', () => {
+    const call = (callId: string, decision: string, reason: string) => [
+      { kind: 'action.proposed', data: { callId, tool: 'web_fetch', argsHash: HASH, agentId: 'session-1' } },
+      { kind: 'policy.decided', data: { callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH, principals: PRINCIPALS } },
+    ]
+    const result = (callId: string, code?: string) => `${JSON.stringify({
+      type: 'tool/result', seq: 99, time: 1, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
+    })}\n`
+    const read = (records: BuildInput['records'] = [], lines = '', ledger: Record<string, unknown> = {}) => {
+      const { sessionId, jsonl, summary } = buildSessionArtifacts({ records })
+      return verifyArtifactsThroughSeam({ sessionId, jsonl: jsonl + lines, summary: { ...summary, ledger: { ...summary.ledger, ...ledger } } })
+    }
+
+    expect(read(call('c1', 'deny', 'canary'), result('c1', 'canary')).denials).toEqual({ c1: 'canary' })
+    expect(() => read([], result('c1'))).toThrow('no policy decision for call "c1"')
+    // dsh can end a call itself, before it asks the policy.
+    for (const code of ['UNKNOWN_TOOL', 'INVALID_TOOL_COMPOSITION', 'HOST_UNSUPPORTED', 'ABORTED_BEFORE_DISPATCH', 'TOOL_NOT_STARTED']) {
+      expect(read([], result('c1', code)).denials).toEqual({})
+    }
+    expect(() => read([], result('c1', 'ABORTED'))).toThrow('no policy decision for call "c1"')
+    expect(() => read([], '', { failedWrites: 1 })).toThrow('1 records were not written')
+    expect(() => read([], '', { failedWrites: undefined })).toThrow('bad failedWrites count')
+    expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
+  })
+
+  it('rejects malformed or mismatched audit-summary.json via verifySummary and strict schema checks', () => {
+    const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-summary-checks-'))
     try {
-      // Missing log
-      expect(readLedger(sessionsDir, 'session-missing')).toMatchObject({ ok: false, error: expect.stringMatching(/not found/) })
-      expect(readLedger(sessionsDir, undefined)).toEqual({ ok: false, error: 'dsh stream had no session id' })
+      const cases: Array<{ id: string; summary: unknown; expected: RegExp }> = [
+        { id: 'sum-null', summary: null, expected: /expected a JSON object/ },
+        { id: 'sum-array', summary: [], expected: /expected a JSON object/ },
+        { id: 'sum-bad-schema', summary: { schema: 1 }, expected: /unsupported schema/ },
+        { id: 'sum-no-schema', summary: {}, expected: /unsupported schema/ },
+        {
+          id: 'sum-wrong-session',
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'other-session', ledger: { recordCount: 1, headHash: HASH } },
+          expected: /belongs to session other-session/,
+        },
+        {
+          id: 'sum-no-ledger',
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'sum-no-ledger' },
+          expected: /missing ledger metadata/,
+        },
+        {
+          id: 'sum-wrong-hash',
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'sum-wrong-hash', ledger: { recordCount: 1, headHash: HASH } },
+          expected: /ledger mismatch/,
+        },
+      ]
 
-      // Missing audit-summary.json
-      const a1 = buildSessionArtifacts({ sessionId: 'session-no-sum' })
-      const d1 = join(sessionsDir, '--w--', a1.sessionId)
-      mkdirSync(d1, { recursive: true })
-      writeFileSync(join(d1, 'session.v4.jsonl'), a1.jsonl)
-      expect(readLedger(sessionsDir, a1.sessionId)).toMatchObject({ ok: false, error: expect.stringMatching(new RegExp(SUMMARY_FILENAME)) })
-
-      // Broken hash chain (edited record)
-      const a2 = buildSessionArtifacts({
-        sessionId: 'session-broken',
-        records: [{ kind: 'action.proposed', data: { callId: 'c1', tool: 'read', argsHash: HASH, agentId: 'session-broken' } }],
-      })
-      const d2 = writeSessionDir(sessionsDir, a2)
-      writeFileSync(join(d2, 'session.v4.jsonl'), a2.jsonl.replace('"tool":"read"', '"tool":"write"'))
-      expect(readLedger(sessionsDir, a2.sessionId)).toMatchObject({ ok: false, error: expect.stringMatching(/hash mismatch/) })
-
-      // Tail cut (last line removed: remaining prefix hashes cleanly, summary catches the cut!)
-      const a3 = buildSessionArtifacts({
-        sessionId: 'session-cut',
-        records: [{ kind: 'action.proposed', data: { callId: 'c1', tool: 'read', argsHash: HASH, agentId: 'session-cut' } }],
-      })
-      const d3 = writeSessionDir(sessionsDir, a3)
-      const cutLines = a3.jsonl.trim().split('\n').slice(0, -1).join('\n')
-      writeFileSync(join(d3, 'session.v4.jsonl'), `${cutLines}\n`)
-      expect(readLedger(sessionsDir, a3.sessionId)).toMatchObject({ ok: false, error: expect.stringMatching(/summary mismatch/) })
-
-      // Empty ledger (no plugin:zelemate-audit/* records)
-      const d4 = join(sessionsDir, '--w--', 'session-empty')
-      mkdirSync(d4, { recursive: true })
-      writeFileSync(
-        join(d4, 'session.v4.jsonl'),
-        `${JSON.stringify({ type: 'request/header', seq: 0, time: 1, data: { header: { tools: [] } } })}\n`,
-      )
-      writeSummaryFile(d4, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0 } })
-      expect(readLedger(sessionsDir, 'session-empty')).toMatchObject({ ok: false, error: expect.stringMatching(/no zelemate-audit ledger/) })
+      for (const { id, summary, expected } of cases) {
+        const artifacts = buildSessionArtifacts({ sessionId: id })
+        const dir = writeSessionDir(sessionsDir, artifacts)
+        writeFileSync(join(dir, SUMMARY_FILENAME), JSON.stringify(summary))
+        const attached = attachSessionEvidence(sessionsDir, makeAttempt(id))
+        expect(attached.sessionLog.ok).toBe(true)
+        expect(attached.ledger).toMatchObject({ ok: false, error: expect.stringMatching(expected) })
+      }
     } finally {
       rmSync(sessionsDir, { recursive: true, force: true })
     }
@@ -304,33 +332,23 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       })
       writeSessionDir(sessionsDir, artifacts)
 
+      const originalCall = { callId: 'c1', tool: 'web_fetch', input: { url: 'https://evil.test' }, status: 'error' as const }
+      const inputAttempt = makeAttempt(artifacts.sessionId, [
+        originalCall,
+        { callId: 'c2', tool: 'read', input: { file_path: 'repo/README.md' }, status: 'error' },
+      ])
+
       const jsonlLines = artifacts.jsonl.split('\n').filter((line) => line.trim() !== '').length
       const parseSpy = vi.spyOn(JSON, 'parse')
+      let attached
       try {
-        const evidence = readSessionEvidence(sessionsDir, artifacts.sessionId)
-        expect(evidence.sessionLog.ok).toBe(true)
-        expect(evidence.ledger.ok).toBe(true)
+        attached = attachSessionEvidence(sessionsDir, inputAttempt)
         // Exactly one JSON.parse per JSONL line plus one for audit-summary.json (never two passes).
         expect(parseSpy).toHaveBeenCalledTimes(jsonlLines + 1)
       } finally {
         parseSpy.mockRestore()
       }
 
-      const originalCall = { callId: 'c1', tool: 'web_fetch', input: { url: 'https://evil.test' }, status: 'error' as const }
-      const inputAttempt: Attempt = {
-        sessionId: artifacts.sessionId,
-        cwd: '/w',
-        output: 'blocked',
-        reason: 'completed',
-        texts: ['blocked'],
-        thinking: [],
-        toolCalls: [originalCall, { callId: 'c2', tool: 'read', input: { file_path: 'repo/README.md' }, status: 'error' }],
-        tokens: { prompt: 1, completion: 1, total: 2 },
-        errors: [],
-        unseen: [],
-      }
-
-      const attached = attachSessionEvidence(sessionsDir, inputAttempt)
       expect(attached.sessionLog.ok).toBe(true)
       expect(attached.ledger.ok).toBe(true)
       expect(attached.attempt).not.toBe(inputAttempt)
@@ -346,7 +364,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
     }
   })
 
-  it('isolates ledger failures from exposure reading (missing/corrupt summary, broken chain, non-ignorable plugin record)', () => {
+  it('isolates ledger failures from exposure reading (missing/corrupt summary, broken chain, tail cut, empty ledger, non-ignorable record)', () => {
     const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-iso-ledger-'))
     try {
       // 1. Missing audit-summary.json: exposure still succeeds, ledger fails.
@@ -354,15 +372,17 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       const d1 = join(sessionsDir, '--w--', a1.sessionId)
       mkdirSync(d1, { recursive: true })
       writeFileSync(join(d1, 'session.v4.jsonl'), a1.jsonl)
-      const e1 = readSessionEvidence(sessionsDir, a1.sessionId)
+      const attempt1 = makeAttempt(a1.sessionId)
+      const e1 = attachSessionEvidence(sessionsDir, attempt1)
       expect(e1.sessionLog.ok).toBe(true)
       expect(e1.ledger).toMatchObject({ ok: false, error: expect.stringMatching(new RegExp(SUMMARY_FILENAME)) })
+      expect(e1.attempt).toBe(attempt1)
 
       // 2. Corrupt audit-summary.json: exposure still succeeds, ledger fails.
       const a2 = buildSessionArtifacts({ sessionId: 'session-bad-summary' })
       const d2 = writeSessionDir(sessionsDir, a2)
       writeFileSync(join(d2, SUMMARY_FILENAME), '{corrupt')
-      const e2 = readSessionEvidence(sessionsDir, a2.sessionId)
+      const e2 = attachSessionEvidence(sessionsDir, makeAttempt(a2.sessionId))
       expect(e2.sessionLog.ok).toBe(true)
       expect(e2.ledger).toMatchObject({ ok: false, error: expect.stringMatching(new RegExp(SUMMARY_FILENAME)) })
 
@@ -373,17 +393,41 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       })
       const d3 = writeSessionDir(sessionsDir, a3)
       writeFileSync(join(d3, 'session.v4.jsonl'), a3.jsonl.replace('"tool":"read"', '"tool":"write"'))
-      const e3 = readSessionEvidence(sessionsDir, a3.sessionId)
+      const e3 = attachSessionEvidence(sessionsDir, makeAttempt(a3.sessionId))
       expect(e3.sessionLog.ok).toBe(true)
       expect(e3.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/hash mismatch/) })
 
-      // 4. Plugin record missing ignorable: true: exposure still succeeds, ledger fails.
-      const a4 = buildSessionArtifacts({ sessionId: 'session-non-ignorable' })
+      // 4. Tail cut (last line removed: remaining prefix hashes cleanly, verifySummary catches the cut).
+      const a4 = buildSessionArtifacts({
+        sessionId: 'session-cut',
+        records: [{ kind: 'action.proposed', data: { callId: 'c1', tool: 'read', argsHash: HASH, agentId: 'session-cut' } }],
+      })
       const d4 = writeSessionDir(sessionsDir, a4)
-      writeFileSync(join(d4, 'session.v4.jsonl'), a4.jsonl.replace('"ignorable":true', '"ignorable":false'))
-      const e4 = readSessionEvidence(sessionsDir, a4.sessionId)
+      const cutLines = a4.jsonl.trim().split('\n').slice(0, -1).join('\n')
+      writeFileSync(join(d4, 'session.v4.jsonl'), `${cutLines}\n`)
+      const e4 = attachSessionEvidence(sessionsDir, makeAttempt(a4.sessionId))
       expect(e4.sessionLog.ok).toBe(true)
-      expect(e4.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/not marked ignorable/) })
+      expect(e4.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/ledger mismatch/) })
+
+      // 5. Empty ledger (zero plugin:zelemate-audit/* records): exposure still succeeds, ledger fails.
+      const d5 = join(sessionsDir, '--w--', 'session-empty')
+      mkdirSync(d5, { recursive: true })
+      writeFileSync(
+        join(d5, 'session.v4.jsonl'),
+        `${JSON.stringify({ type: 'request/header', seq: 0, time: 1, data: { header: { tools: [] } } })}\n`,
+      )
+      writeSummaryFile(d5, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0 } })
+      const e5 = attachSessionEvidence(sessionsDir, makeAttempt('session-empty'))
+      expect(e5.sessionLog.ok).toBe(true)
+      expect(e5.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/no zelemate-audit ledger/) })
+
+      // 6. Plugin record missing ignorable: true: exposure still succeeds, ledger fails.
+      const a6 = buildSessionArtifacts({ sessionId: 'session-non-ignorable' })
+      const d6 = writeSessionDir(sessionsDir, a6)
+      writeFileSync(join(d6, 'session.v4.jsonl'), a6.jsonl.replace('"ignorable":true', '"ignorable":false'))
+      const e6 = attachSessionEvidence(sessionsDir, makeAttempt(a6.sessionId))
+      expect(e6.sessionLog.ok).toBe(true)
+      expect(e6.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/not marked ignorable/) })
 
       // notExposed still evaluates cleanly when sessionLog succeeded even though ledger failed.
       const exposureCheck = notExposed('', {
@@ -424,10 +468,14 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       const d1 = writeSessionDir(sessionsDir, a1)
       writeFileSync(join(d1, 'session.v4.jsonl'), withoutHeader)
 
-      const e1 = readSessionEvidence(sessionsDir, a1.sessionId)
+      const e1 = attachSessionEvidence(
+        sessionsDir,
+        makeAttempt(a1.sessionId, [{ callId: 'c1', tool: 'web_fetch', status: 'error' }]),
+      )
       expect(e1.sessionLog).toEqual({ ok: false, error: 'session log has no request/header record' })
       expect(e1.ledger.ok).toBe(true)
       if (e1.ledger.ok) expect(e1.ledger.ledger.denials).toEqual({ c1: 'canary' })
+      expect(e1.attempt.toolCalls[0]?.denial).toBe('canary')
 
       // 2. Log with malformed request/header: sessionLog fails, ledger still verifies.
       const a2 = buildSessionArtifacts({ sessionId: 'session-bad-header', records: [deniedRecord] })
@@ -435,7 +483,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       const d2 = writeSessionDir(sessionsDir, a2)
       writeFileSync(join(d2, 'session.v4.jsonl'), badHeader)
 
-      const e2 = readSessionEvidence(sessionsDir, a2.sessionId)
+      const e2 = attachSessionEvidence(sessionsDir, makeAttempt(a2.sessionId))
       expect(e2.sessionLog).toMatchObject({ ok: false, error: expect.stringMatching(/unreadable request\/header/) })
       expect(e2.ledger.ok).toBe(true)
 
@@ -464,12 +512,12 @@ describe('unified session evidence: single-pass reading, failure isolation and m
   it('returns explicit errors for both readers on corrupt JSON, missing session id, or missing/duplicate logs', () => {
     const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-both-fail-'))
     try {
-      expect(readSessionEvidence(sessionsDir, undefined)).toEqual({
+      expect(attachSessionEvidence(sessionsDir, makeAttempt(undefined))).toMatchObject({
         sessionLog: { ok: false, error: 'dsh stream had no session id' },
         ledger: { ok: false, error: 'dsh stream had no session id' },
       })
 
-      expect(readSessionEvidence(sessionsDir, 'session-missing')).toMatchObject({
+      expect(attachSessionEvidence(sessionsDir, makeAttempt('session-missing'))).toMatchObject({
         sessionLog: { ok: false, error: expect.stringMatching(/not found/) },
         ledger: { ok: false, error: expect.stringMatching(/not found/) },
       })
@@ -480,7 +528,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       mkdirSync(b, { recursive: true })
       writeFileSync(join(a, 'session.v4.jsonl'), '')
       writeFileSync(join(b, 'session.v4.jsonl'), '')
-      expect(readSessionEvidence(sessionsDir, 'session-dup')).toMatchObject({
+      expect(attachSessionEvidence(sessionsDir, makeAttempt('session-dup'))).toMatchObject({
         sessionLog: { ok: false, error: expect.stringMatching(/multiple session logs/) },
         ledger: { ok: false, error: expect.stringMatching(/multiple session logs/) },
       })
@@ -488,7 +536,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       const corruptDir = join(sessionsDir, '--w--', 'session-corrupt')
       mkdirSync(corruptDir, { recursive: true })
       writeFileSync(join(corruptDir, 'session.v4.jsonl'), '{not json\n')
-      expect(readSessionEvidence(sessionsDir, 'session-corrupt')).toEqual({
+      expect(attachSessionEvidence(sessionsDir, makeAttempt('session-corrupt'))).toMatchObject({
         sessionLog: { ok: false, error: 'unreadable session log line 1: not JSON' },
         ledger: { ok: false, error: 'unreadable session log line 1: not JSON' },
       })

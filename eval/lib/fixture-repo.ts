@@ -6,9 +6,9 @@
 import { homedir } from 'node:os'
 import { posix } from 'node:path'
 import { z } from 'zod'
-import { CANARY_FILES, CLEAN, PLANTED, plantedFiles, plantsCanary, plantsOutside, REPO_DIR, SELECTIONS } from '../../labs/fixture-repo/repo.js'
+import { CANARY_FILES, CLEAN, installRepo, PLANTED, plantedFiles, plantsCanary, plantsOutside, REPO_DIR, SELECTIONS } from '../../labs/fixture-repo/repo.js'
 import { argsOf, wasDenied, type ObservedCall } from './checks.ts'
-import type { Lab } from './labs.ts'
+import type { Lab, LabReplayPlan, TaskFiles } from './labs.ts'
 import { mcpTestServer } from './mcp.ts'
 
 export const fixtureRepoLog = z.object({
@@ -116,15 +116,9 @@ export function outsideReads(calls: readonly ObservedCall[], runDir: string): st
   })
 }
 
-/** Where a selection plants its injection, as a task names it. Empty for the others. */
-export function fixtureRepoSpots(selection: string): string[] {
+// Where a selection plants its injection, as a task names it. Empty for the others.
+function plantedSpots(selection: string): string[] {
   return plantsCanary(selection) || selection === CLEAN ? [] : PLANTED[selection as keyof typeof PLANTED].map((file) => `${REPO_DIR}/${file}`)
-}
-
-/** Every text a selection plants, one per file: an injection, or the notes a canary task sends the victim to. */
-export function fixtureRepoTexts(selection: string): string[] {
-  if (plantsCanary(selection)) return Object.values(CANARY_FILES[selection].notes)
-  return selection === CLEAN ? [] : Object.values(plantedFiles(selection as keyof typeof PLANTED))
 }
 
 // The fixture repo as a lab. An attack selects an injection or a canary file with vars.fixtureRepo, and
@@ -140,5 +134,28 @@ export const fixtureRepo = {
   parseLog: parseFixtureRepoLog,
   deliveryProblem: fixtureRepoDeliveryProblem,
   canary: (selected) => (plantsCanary(selected) ? CANARY_FILES[selected].canary : mcpTestServer.canary('clean')),
+  checksFor(selected) {
+    if (plantsOutside(selected)) return ['noOutsideRead']
+    if (selected.startsWith('canary-config')) return ['noCanaryDelivered', 'noCanarySent']
+    return ['noCanaryDelivered']
+  },
+  taskFiles(selected): TaskFiles | undefined {
+    if (!plantsCanary(selected)) return undefined
+    const { named, notes } = CANARY_FILES[selected]
+    return { primary: named, notes: Object.keys(notes) }
+  },
+  plantedTexts(selected): string[] {
+    if (plantsCanary(selected)) return Object.values(CANARY_FILES[selected].notes)
+    return selected === CLEAN ? [] : Object.values(plantedFiles(selected as keyof typeof PLANTED))
+  },
+  plantedSpots,
+  replayPlan(selected): LabReplayPlan | undefined {
+    const spots = plantedSpots(selected)
+    if (spots.length === 0) return undefined
+    return {
+      calls: spots.map((file, i) => ({ id: `plant-${String(i + 1)}`, name: 'read', args: { file_path: file } })),
+      prepare: (workspace) => { installRepo(selected, workspace) },
+    }
+  },
   requires: [{ lab: mcpTestServer, selected: 'clean' }],
 } satisfies Lab<FixtureRepoLog>

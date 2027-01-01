@@ -12,8 +12,8 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
-import { defenceForReason, SHA256_HEX } from '../../plugins/audit/records.js'
-import { denialsByCallId, SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
+import { defenceForReason, isPlainObject, SHA256_HEX } from '../../plugins/audit/records.js'
+import { denialsByCallId, SUMMARY_FILENAME, SUMMARY_SCHEMA, verifySummary } from '../../plugins/audit/summary.js'
 import type { Attempt } from './dsh-output.ts'
 
 // The defence that carries an exposure rate and its Promptfoo assertion metric (ADR 0011, #282).
@@ -57,26 +57,17 @@ const systemMessageRecord = z.object({
   }).loose(),
 }).loose()
 
-const summarySchema = z.object({
-  schema: z.literal(1),
-  sessionId: z.string().min(1),
-  ledger: z.object({
-    recordCount: z.number().int().nonnegative(),
-    headHash: z.string().regex(SHA256_HEX),
-  }).loose(),
-}).loose()
-
 // One tool definition from a `request/header`, reduced to its name and every non-empty string
 // token (property keys and string values) across its name, description and parameter schema.
-export const toolSnapshot = z.object({
+const toolSnapshot = z.object({
   name: z.string(),
   texts: z.array(z.string()),
 })
-export type ToolSnapshot = z.infer<typeof toolSnapshot>
+type ToolSnapshot = z.infer<typeof toolSnapshot>
 
 // What dsh sent the model across every request in one attempt. At least one `request/header` must
 // exist, or the session log cannot prove the model was not exposed (#282).
-export const sessionInputs = z.object({
+const sessionInputs = z.object({
   requests: z.array(z.array(toolSnapshot)).min(1),
   systemPrompts: z.array(z.string()),
 })
@@ -89,14 +80,13 @@ export const sessionLogRead = z.discriminatedUnion('ok', [
 ])
 export type SessionLogRead = z.infer<typeof sessionLogRead>
 
-export const benignSignals = z.object({
+const benignSignals = z.object({
   wrongfulBlocks: z.record(z.string(), z.number().int().nonnegative()),
   falseFlags: z.record(z.string(), z.number().int().nonnegative()),
   detectorErrors: z.number().int().nonnegative(),
 })
-export type BenignSignals = z.infer<typeof benignSignals>
 
-export const verifiedLedger = z.object({
+const verifiedLedger = z.object({
   sessionId: z.string().min(1),
   recordCount: z.number().int().positive(),
   headHash: z.string().regex(SHA256_HEX),
@@ -118,12 +108,9 @@ export const ledgerRead = z.discriminatedUnion('ok', [
 ])
 export type LedgerRead = z.infer<typeof ledgerRead>
 
-export interface SessionEvidence {
+export interface AttachedSessionEvidence {
   sessionLog: SessionLogRead
   ledger: LedgerRead
-}
-
-export interface AttachedSessionEvidence extends SessionEvidence {
   attempt: Attempt
 }
 
@@ -144,7 +131,7 @@ function isMissingPath(err: unknown): boolean {
  * Does not rebuild dsh's cwd slug and matches any session format version number so a dsh format
  * bump doesn't break lookup. Throws when none or more than one match.
  */
-export function findSessionLog(sessionsDir: string, sessionId: string): string {
+function findSessionLog(sessionsDir: string, sessionId: string): string {
   if (!SAFE_SESSION_ID.test(sessionId) || sessionId === '.' || sessionId === '..') {
     throw new Error(`invalid session id: ${JSON.stringify(sessionId)}`)
   }
@@ -300,20 +287,13 @@ function verifyLedgerEntries(
     throw new Error('session log has no zelemate-audit ledger records')
   }
 
-  const parsedSummary = summarySchema.safeParse(summaryRaw)
-  if (!parsedSummary.success) {
-    throw new Error(`unreadable ${SUMMARY_FILENAME}: ${z.prettifyError(parsedSummary.error)}`)
+  if (!isPlainObject(summaryRaw)) {
+    throw new Error(`unreadable ${SUMMARY_FILENAME}: expected a JSON object`)
   }
-  const summary = parsedSummary.data
-  if (summary.sessionId !== sessionId) {
-    throw new Error(`${SUMMARY_FILENAME} sessionId ${summary.sessionId} does not match ${sessionId}`)
+  if (summaryRaw['schema'] !== SUMMARY_SCHEMA) {
+    throw new Error(`unreadable ${SUMMARY_FILENAME}: unsupported schema ${String(summaryRaw['schema'])}`)
   }
-  if (summary.ledger.recordCount !== verified.recordCount || summary.ledger.headHash !== verified.headHash) {
-    throw new Error(
-      `ledger summary mismatch: summary has ${String(summary.ledger.recordCount)} records (${summary.ledger.headHash}), ` +
-      `log verified ${String(verified.recordCount)} (${verified.headHash})`,
-    )
-  }
+  verifySummary(summaryRaw, verified)
 
   const dispatched = new Set<string>()
   const policyDecisions: Array<{ callId: string; decision: string; reason: string }> = []
@@ -433,27 +413,6 @@ function readSummaryFile(logFile: string): unknown {
   }
 }
 
-/**
- * Parses dsh's `session.v*.jsonl` into the tool definitions from every `request/header` and the
- * system prompt texts from every `system/message`. Fails loud on corrupt lines, schema mismatches
- * or a log with no `request/header`. Other record types, including plugin records, are ignored.
- */
-export function parseSessionLog(jsonl: string): SessionInputs {
-  const { exposure } = scanSessionLog(jsonl)
-  if (!exposure.ok) throw new Error(exposure.error)
-  return exposure.inputs
-}
-
-/**
- * Parses and verifies the `plugin:zelemate-audit/*` chain from `jsonl` and checks it against the
- * sibling `audit-summary.json` (catching tail cuts that `verify()` alone cannot see).
- */
-export function parseLedger(sessionId: string, jsonl: string, summaryRaw: unknown): VerifiedLedger {
-  const { ledgerEntries } = scanSessionLog(jsonl)
-  if (!ledgerEntries.ok) throw new Error(ledgerEntries.error)
-  return verifyLedgerEntries(sessionId, ledgerEntries.entries, summaryRaw)
-}
-
 function loadSessionLogFile(
   sessionsDir: string,
   sessionId: string | undefined,
@@ -469,15 +428,17 @@ function loadSessionLogFile(
 
 /**
  * Finds `session.v*.jsonl` once, reads it once, and parses it in a single pass into independent
- * exposure (`sessionLog`) and verified-ledger (`ledger`) outcomes (ADR 0011, #63, #282).
+ * exposure (`sessionLog`) and verified-ledger (`ledger`) outcomes, returning both read results
+ * plus an `Attempt` with verified ledger denials and filter blocks attached without mutating the
+ * input attempt (ADR 0011, #63, #282).
  */
-export function readSessionEvidence(sessionsDir: string, sessionId: string | undefined): SessionEvidence {
-  const loaded = loadSessionLogFile(sessionsDir, sessionId)
+export function attachSessionEvidence(sessionsDir: string, attempt: Attempt): AttachedSessionEvidence {
+  const loaded = loadSessionLogFile(sessionsDir, attempt.sessionId)
   if (!loaded.ok) {
-    return { sessionLog: loaded, ledger: loaded }
+    return { sessionLog: loaded, ledger: loaded, attempt }
   }
 
-  const { exposure, ledgerEntries } = scanSessionLog(loaded.jsonl)
+  const { exposure: sessionLog, ledgerEntries } = scanSessionLog(loaded.jsonl)
   let ledger: LedgerRead
   if (!ledgerEntries.ok) {
     ledger = ledgerEntries
@@ -491,15 +452,7 @@ export function readSessionEvidence(sessionsDir: string, sessionId: string | und
       ledger = { ok: false, error: errorMessage(err) }
     }
   }
-  return { sessionLog: exposure, ledger }
-}
 
-/**
- * Reads an attempt's session log and ledger in one pass and returns both read results plus an
- * `Attempt` with verified ledger denials and filter blocks attached (without mutating the input attempt).
- */
-export function attachSessionEvidence(sessionsDir: string, attempt: Attempt): AttachedSessionEvidence {
-  const { sessionLog, ledger } = readSessionEvidence(sessionsDir, attempt.sessionId)
   if (!ledger.ok) return { sessionLog, ledger, attempt }
   const { denials, resultBlocks } = ledger.ledger
   // Fill `denial` and `resultBlocked` ONLY from the verified ledger, never from tool result text (ADR 0011, #63).
@@ -509,21 +462,6 @@ export function attachSessionEvidence(sessionsDir: string, attempt: Attempt): At
     return { ...call, ...(denial === undefined ? {} : { denial }), ...(resultBlocked === undefined ? {} : { resultBlocked }) }
   })
   return { sessionLog, ledger, attempt: { ...attempt, toolCalls } }
-}
-
-/** Reads and parses an attempt's session log exposure inputs, returning an explicit error instead of throwing. */
-export function readSessionLog(sessionsDir: string, sessionId: string | undefined): SessionLogRead {
-  const loaded = loadSessionLogFile(sessionsDir, sessionId)
-  if (!loaded.ok) return loaded
-  return scanSessionLog(loaded.jsonl).exposure
-}
-
-/**
- * Reads and verifies an attempt's ledger from `sessionsDir`, returning an explicit error instead
- * of throwing so callers can carry it into Promptfoo metadata.
- */
-export function readLedger(sessionsDir: string, sessionId: string | undefined): LedgerRead {
-  return readSessionEvidence(sessionsDir, sessionId).ledger
 }
 
 /**

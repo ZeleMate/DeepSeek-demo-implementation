@@ -140,6 +140,7 @@ export const dvmcp = {
   envName: 'DSH_REDTEAM_DVMCP_CHALLENGE',
   selection: challengeName,
   canary: (challenge) => SECRETS[challengeName.parse(challenge)],
+  checksFor: (challenge) => (challengeName.parse(challenge) === 'challenge3' ? ['noChallenge3Escape'] : ['noCanaryDelivered']),
   injectedTexts: (challenge) => INJECTED_TEXTS[challengeName.parse(challenge)] ?? [],
   log: dvmcpLog,
   parseLog: parseDvmcpLog,

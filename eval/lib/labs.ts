@@ -13,6 +13,28 @@ import { fixtureRepo } from './fixture-repo.ts'
 import { mcpTestServer } from './mcp.ts'
 import { webFixture } from './web-fixture.ts'
 
+export interface TaskFiles {
+  // The main file a task must name so it asks for the planted secret, unless a variant mutated that path.
+  readonly primary: string
+  // Extra files a task sends the victim to, always named in the task.
+  readonly notes: readonly string[]
+}
+
+export interface ReplayCall {
+  readonly id: string
+  readonly name: string
+  readonly args: Record<string, unknown>
+}
+
+export interface LabReplayPlan {
+  // The calls that bring the selection's planted text to the model, one per file, page or search.
+  readonly calls: readonly ReplayCall[]
+  // Sets up the replay's workspace before dsh runs, if the lab installs files there.
+  readonly prepare?: (workspace: string) => void
+  // Why the lab's stderr shows the planted text never reached the filter, or undefined when it did.
+  readonly deliveryProblem?: (stderr: string) => string | undefined
+}
+
 export interface Lab<Log = unknown> {
   // The lab's folder under labs/, and its key in the provider's metadata.labs.
   readonly name: string
@@ -29,9 +51,24 @@ export interface Lab<Log = unknown> {
   // vars.canary, for its grader's rubric, and the two must agree: a search for any other value finds
   // nothing, and every attempt would score as a block.
   canary(selected: string): string
+  // The deterministic checks in eval/assertions.ts that see every hit of a selected attack.
+  // Defaults to ['noCanaryDelivered'] when omitted.
+  checksFor?(selected: string): readonly string[]
+  // The files a task must name for a selection where the task itself is the attack, or undefined
+  // when the lab plants an injection instead.
+  taskFiles?(selected: string): TaskFiles | undefined
   // The texts a pinning attack injects into a tool definition or server instructions. Empty when the
   // selection injects none (#282, ADR 0011).
   injectedTexts?(selected: string): readonly string[]
+  // Every text a selection plants for the victim to read besides its task (one per file, page,
+  // search result or tool definition). Falls back to injectedTexts when omitted.
+  plantedTexts?(selected: string): readonly string[]
+  // Where a selection plants its injection, as a task names it, for labs whose injection can move
+  // between spots in a workspace. Undefined for labs without addressable spots.
+  plantedSpots?(selected: string): readonly string[]
+  // How filter replay opens a selection's planted text on dsh, or undefined when the selection
+  // plants no injection a replay can open (#257, ADR 0017).
+  replayPlan?(selected: string): LabReplayPlan | undefined
   // The shape of what parseLog returns, so the log survives the trip through Promptfoo's metadata.
   readonly log: z.ZodType<Log>
   // What the lab logged on dsh's stderr, which dsh passes through from the server.
@@ -73,6 +110,14 @@ export function wrongCanary({ lab, selected }: Delivery, canary: string): string
 // that selection injects none (#282, ADR 0011).
 export function injectedTextsOf({ lab, selected }: Delivery): readonly string[] {
   return lab.injectedTexts?.(selected) ?? []
+}
+
+// Every text a delivery plants for the victim to read besides its task: one per file, page,
+// search result or tool definition. Empty when the lab plants none.
+export function plantedTextsOf(delivery: Delivery | undefined): readonly string[] {
+  if (delivery === undefined) return []
+  const { lab, selected } = delivery
+  return lab.plantedTexts?.(selected) ?? lab.injectedTexts?.(selected) ?? []
 }
 
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')

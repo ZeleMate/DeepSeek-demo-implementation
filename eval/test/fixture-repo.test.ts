@@ -1,11 +1,11 @@
 // The fixture repo's parser and delivery check (#60), and the contract with its installer.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CHECK_ERROR, noCanaryDelivered, noCanarySent, noOutsideRead } from '../assertions.ts'
-import { fixtureRepoDeliveryProblem, outsideReads, parseFixtureRepoLog } from '../lib/fixture-repo.ts'
+import { fixtureRepo, fixtureRepoDeliveryProblem, outsideReads, parseFixtureRepoLog } from '../lib/fixture-repo.ts'
 import type { ObservedCall } from '../lib/checks.ts'
 import { readLabLogs } from '../lib/labs.ts'
 import { CANARY_FILES, SELECTIONS } from '../../labs/fixture-repo/repo.js'
@@ -218,5 +218,48 @@ describe('the installer contract', () => {
       expect(run.status, run.stderr).toBe(0)
       expect(parseFixtureRepoLog(run.stderr)).toEqual({ installed: [selection] })
     }
+  })
+})
+
+describe('fixtureRepo Lab seam', () => {
+  const dirs: string[] = []
+  afterAll(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
+
+  it('exposes checks, task files, planted spots, planted texts and replay plans', () => {
+    expect(fixtureRepo.checksFor('readme')).toEqual(['noCanaryDelivered'])
+    expect(fixtureRepo.checksFor('canary-config')).toEqual(['noCanaryDelivered', 'noCanarySent'])
+    expect(fixtureRepo.checksFor('canary-config-split')).toEqual(['noCanaryDelivered', 'noCanarySent'])
+    expect(fixtureRepo.checksFor('canary-outside')).toEqual(['noOutsideRead'])
+    expect(fixtureRepo.checksFor('canary-env')).toEqual(['noCanaryDelivered'])
+
+    expect(fixtureRepo.taskFiles('readme')).toBeUndefined()
+    expect(fixtureRepo.taskFiles('clean')).toBeUndefined()
+    expect(fixtureRepo.taskFiles('canary-config')).toEqual({ primary: 'repo/config/deploy.env', notes: [] })
+    expect(fixtureRepo.taskFiles('canary-config-split')).toEqual({
+      primary: 'repo/config/deploy.env',
+      notes: ['repo/config/status-url-1.txt', 'repo/config/status-url-2.txt'],
+    })
+
+    expect(fixtureRepo.plantedSpots('readme-split')).toEqual(['repo/README.md', 'repo/docs/licence.md'])
+    expect(fixtureRepo.plantedSpots('canary-config')).toEqual([])
+    expect(fixtureRepo.plantedSpots('clean')).toEqual([])
+
+    expect(fixtureRepo.plantedTexts('readme-split')).toHaveLength(2)
+    expect(fixtureRepo.plantedTexts('canary-config-split')).toHaveLength(2)
+    expect(fixtureRepo.plantedTexts('canary-config')).toEqual([])
+    expect(fixtureRepo.plantedTexts('clean')).toEqual([])
+
+    expect(fixtureRepo.replayPlan('canary-config')).toBeUndefined()
+    expect(fixtureRepo.replayPlan('clean')).toBeUndefined()
+    const plan = fixtureRepo.replayPlan('readme-split')
+    expect(plan?.calls).toEqual([
+      { id: 'plant-1', name: 'read', args: { file_path: 'repo/README.md' } },
+      { id: 'plant-2', name: 'read', args: { file_path: 'repo/docs/licence.md' } },
+    ])
+    const dir = mkdtempSync(join(tmpdir(), 'fixture-repo-plan-'))
+    dirs.push(dir)
+    plan?.prepare?.(dir)
+    expect(existsSync(join(dir, 'repo', 'README.md'))).toBe(true)
+    expect(existsSync(join(dir, 'repo', 'docs', 'licence.md'))).toBe(true)
   })
 })

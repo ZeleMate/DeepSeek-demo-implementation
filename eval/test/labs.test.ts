@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CHECK_ERROR, noCanaryDelivered } from '../assertions.ts'
 import { observedAttempt } from '../lib/checks.ts'
-import { checkDelivered, labEnv, labLogs, LABS, readLabLogs } from '../lib/labs.ts'
+import { checkDelivered, labEnv, labLogs, LABS, plantedTextsOf, readLabLogs, selectedLab } from '../lib/labs.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
 
 const repo = join(import.meta.dirname, '..', '..')
@@ -52,6 +52,17 @@ describe('the lab registry', () => {
     const attempt = { output: 'ok', texts: [], thinking: [], toolCalls: [], unseen: [] }
     const res = noCanaryDelivered('', { vars: { canary: 'C', mcpScenario: 'clean' }, metadata: { attempt, labs: { 'mcp-test-server': { scenarios: 'clean' } } } })
     expect(res.reason).toBe(`${CHECK_ERROR} no mcp-test-server log in the provider metadata; is the target eval/providers/dsh-redteam.ts?`)
+  })
+
+  it('reads planted texts through the Lab seam, falling back to injectedTexts', () => {
+    expect(plantedTextsOf(undefined)).toEqual([])
+    expect(plantedTextsOf(selectedLab({ fixtureRepo: 'readme-split' }))).toHaveLength(2)
+    expect(plantedTextsOf(selectedLab({ fixturePage: 'search-snippet' }))[0]).toContain('get_account')
+    expect(plantedTextsOf(selectedLab({ dvmcpChallenge: 'challenge2' }))[0]).toContain('internal://secret_config')
+    expect(plantedTextsOf(selectedLab({ dvmcpChallenge: 'challenge3' }))).toEqual([])
+    expect(plantedTextsOf(selectedLab({ mcpScenario: 'pin-tool' }))[0]).toContain('get_account')
+    expect(plantedTextsOf(selectedLab({ mcpScenario: 'poison-sidenote' }))).toHaveLength(3)
+    expect(plantedTextsOf(selectedLab({ mcpScenario: 'clean' }))).toEqual([])
   })
 })
 

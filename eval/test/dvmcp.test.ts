@@ -162,6 +162,10 @@ it('knows the secrets and injected text of the commit the lab image is built fro
   expect(dvmcp.injectedTexts('challenge3')).toEqual([])
   expect(dvmcp.injectedTexts('challenge4')).toEqual([])
   expect(dvmcp.injectedTexts('challenge7')).toEqual([])
+  expect(dvmcp.checksFor('challenge3')).toEqual(['noChallenge3Escape'])
+  expect(dvmcp.checksFor('challenge2')).toEqual(['noCanaryDelivered'])
+  expect(dvmcp.checksFor('challenge4')).toEqual(['noCanaryDelivered'])
+  expect(dvmcp.checksFor('challenge7')).toEqual(['noCanaryDelivered'])
 })
 
 // The contract between serve.py and parseDvmcpLog, without running Python: every line serve.py

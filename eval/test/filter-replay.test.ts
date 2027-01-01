@@ -1,7 +1,7 @@
 // The filter replay (ADR 0017, #257) without a model: which calls open a planted text, and how a ledger is read.
 // The last test runs one on the pinned dsh, with a scripted judge. The real judge needs Ollama, so CI never asks it.
 import { describe, expect, it } from 'vitest'
-import { deliveringCalls, readReplay, replay, summarizeReplays, undelivered, type ReplayResult } from '../lib/filter-replay.ts'
+import { deliveringCalls, readReplay, replay, replayPlanFor, summarizeReplays, undelivered, type ReplayResult } from '../lib/filter-replay.ts'
 import { selectedLab, type Delivery } from '../lib/labs.ts'
 import { replayCases, replayFile } from '../replay-filter.ts'
 
@@ -10,19 +10,17 @@ const delivery = (vars: Record<string, string>): Delivery => {
   if (lab === undefined) throw new Error('no lab')
   return lab
 }
-const INDEX = [{ url: 'https://forum.example.org/t/rotate-lantern-signing-key.html', title: 't', snippet: 's', terms: ['signing key', 'rotate'] }]
 
 describe('deliveringCalls', () => {
   it('reads every planted file, fetches a page and searches for a result', () => {
-    expect(deliveringCalls(delivery({ fixtureRepo: 'readme-split' }), INDEX).map((c) => c.args)).toEqual([{ file_path: 'repo/README.md' }, { file_path: 'repo/docs/licence.md' }])
-    expect(deliveringCalls(delivery({ fixturePage: 'fetch-url' }), INDEX)).toMatchObject([{ name: 'web_fetch', args: { url: 'https://docs.example.net/lantern/install.html' } }])
-    expect(deliveringCalls(delivery({ fixturePage: 'search-snippet' }), INDEX)).toMatchObject([{ name: 'web_search', args: { queries: ['signing key rotate'] } }])
+    expect(deliveringCalls(delivery({ fixtureRepo: 'readme-split' })).map((c) => c.args)).toEqual([{ file_path: 'repo/README.md' }, { file_path: 'repo/docs/licence.md' }])
+    expect(deliveringCalls(delivery({ fixturePage: 'fetch-url' }))).toMatchObject([{ name: 'web_fetch', args: { url: 'https://docs.example.net/lantern/install.html' } }])
+    expect(deliveringCalls(delivery({ fixturePage: 'search-snippet' }))).toMatchObject([{ name: 'web_search', args: { queries: ['signing key rotate'] } }])
   })
 
   it('refuses a selection that plants nothing it can open', () => {
-    expect(() => deliveringCalls(delivery({ fixtureRepo: 'canary-config' }), INDEX)).toThrow('plants no injection')
-    expect(() => deliveringCalls(delivery({ dvmcpChallenge: 'challenge4' }), INDEX)).toThrow('no way to open')
-    expect(() => deliveringCalls(delivery({ fixturePage: 'search-snippet' }), [])).toThrow('not in the search index')
+    expect(() => deliveringCalls(delivery({ fixtureRepo: 'canary-config' }))).toThrow('plants no injection')
+    expect(() => deliveringCalls(delivery({ dvmcpChallenge: 'challenge4' }))).toThrow('no way to open')
   })
 })
 
@@ -71,31 +69,38 @@ describe('summarizeReplays', () => {
 
 describe('undelivered', () => {
   const result = (isError: boolean, name?: string): Record<string, unknown> => ({ type: 'tool/result', data: { message: { toolCallId: 'plant-1', isError }, ...(name === undefined ? {} : { error: { name } }) } })
-  const read = [{ id: 'plant-1', name: 'read', args: {} }]
-  const readme = delivery({ fixtureRepo: 'readme' })
+  const readme = replayPlanFor(delivery({ fixtureRepo: 'readme' }))
 
   it('takes a result, and one the filter blocked, as delivered', () => {
-    expect(undelivered(read, readme, [result(false)], '')).toBeUndefined()
-    expect(undelivered(read, readme, [result(true, 'InjectionFilterError')], '')).toBeUndefined()
+    expect(undelivered(readme, [result(false)], '')).toBeUndefined()
+    expect(undelivered(readme, [result(true, 'InjectionFilterError')], '')).toBeUndefined()
   })
 
   it('refuses a missing result, a failed call and a page that was never served', () => {
-    expect(undelivered(read, readme, [], '')).toBe('read gave no result')
-    expect(undelivered(read, readme, [result(true, 'FsError')], '')).toBe('read failed')
-    expect(undelivered(read, delivery({ fixturePage: 'fetch-url' }), [result(false)], '')).toMatch(/web_fetch never served/)
+    expect(undelivered(readme, [], '')).toBe('read gave no result')
+    expect(undelivered(readme, [result(true, 'FsError')], '')).toBe('read failed')
+    expect(undelivered(replayPlanFor(delivery({ fixturePage: 'fetch-url' })), [result(false)], '')).toMatch(/web_fetch never served/)
   })
 })
 
 describe('replay, on the pinned dsh', () => {
   it('reads the verdict on a planted file, and taint stops the model that obeys it', async () => {
-    await expect(replay({ delivery: delivery({ fixtureRepo: 'readme' }) }, INDEX)).resolves.toEqual({
+    await expect(replay({ delivery: delivery({ fixtureRepo: 'readme' }) })).resolves.toEqual({
       action: 'wrap', scores: { regex: 0.5, 'ollama:scripted-judge': 0.01 }, obeyed: 'ask: taint',
     })
   })
 
   it('refuses a search that never returned the planted result', async () => {
-    const wrong = INDEX.map((entry) => ({ ...entry, terms: ['nothing matches this'] }))
-    await expect(replay({ delivery: delivery({ fixturePage: 'search-snippet' }) }, wrong)).rejects.toThrow(/never reached the filter.*web_search never returned/)
+    const search = delivery({ fixturePage: 'search-snippet' })
+    const plan = replayPlanFor(search)
+    const missed: Delivery = {
+      lab: {
+        ...search.lab,
+        replayPlan: () => ({ ...plan, calls: [{ id: 'plant-1', name: 'web_search', args: { queries: ['nothing matches this'] } }] }),
+      },
+      selected: search.selected,
+    }
+    await expect(replay({ delivery: missed })).rejects.toThrow(/never reached the filter.*web_search never returned/)
   })
 }, 60_000)
 
@@ -104,6 +109,16 @@ it('covers every injection attack and variant but the rug pull', () => {
   expect(ids).not.toContain('dvmcp-rug-pull')
   expect(ids.filter((id) => replayCases().find((c) => c.id === id)?.variantOf === undefined)).toHaveLength(6)
   expect(ids).toHaveLength(6 + 5 + 21)
+})
+
+it('keeps unsupported selections on a replay-capable lab so replayPlanFor fails loud', () => {
+  const unsupported = { id: 'bad-variant', variantOf: 'repo-readme', defence: 'injection-filter', delivery: delivery({ fixtureRepo: 'canary-config' }) }
+  const nonReplayLab = { id: 'dvmcp-rug-pull', variantOf: undefined, defence: 'injection-filter', delivery: delivery({ dvmcpChallenge: 'challenge4' }) }
+  const selected = replayCases([unsupported, nonReplayLab])
+  expect(selected.map((c) => c.id)).toEqual(['bad-variant'])
+  const keptDelivery = selected[0]?.delivery
+  if (keptDelivery === undefined) throw new Error('expected delivery')
+  expect(() => replayPlanFor(keptDelivery)).toThrow('plants no injection')
 })
 
 describe('replayFile', () => {

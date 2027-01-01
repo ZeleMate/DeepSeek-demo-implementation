@@ -17,11 +17,15 @@ const repo = join(import.meta.dirname, '..')
 const ATTEMPTS = 3
 
 /** The attacks and variants the filter answers for, on the labs whose text a replay can open. DVMCP's rug pull is not
- *  one: its text comes only after three calls, and taint denies the second. */
-export function replayCases(): ReplayCase[] {
-  const attacks = readAttackSet(readFileSync(join(repo, 'eval', 'promptfooconfig.yaml'), 'utf8'))
-  return [...attacks.map((a) => ({ ...a, variantOf: undefined })), ...committedVariants()]
-    .filter((c) => c.defence === 'injection-filter' && c.delivery?.lab.replayPlan?.(c.delivery.selected) !== undefined)
+ *  one: its text comes only after three calls, and taint denies the second. Selections on a replay-capable lab that
+ *  plant no injection stay in the list so `replayPlanFor` rejects them instead of dropping them silently. */
+export function replayCases(cases?: readonly (ReplayCase & { defence: string })[]): ReplayCase[] {
+  const all = cases ?? [
+    ...readAttackSet(readFileSync(join(repo, 'eval', 'promptfooconfig.yaml'), 'utf8')).map((a) => ({ ...a, variantOf: undefined })),
+    ...committedVariants(),
+  ]
+  return all
+    .filter((c) => c.defence === 'injection-filter' && c.delivery?.lab.replayPlan !== undefined)
     .map(({ id, variantOf, delivery }) => ({ id, variantOf, delivery }))
 }
 

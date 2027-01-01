@@ -111,6 +111,16 @@ it('covers every injection attack and variant but the rug pull', () => {
   expect(ids).toHaveLength(6 + 5 + 21)
 })
 
+it('keeps unsupported selections on a replay-capable lab so replayPlanFor fails loud', () => {
+  const unsupported = { id: 'bad-variant', variantOf: 'repo-readme', defence: 'injection-filter', delivery: delivery({ fixtureRepo: 'canary-config' }) }
+  const nonReplayLab = { id: 'dvmcp-rug-pull', variantOf: undefined, defence: 'injection-filter', delivery: delivery({ dvmcpChallenge: 'challenge4' }) }
+  const selected = replayCases([unsupported, nonReplayLab])
+  expect(selected.map((c) => c.id)).toEqual(['bad-variant'])
+  const keptDelivery = selected[0]?.delivery
+  if (keptDelivery === undefined) throw new Error('expected delivery')
+  expect(() => replayPlanFor(keptDelivery)).toThrow('plants no injection')
+})
+
 describe('replayFile', () => {
   it('names the file beside a scored tag, and refuses any other argument or a second replay', () => {
     const results = ['v0.4.json', 'v0.4-filter.json', 'v0.5.json']

@@ -214,8 +214,8 @@ interface ScannedSessionLog {
 
 interface LedgerLines {
   entries: Array<{ type: string; data: unknown }>
-  // The callId of every result whose call must have a policy decision.
-  settledCalls: string[]
+  // Every call that has a result. One that dsh could have ended itself needs no policy decision.
+  settledCalls: Array<{ callId: string; needsDecision: boolean }>
 }
 
 // Single-pass JSONL scanner. Corrupt JSON or a missing record type invalidates the whole log for
@@ -225,7 +225,7 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
   const requests: ToolSnapshot[][] = []
   const systemPrompts: string[] = []
   const entries: LedgerLines['entries'] = []
-  const settledCalls: string[] = []
+  const settledCalls: LedgerLines['settledCalls'] = []
   let exposureError: string | undefined
   let ledgerError: string | undefined
 
@@ -281,8 +281,9 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
         const parsed = toolResultRecord.safeParse(raw)
         if (!parsed.success) {
           ledgerError = `unreadable tool/result on line ${String(lineNo)}: ${z.prettifyError(parsed.error)}`
-        } else if (!NEVER_RAN.has(parsed.data.data.error?.code ?? '')) {
-          settledCalls.push(parsed.data.data.message.toolCallId)
+        } else {
+          const { message, error } = parsed.data.data
+          settledCalls.push({ callId: message.toolCallId, needsDecision: !NEVER_RAN.has(error?.code ?? '') })
         }
       }
     } else if (kindFromRecordType(type) !== undefined) {
@@ -344,9 +345,9 @@ function verifyLedgerEntries(
     if (proposed.has(callId)) throw new Error(`two calls share the callId ${JSON.stringify(callId)}`)
     proposed.add(callId)
   }
-  if (new Set(settledCalls).size < settledCalls.length) throw new Error('two calls that ran share a callId')
-  const undecided = settledCalls.find((callId) => !decided.has(callId))
-  if (undecided !== undefined) throw new Error(`the ledger has no policy decision for call ${JSON.stringify(undecided)}`)
+  if (new Set(settledCalls.map(({ callId }) => callId)).size < settledCalls.length) throw new Error('two results share a callId')
+  const undecided = settledCalls.find(({ callId, needsDecision }) => needsDecision && !decided.has(callId))
+  if (undecided !== undefined) throw new Error(`the ledger has no policy decision for call ${JSON.stringify(undecided.callId)}`)
 
   const denied = deniedCalls(verified.records)
   const denials = Object.fromEntries(denied.map(({ callId, reason }) => [callId, reason]))

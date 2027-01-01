@@ -71,7 +71,7 @@ ADR 0003's audit plugin becomes the **ledger**. It writes `plugin:zelemate-audit
 - `execution.dispatched`
 - `effect.verified`, `effect.failed` or `effect.unknown`
 
-Each record carries the hash of the one before it, and the per-run JSON summary carries the head hash. A failed ledger write is a hard denial at the guard. The chain shows accidental and partial edits. It doesn't stop a program running as the same macOS user from rewriting the whole chain and its summary: the hash has no key, and the head is kept nowhere else.
+Each record carries the hash of the one before it, and the per-run JSON summary carries the head hash. A failed ledger write is a hard denial at the guard. The chain shows accidental and partial edits. It doesn't stop a program running as the same macOS user from rewriting the whole chain and its summary: the hash has no key, and the head is kept nowhere else. Whether to close that gap is open.
 
 ## Effects
 

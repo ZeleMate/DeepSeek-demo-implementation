@@ -265,7 +265,9 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
     expect(() => read([], '', { failedWrites: 1 })).toThrow('1 records were not written')
     expect(() => read([], '', { failedWrites: undefined })).toThrow('bad failedWrites count')
     expect(() => read([], '', { uncounted: 2 })).toThrow('2 ledger records come from a run that never counted them')
-    expect(() => read(call('c1', 'deny', 'canary'), result('c1', 'canary') + result('c1'))).toThrow('two calls that ran share a callId')
+    for (const second of [undefined, 'UNKNOWN_TOOL']) {
+      expect(() => read(call('c1', 'deny', 'canary'), result('c1', 'canary') + result('c1', second))).toThrow('two results share a callId')
+    }
     expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
   })
 

@@ -565,12 +565,13 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       const resumed = await resume(s1.events)
       assert.equal(resumed.getHead('session-c1')?.n, 3)
       assert.equal(resumed.getSummary('session-c1')?.ledger.failedWrites, 1, 'a resume keeps the count')
+      assert.equal(resumed.getSummary('session-c1')?.ledger.uncounted, 1, 'and says how many records no summary had counted')
       await assert.rejects(() => resume([]), /ledger mismatch on resume/)
 
       rmSync(join(sessionDirFor(sessionsRoot, s1.header.cwd, s1.id), SUMMARY_FILENAME))
       await assert.rejects(() => resume(s1.events), /has no audit-summary.json/)
       // The records cut away as well: dsh's own events still show that the session ran.
-      await assert.rejects(() => resume([{ type: 'tool/call', data: { callId: 'c1' } }]), /has no audit-summary.json/)
+      for (const type of ['step/start', 'tool/call']) await assert.rejects(() => resume([{ type, data: { callId: 'c1' } }]), /has no audit-summary.json/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -627,7 +628,8 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       assert.equal(onDisk(), 1, 'only what was in the log when the flush began')
       await tick()
       saves[1]?.reject(new Error('disk full'))
-      await assert.rejects(second, /disk full/)
+      // dsh fails the checkpoint for the session whose log it was. Another session's broken log must not stop this one.
+      await second
       assert.equal(onDisk(), 1, 'a log that failed to save leaves the summary behind it')
 
       const third = h.emit('session/flush', s)
@@ -667,6 +669,13 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
       await assert.rejects(() => resume({ ...saved, ledger: { ...ledger, failedWrites: -1 } }), /bad failedWrites count/)
       assert.equal(await resume({ ...saved, schema: 1, ledger }), 0, 'a summary from before the count has none')
       assert.equal(await resume(saved), 1)
+
+      // A record that comes after the session has closed must not replace the good summary.
+      writeSummaryFile(dir, saved)
+      await h.emit('session/disposed', s)
+      assert.throws(() => h.audit.record(s, 'taint.set', { source: 'read', defence: 'taint' }), /has no open ledger/)
+      await new Promise((resolve) => { setImmediate(resolve) })
+      assert.deepEqual(readSummaryFile(dir), saved)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -813,12 +822,12 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.equal(run1.summary.toolCalls, 1)
       assert.deepEqual(run1.summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
       assert.equal(run1.summary.tokens.total, 75)
-      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash, failedWrites: 0 })
+      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash, failedWrites: 0, uncounted: 0 })
 
       // Resume the valid session: chain continues from n=4 cleanly.
       const run2 = await session.resume('Second turn.')
       assert.equal(run2.verified.recordCount, 5)
-      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash, failedWrites: 0 })
+      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash, failedWrites: 0, uncounted: 0 })
 
       // Tamper with a ledger record in the session log: resuming MUST fail!
       const original = readFileSync(run1.logFile, 'utf8')

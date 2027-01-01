@@ -8,14 +8,14 @@ import { join } from 'node:path'
 import { append, initialHead, kindFromRecordType, verify } from './chain.js'
 import { isPlainObject, RECORD_PREFIX } from './records.js'
 
-// 2 added `ledger.failedWrites` (#318).
+// 2 added `ledger.failedWrites` and `ledger.uncounted` (#318).
 export const SUMMARY_SCHEMA = 2
 export const SUMMARY_FILENAME = 'audit-summary.json'
 
 const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
 const CALL_KINDS = new Set(['action.proposed', 'policy.decided', 'execution.dispatched'])
 // dsh events that only a session that has already run holds.
-const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assistant/message', 'tool/call', 'tool/result']))
+const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['step/start', 'request/header', 'assistant/message', 'tool/call', 'tool/result']))
 
 /**
  * @typedef {{
@@ -38,7 +38,7 @@ const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assista
  *   denials: Record<string, number>,
  *   canaryHits: Record<string, number>,
  *   responseIds: string[],
- *   ledger: { recordCount: number, headHash: string, failedWrites: number },
+ *   ledger: { recordCount: number, headHash: string, failedWrites: number, uncounted: number },
  * }} RunSummary
  *
  * @typedef {{
@@ -79,7 +79,7 @@ const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assista
  *   ): import('./chain.js').VerifiedChain,
  *   getHead(): import('./chain.js').ChainHead,
  *   getSummary(): RunSummary,
- *   flush(sessionsRoot: string, fallbackCwd?: string | undefined, logSaved?: () => Promise<unknown>): Promise<string>,
+ *   flush(sessionsRoot: string, fallbackCwd?: string | undefined, logSaved?: () => Promise<boolean>): Promise<string | undefined>,
  * }} SessionLedger
  */
 
@@ -311,10 +311,10 @@ export function deniedCalls(records) {
  * Materializes the per-run summary object (no message text, tool content or canary values).
  * @param {RunFold} fold
  * @param {import('./chain.js').ChainHead} head
- * @param {number} failedWrites
+ * @param {{ readonly failedWrites: number, readonly uncounted: number }} gaps
  * @returns {RunSummary}
  */
-function buildSummary(fold, head, failedWrites) {
+function buildSummary(fold, head, gaps) {
   /** @type {Record<string, number>} */
   const denials = {}
   for (const { reason } of deniedCalls(fold.callRecords)) {
@@ -341,7 +341,7 @@ function buildSummary(fold, head, failedWrites) {
     ledger: {
       recordCount: head.n,
       headHash: head.hash,
-      failedWrites,
+      ...gaps,
     },
   }
 }
@@ -381,17 +381,27 @@ export function verifySummary(rawSummary, verified, { logMayBeAhead = false } = 
 }
 
 /**
- * The failed writes an earlier run of this session counted. Only a summary from before schema 2 may
- * have no count.
+ * What the chain can't show about its own gaps: `failedWrites`, the records that were refused or couldn't be
+ * saved, and `uncounted`, the records a resume found in the log that no summary had counted. Only a summary from
+ * before schema 2 may lack them.
  * @param {unknown} summary one that verifySummary accepted, or undefined for a new session
- * @returns {number}
+ * @returns {{ failedWrites: number, uncounted: number }}
  */
-export function failedWritesOf(summary) {
+export function ledgerGaps(summary) {
+  if (summary === undefined || (isPlainObject(summary) && summary['schema'] === 1)) return { failedWrites: 0, uncounted: 0 }
   const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
-  const count = isPlainObject(ledger) ? ledger['failedWrites'] : undefined
-  if (count === undefined && (summary === undefined || (isPlainObject(summary) && summary['schema'] === 1))) return 0
-  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error(`${SUMMARY_FILENAME} has a bad failedWrites count`)
-  return count
+  const count = (/** @type {string} */ field) => {
+    const value = isPlainObject(ledger) ? ledger[field] : undefined
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${SUMMARY_FILENAME} has a bad ${field} count`)
+    return value
+  }
+  return { failedWrites: count('failedWrites'), uncounted: count('uncounted') }
+}
+
+/** @param {unknown} summary one that verifySummary accepted */
+function countedRecords(summary) {
+  const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
+  return isPlainObject(ledger) ? Number(ledger['recordCount']) : 0
 }
 
 /**
@@ -404,8 +414,7 @@ export function createSessionLedger(options) {
   const { sessionId, profile, cwd, forbiddenValues } = options
   let head = initialHead(sessionId)
   let fold = createRunFold(sessionId, profile)
-  // Records that were refused or couldn't be saved. The chain can't show them, so the summary does.
-  let failedWrites = 0
+  let gaps = ledgerGaps(undefined)
   /** @type {Promise<unknown>} */
   let lastFlush = Promise.resolve()
 
@@ -419,7 +428,7 @@ export function createSessionLedger(options) {
         appended = append(head, kind, data, { forbiddenValues })
         seq = persistFn(`${RECORD_PREFIX}${kind}`, appended.record)
       } catch (err) {
-        failedWrites += 1
+        gaps = { ...gaps, failedWrites: gaps.failedWrites + 1 }
         throw err
       }
       const { record, head: nextHead } = appended
@@ -452,29 +461,29 @@ export function createSessionLedger(options) {
         throw new Error(`session ${sessionId} has already run but has no ${SUMMARY_FILENAME} to check it against; start a new session`)
       }
 
+      const previous = ledgerGaps(existingSummary)
       for (const rec of verified.records) {
         foldLedgerRecord(nextFold, rec.kind, rec.fields)
       }
 
       head = { sessionId, n: verified.recordCount, hash: verified.headHash }
       fold = nextFold
-      failedWrites = failedWritesOf(existingSummary)
+      gaps = { ...previous, uncounted: previous.uncounted + verified.recordCount - countedRecords(existingSummary) }
       return verified
     },
     getHead() {
       return head
     },
     getSummary() {
-      return buildSummary(fold, head, failedWrites)
+      return buildSummary(fold, head, gaps)
     },
     // The log goes to disk first. A summary ahead of its log looks like a cut log, so a run killed
     // between the two could never be resumed. One flush at a time, so an older summary never lands last.
-    flush(sessionsRoot, fallbackCwd, logSaved = async () => {}) {
+    flush(sessionsRoot, fallbackCwd, logSaved = async () => true) {
       const dir = sessionDirFor(sessionsRoot, cwd ?? fallbackCwd, sessionId)
       const flushed = lastFlush.then(async () => {
-        const summary = buildSummary(fold, head, failedWrites)
-        await logSaved()
-        return writeSummaryFile(dir, summary)
+        const summary = buildSummary(fold, head, gaps)
+        return await logSaved() ? writeSummaryFile(dir, summary) : undefined
       })
       lastFlush = flushed.catch(() => {})
       return flushed
@@ -492,7 +501,8 @@ export function writeSummaryFile(dir, summary) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const target = join(dir, SUMMARY_FILENAME)
   const tmp = join(dir, `.${SUMMARY_FILENAME}.${String(process.pid)}.${randomBytes(4).toString('hex')}.tmp`)
-  writeFileSync(tmp, `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 })
+  // Flushed, because an empty summary after a power cut would end the session.
+  writeFileSync(tmp, `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600, flush: true })
   renameSync(tmp, target)
   return target
 }

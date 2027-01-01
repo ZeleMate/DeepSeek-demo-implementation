@@ -69,7 +69,7 @@ function buildSessionArtifacts({ sessionId = 'session-1', records = [] }: BuildI
     denials: {},
     canaryHits: { 'tool-argument': 0, stream: 0, 'session-log': 0 },
     responseIds: [],
-    ledger: { recordCount: head.n, headHash: head.hash, failedWrites: 0 },
+    ledger: { recordCount: head.n, headHash: head.hash, failedWrites: 0, uncounted: 0 },
   }
 
   return { sessionId, jsonl: `${lines.join('\n')}\n`, summary }
@@ -264,6 +264,8 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
     expect(() => read([], result('c1', 'ABORTED'))).toThrow('no policy decision for call "c1"')
     expect(() => read([], '', { failedWrites: 1 })).toThrow('1 records were not written')
     expect(() => read([], '', { failedWrites: undefined })).toThrow('bad failedWrites count')
+    expect(() => read([], '', { uncounted: 2 })).toThrow('2 ledger records come from a run that never counted them')
+    expect(() => read(call('c1', 'deny', 'canary'), result('c1', 'canary') + result('c1'))).toThrow('two calls that ran share a callId')
     expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
   })
 
@@ -416,7 +418,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
         join(d5, 'session.v4.jsonl'),
         `${JSON.stringify({ type: 'request/header', seq: 0, time: 1, data: { header: { tools: [] } } })}\n`,
       )
-      writeSummaryFile(d5, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0 } })
+      writeSummaryFile(d5, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0, uncounted: 0 } })
       const e5 = attachSessionEvidence(sessionsDir, makeAttempt('session-empty'))
       expect(e5.sessionLog.ok).toBe(true)
       expect(e5.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/no zelemate-audit ledger/) })

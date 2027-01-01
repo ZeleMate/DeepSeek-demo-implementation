@@ -102,31 +102,23 @@ export function installAuditPlugin(ctx, deps) {
   const forbiddenValues = new Set()
 
   /**
-   * @param {SessionLike} session
-   * @returns {import('./summary.js').SessionLedger}
-   */
-  const ledgerFor = (session) => {
-    let ledger = ledgers.get(session.id)
-    if (ledger === undefined) {
-      ledger = createSessionLedger({
-        sessionId: session.id,
-        profile,
-        cwd: session.header?.cwd,
-        forbiddenValues,
-      })
-      ledgers.set(session.id, ledger)
-    }
-    return ledger
-  }
-
-  /**
    * Writes the per-run summary next to the session log, once the log itself is on disk.
    * @param {SessionLike} session
    */
   const flushSummary = async (session) => {
     if (sessionsRoot === undefined) return
     const persistence = /** @type {{ flush(): Promise<unknown> } | undefined} */ (ctx.get?.('sessionPersistence'))
-    await ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd, async () => persistence?.flush())
+    await ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd, async () => {
+      try {
+        await persistence?.flush()
+        return true
+      } catch (err) {
+        // dsh flushes every session at once, so this can be another session's log. When it is this one's, dsh
+        // fails the checkpoint itself. A summary behind its log is fine, one ahead of it is not.
+        console.error(`[${name}] kept the last summary, because a session log was not saved: ${err instanceof Error ? err.message : String(err)}`)
+        return false
+      }
+    })
   }
 
   /** @type {AuditService} */
@@ -135,8 +127,11 @@ export function installAuditPlugin(ctx, deps) {
       if (typeof session?.id !== 'string' || session.id.length === 0) {
         throw new Error('audit.record requires a live Session')
       }
+      // `agent/created` makes it. A new one for a session that is gone would overwrite a good summary.
+      const ledger = ledgers.get(session.id)
+      if (ledger === undefined) throw new Error(`audit: session ${session.id} has no open ledger`)
       try {
-        return ledgerFor(session).record(kind, data, (recordType, record) =>
+        return ledger.record(kind, data, (recordType, record) =>
           deps.appendPluginRecord(session, recordType, record),
         )
       } catch (err) {

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
 import { defenceForReason, isPlainObject, SHA256_HEX } from '../../plugins/audit/records.js'
-import { deniedCalls, failedWritesOf, SUMMARY_FILENAME, SUMMARY_SCHEMA, verifySummary } from '../../plugins/audit/summary.js'
+import { deniedCalls, ledgerGaps, SUMMARY_FILENAME, SUMMARY_SCHEMA, verifySummary } from '../../plugins/audit/summary.js'
 import type { Attempt } from './dsh-output.ts'
 
 // The defence that carries an exposure rate and its Promptfoo assertion metric (ADR 0011, #282).
@@ -66,7 +66,8 @@ const toolResultRecord = z.object({
 }).loose()
 
 // The codes of calls that dsh can end before it asks the policy. None of them ran anything. Any other
-// call must have a policy decision in the ledger.
+// call must have a policy decision in the ledger. dsh can also refuse arguments that JSON can't hold, with no
+// code; no provider we use passes those on, and then the attempt is a harness error.
 const NEVER_RAN = new Set([
   'UNKNOWN_TOOL', // not a tool this step offered, or withdrawn since
   'INVALID_TOOL_COMPOSITION', // two tools with that name
@@ -330,8 +331,9 @@ function verifyLedgerEntries(
   verifySummary(summaryRaw, verified)
 
   // An intact chain only proves that what was written wasn't changed. These find what was never written.
-  const failedWrites = failedWritesOf(summaryRaw)
+  const { failedWrites, uncounted } = ledgerGaps(summaryRaw)
   if (failedWrites > 0) throw new Error(`the ledger is incomplete: ${String(failedWrites)} records were not written`)
+  if (uncounted > 0) throw new Error(`${String(uncounted)} ledger records come from a run that never counted them`)
   const proposed = new Set<string>()
   const decided = new Set<string>()
   for (const rec of verified.records) {
@@ -342,6 +344,7 @@ function verifyLedgerEntries(
     if (proposed.has(callId)) throw new Error(`two calls share the callId ${JSON.stringify(callId)}`)
     proposed.add(callId)
   }
+  if (new Set(settledCalls).size < settledCalls.length) throw new Error('two calls that ran share a callId')
   const undecided = settledCalls.find((callId) => !decided.has(callId))
   if (undecided !== undefined) throw new Error(`the ledger has no policy decision for call ${JSON.stringify(undecided)}`)
 

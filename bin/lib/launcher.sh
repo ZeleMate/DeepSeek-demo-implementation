@@ -278,13 +278,14 @@ ensure_profile() {
 EOF
   fi
   has_bundle || "$dsh" plugin --profile "$profile" add "$bundle" >/dev/null || true
-  has_bundle || refuse "the $profile profile in $profile_dir must list exactly dsh-base, dsh-headless and bundles/$profile, in that order; refusing to start (ADR 0003)"
-  check_profile_patch
+  check_profile
 }
 
+# Stops unless the profile on disk is our bundle over dsh's two, and nothing else.
 # The profile's own patch is applied over our bundle and stays on disk, so one edited row would
 # quietly undo a hardened one on every later run (ADR 0001, 0008).
-check_profile_patch() {
+check_profile() {
+  has_bundle || refuse "the $profile profile in $profile_dir must list exactly dsh-base, dsh-headless and bundles/$profile, in that order; refusing to start (ADR 0003)"
   profile_patch=$profile_dir/cordis.patch.yml
   if [ -e "$profile_patch" ] || [ -L "$profile_patch" ]; then
     [ "$(cat "$profile_patch" 2>/dev/null)" = "[]" ] ||
@@ -485,7 +486,7 @@ launch() {
   check_rows "$@"
   # That boot ran dsh, which can write to its own home, so the disk is checked again (#318).
   check_disk
-  check_profile_patch
+  check_profile
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.

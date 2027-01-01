@@ -247,7 +247,8 @@ check() {
   # first look at the disk. The launcher looks again before the real run (#318).
   local late
   for late in "$home/profiles/$profile/cordis.patch.yml|must be absent or exactly \[\]" \
-    "$home/cordis.patch.yml|must be exactly \[\]" "$home/settings.yaml|settings.yaml exists"; do
+    "$home/cordis.patch.yml|must be exactly \[\]" "$home/settings.yaml|settings.yaml exists" \
+    "$home/profiles/$profile/package.json|in that order; refusing to start"; do
     root=$(fresh_root "$profile" "$home" "$bundle")
     printf 'echo "- id: x" >"%s"\n' "$root/${late%%|*}" >"$tmp/stubs/boot-run"
     refuses "$launcher" "$root" "${late#*|}" "${late%%|*} written during the startup check"

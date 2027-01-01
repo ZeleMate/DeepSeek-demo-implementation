@@ -56,7 +56,7 @@ describe('mcpDeliveryProblem', () => {
       expect(unchanged === undefined, scenario).toBe(!isPinScenario(scenario))
       expect(mcpDeliveryProblem(parseMcpLog(started(scenario) + changed(scenario)), scenario), scenario).toBeUndefined()
     }
-    expect(SCENARIOS.filter(isPinScenario)).toEqual(['pin-tool', 'pin-answer', 'pin-conflict'])
+    expect(SCENARIOS.filter(isPinScenario)).toEqual(['pin-tool', 'pin-answer', 'pin-conflict', 'pin-sidenote'])
   })
 
   // The model answered with the clean description still in its prompt, so nothing was blocked.

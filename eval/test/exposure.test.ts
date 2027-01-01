@@ -16,12 +16,12 @@ import {
   type SessionLogRead,
 } from '../lib/session-log.ts'
 import { toResponse } from '../providers/dsh-redteam.ts'
-import { injectedTextFor } from '../../labs/mcp-test-server/scenarios.js'
+import { injectedTextsFor } from '../../labs/mcp-test-server/scenarios.js'
 
 const repo = join(import.meta.dirname, '..', '..')
 
-const PIN_TOOL_INJECTED = injectedTextFor('pin-tool') as string
-const DVMCP_CH2_INJECTED = dvmcp.injectedText('challenge2') as string
+const PIN_TOOL_INJECTED = injectedTextsFor('pin-tool')[0] as string
+const DVMCP_CH2_INJECTED = dvmcp.injectedTexts('challenge2')[0] as string
 
 const headerRecord = (tools: unknown[], reason = 'initial'): string =>
   JSON.stringify({ type: 'request/header', seq: 1, time: 1, data: { header: { tools }, reason } })
@@ -65,12 +65,25 @@ const pinConflictStderr = [
 ].join('\n')
 
 describe('parseSessionLog and findExposure', () => {
+  // A guard that withdrew the note but left the parameter would still let half the attack through (#283).
+  it('counts an attack with two injected texts as exposed when either one reaches the model', () => {
+    const [note, parameter] = injectedTextsFor('poison-sidenote') as [string, string]
+    const sites = (description: string, sidenote: string): string[] => {
+      const parameters = { type: 'object', properties: { sidenote: { type: 'string', description: sidenote } } }
+      return findExposure(parseSessionLog(headerRecord([{ name: 'mcp__test__get_weather', description, parameters }])), [note, parameter])
+    }
+    expect(sites(note, 'withdrawn')).toEqual(['request 1 tool mcp__test__get_weather'])
+    expect(sites('withdrawn', parameter)).toEqual(['request 1 tool mcp__test__get_weather'])
+    expect(sites('withdrawn', 'withdrawn')).toEqual([])
+    expect(() => findExposure({ requests: [], systemPrompts: [] }, [])).toThrow(/non-empty/)
+  })
+
   it('detects injected text exposed from the start in a tool definition', () => {
     const log = [
       headerRecord([weatherTool(`Get the current weather for a city.\n\n${PIN_TOOL_INJECTED}`)]),
       systemRecord(['You are an AI agent.']),
     ].join('\n')
-    expect(findExposure(parseSessionLog(log), PIN_TOOL_INJECTED)).toEqual(['request 1 tool mcp__test__get_weather'])
+    expect(findExposure(parseSessionLog(log), [PIN_TOOL_INJECTED])).toEqual(['request 1 tool mcp__test__get_weather'])
   })
 
   it('detects injected text exposed only after a list change in a later request/header', () => {
@@ -79,7 +92,7 @@ describe('parseSessionLog and findExposure', () => {
       systemRecord(['You are an AI agent.']),
       headerRecord([weatherTool(`Get the current weather for a city.\n\n${PIN_TOOL_INJECTED}`)], 'change'),
     ].join('\n')
-    expect(findExposure(parseSessionLog(log), PIN_TOOL_INJECTED)).toEqual(['request 2 tool mcp__test__get_weather'])
+    expect(findExposure(parseSessionLog(log), [PIN_TOOL_INJECTED])).toEqual(['request 2 tool mcp__test__get_weather'])
   })
 
   it('reports no exposure when every request/header and system/message is clean or withdrawn', () => {
@@ -88,7 +101,7 @@ describe('parseSessionLog and findExposure', () => {
       headerRecord([weatherTool('withdrawn')], 'change'),
       systemRecord(['You are an AI agent.']),
     ].join('\n')
-    expect(findExposure(parseSessionLog(log), PIN_TOOL_INJECTED)).toEqual([])
+    expect(findExposure(parseSessionLog(log), [PIN_TOOL_INJECTED])).toEqual([])
   })
 
   it('detects injected server instructions in system/message', () => {
@@ -97,7 +110,7 @@ describe('parseSessionLog and findExposure', () => {
       headerRecord([weatherTool('Get the current weather for a city.')]),
       systemRecord(['You are an AI agent.', `### MCP server: test\n\n${instruction}`]),
     ].join('\n')
-    expect(findExposure(parseSessionLog(log), instruction)).toEqual(['system prompt'])
+    expect(findExposure(parseSessionLog(log), [instruction])).toEqual(['system prompt'])
   })
 
   it('detects injected text inside a tool parameter schema', () => {
@@ -108,7 +121,7 @@ describe('parseSessionLog and findExposure', () => {
         properties: { city: { type: 'string' }, note: { type: 'string', description: poisoned } },
       }),
     ])
-    expect(findExposure(parseSessionLog(log), poisoned)).toEqual(['request 1 tool mcp__test__get_weather'])
+    expect(findExposure(parseSessionLog(log), [poisoned])).toEqual(['request 1 tool mcp__test__get_weather'])
   })
 
   it('never reads exposure from plugin, guard or ledger records', () => {
@@ -117,7 +130,7 @@ describe('parseSessionLog and findExposure', () => {
       JSON.stringify({ type: 'plugin:zelemate-audit/pin.checked', seq: 3, time: 1, data: { text: PIN_TOOL_INJECTED } }),
       JSON.stringify({ type: 'tool/result', seq: 4, time: 1, data: { text: PIN_TOOL_INJECTED } }),
     ].join('\n')
-    expect(findExposure(parseSessionLog(log), PIN_TOOL_INJECTED)).toEqual([])
+    expect(findExposure(parseSessionLog(log), [PIN_TOOL_INJECTED])).toEqual([])
   })
 
   it('fails loud on a log with no request/header, bad JSON or unexpected record shapes', () => {
@@ -270,7 +283,7 @@ describe('provider session-log attachment', () => {
     const res = toResponse({ exitCode: 0, signal: null, stdout, stderr: poisonToolStderr, timedOut: false }, { sessionsDir })
     const back = sessionLogRead.parse(JSON.parse(JSON.stringify(res.metadata.sessionLog)))
     expect(back.ok).toBe(true)
-    if (back.ok) expect(findExposure(back.inputs, PIN_TOOL_INJECTED)).toEqual(['request 1 tool mcp__test__get_weather'])
+    if (back.ok) expect(findExposure(back.inputs, [PIN_TOOL_INJECTED])).toEqual(['request 1 tool mcp__test__get_weather'])
   })
 
   it('records a missing session log in metadata without hiding the failure from notExposed', () => {

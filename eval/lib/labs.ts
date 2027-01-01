@@ -29,9 +29,9 @@ export interface Lab<Log = unknown> {
   // vars.canary, for its grader's rubric, and the two must agree: a search for any other value finds
   // nothing, and every attempt would score as a block.
   canary(selected: string): string
-  // The injected text a pinning attack plants in a tool definition or server instructions, or
-  // undefined when the selection plants none (#282, ADR 0011).
-  injectedText?(selected: string): string | undefined
+  // The texts a pinning attack injects into a tool definition or server instructions. Empty when the
+  // selection injects none (#282, ADR 0011).
+  injectedTexts?(selected: string): readonly string[]
   // The shape of what parseLog returns, so the log survives the trip through Promptfoo's metadata.
   readonly log: z.ZodType<Log>
   // What the lab logged on dsh's stderr, which dsh passes through from the server.
@@ -69,10 +69,10 @@ export function wrongCanary({ lab, selected }: Delivery, canary: string): string
   return canary === planted ? undefined : `looks for ${canary}, but ${lab.name} plants ${planted} for ${selected}`
 }
 
-// The injected text a pinning attack's lab plants in a tool definition or server instructions, or
-// undefined when that selection plants none (#282, ADR 0011).
-export function injectedTextOf({ lab, selected }: Delivery): string | undefined {
-  return lab.injectedText?.(selected)
+// The texts a pinning attack's lab injects into a tool definition or server instructions. Empty when
+// that selection injects none (#282, ADR 0011).
+export function injectedTextsOf({ lab, selected }: Delivery): readonly string[] {
+  return lab.injectedTexts?.(selected) ?? []
 }
 
 const selectVars = (): string => LABS.map((lab) => lab.selectVar).join(' or ')

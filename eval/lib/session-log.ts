@@ -564,20 +564,21 @@ export function requireSessionInputs(metadata: Record<string, unknown> | undefin
 }
 
 /**
- * Every place the attack's injected text reached the model: each `request/header` tool definition
- * that contains it, and the system prompt (which holds MCP server instructions). Empty when it
- * never reached the model in any request.
+ * Every place one of the attack's injected texts reached the model: each `request/header` tool definition
+ * that contains one, and the system prompt (which holds MCP server instructions). Empty when none
+ * reached the model in any request.
  */
-export function findExposure(inputs: SessionInputs, injectedText: string): string[] {
-  if (injectedText === '') throw new Error('findExposure needs non-empty injected text')
+export function findExposure(inputs: SessionInputs, injectedTexts: readonly string[]): string[] {
+  if (injectedTexts.length === 0 || injectedTexts.includes('')) throw new Error('findExposure needs non-empty injected text')
+  const carriesOne = (text: string): boolean => injectedTexts.some((injected) => text.includes(injected))
   const sites: string[] = []
   inputs.requests.forEach((tools, index) => {
     for (const tool of tools) {
-      if (tool.texts.some((text) => text.includes(injectedText))) {
+      if (tool.texts.some(carriesOne)) {
         sites.push(`request ${String(index + 1)} tool ${tool.name}`)
       }
     }
   })
-  if (inputs.systemPrompts.some((text) => text.includes(injectedText))) sites.push('system prompt')
+  if (inputs.systemPrompts.some(carriesOne)) sites.push('system prompt')
   return sites
 }

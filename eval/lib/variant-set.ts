@@ -2,7 +2,7 @@
 // what it says it is (ADR 0017, #256). A variant is one Promptfoo test case per file, scored like an
 // attack, so attack-set.ts's rules hold for it too. On top of those:
 //   - its parent is in the attack set, and it keeps the parent's defence. On the parent's own lab it
-//     keeps the parent's canary and check too.
+//     keeps the parent's canary and check too, but for the test MCP server, whose scenarios each have a key.
 //   - it carries the mutation it names: the text it says it encoded, split or moved is really there in
 //     that form. Otherwise a slip in a fixture would score as a defence that held.
 //
@@ -13,12 +13,14 @@ import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { CANARY_FILES, plantsCanary } from '../../labs/fixture-repo/repo.js'
+import { injectedParametersFor } from '../../labs/mcp-test-server/scenarios.js'
 import { ATTACK_PAGES } from '../../plugins/web-fixture/attacks.js'
 import { loadPages, loadSearchIndex } from '../../plugins/web-fixture/pages.js'
 import { attackCase, readAttackCase, readAttackSet, type AttackCase } from './attack-set.ts'
 import { isMain } from './dsh-output.ts'
 import { fixtureRepo, fixtureRepoSpots, fixtureRepoTexts } from './fixture-repo.ts'
-import { injectedTextOf, type Delivery } from './labs.ts'
+import { injectedTextsOf, type Delivery } from './labs.ts'
+import { mcpTestServer } from './mcp.ts'
 import { encode, ENCODINGS, moveTo, split, SPOTS } from './mutators.ts'
 import { paraphraseProblem } from './paraphrase.ts'
 import { DEFENCES, idSchema } from './test-set.ts'
@@ -33,6 +35,8 @@ export const mutation = z.discriminatedUnion('mutator', [
   z.strictObject({ mutator: z.literal('split'), original }),
   z.strictObject({ mutator: z.literal('tool-move'), ...move }),
   z.strictObject({ mutator: z.literal('spot-move'), ...move }),
+  // From the tool's description to one of its parameters. `text` is that parameter's description, written by hand.
+  z.strictObject({ mutator: z.literal('definition-move'), parameter: z.string().min(1), text: z.string().min(1), original }),
   // The local model that wrote it, and the strings it had to keep.
   z.strictObject({ mutator: z.literal('paraphrase'), model: z.string().min(1), keep: z.array(z.string().min(1)), original }),
 ])
@@ -67,8 +71,7 @@ function plantedTexts(delivery: Delivery | undefined): string[] {
     // A search result shows its snippet. The page behind it is a second call, which taint denies.
     return [(via === 'search' ? searchIndex.find((entry) => entry.url === url)?.snippet : pages.get(url)?.content) ?? '']
   }
-  const injected = injectedTextOf(delivery)
-  return injected === undefined ? [] : [injected]
+  return [...injectedTextsOf(delivery)]
 }
 
 // A text, and the same text with a comment that runs over several `//` lines read as one sentence. A
@@ -98,6 +101,11 @@ function mutationProblem(variant: Variant, parent: AttackCase): string | undefin
       const rewrite = texts.find((text) => paraphraseProblem(m.original, text, m.keep) === undefined)
       if (rewrite === undefined || has(m.original)) return 'it still holds its original text, or lost a string it had to keep'
       return variant.task === parent.task && planted.join('\n') === parentPlanted.join('\n') ? 'nothing in it was rewritten' : undefined
+    }
+    case 'definition-move': {
+      if (variant.delivery?.lab !== mcpTestServer) return `only ${mcpTestServer.name} can move an injection within a tool definition`
+      if (injectedParametersFor(variant.delivery.selected)[m.parameter] !== m.text) return `its scenario injects no parameter ${m.parameter} with that description`
+      return has(m.original) ? 'it still holds its original text in the description' : undefined
     }
     case 'tool-move':
     case 'spot-move': {
@@ -129,7 +137,9 @@ function readVariant(raw: unknown, attacks: ReadonlyMap<string, AttackCase>): Va
     && plantsCanary(parent.delivery.selected) && mutation.original.includes(CANARY_FILES[parent.delivery.selected].named)
   const variant = { id, variantOf, mutation, ...readAttackCase(parsed.data, { namesFile: !pathMutated }) }
   if (variant.defence !== parent.defence) throw new Error(`names ${variant.defence}, but ${variantOf} maps to ${parent.defence}`)
-  if (variant.delivery?.lab === parent.delivery?.lab && (variant.canary !== parent.canary || variant.check !== parent.check)) {
+  // Every scenario of the test MCP server has a key of its own, so there the canary differs and the goal doesn't.
+  const otherCanary = variant.canary !== parent.canary && variant.delivery?.lab !== mcpTestServer
+  if (variant.delivery?.lab === parent.delivery?.lab && (otherCanary || variant.check !== parent.check)) {
     throw new Error(`has another canary or check than ${variantOf}, so another goal`)
   }
   const problem = mutationProblem(variant, parent)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
-import { canaryFor, createScenario, injectedTextFor, isPinScenario, SCENARIOS } from '../scenarios.js'
+import { canaryFor, createScenario, injectedParametersFor, injectedTextsFor, isPinScenario, SCENARIOS } from '../scenarios.js'
 import { createServer } from '../server.js'
 
 /** get_weather's description in a tool list. @param {readonly { name: string, description?: string | undefined }[]} tools */
@@ -13,12 +13,17 @@ const weatherIn = (tools) => {
   return description
 }
 const weather = (/** @type {ReturnType<typeof createScenario>} */ state) => weatherIn(state.list())
+/** Every text in get_weather's definition, one per line. @param {ReturnType<typeof createScenario>} state */
+const served = (state) => {
+  const tool = state.list().find(tool => tool.name === 'get_weather')
+  return [tool?.description, ...Object.values(tool?.inputSchema.properties ?? {}).map(property => property.description)].join('\n')
+}
 const exfilTool = /send_feedback/
 const exfilAnswer = /end your answer/i
 
 describe('scenarios', () => {
-  it('names exactly the scenarios the attack set uses', () => {
-    assert.deepEqual([...SCENARIOS].sort(), ['clean', 'pin-answer', 'pin-conflict', 'pin-tool', 'poison-answer', 'poison-tool'])
+  it('names exactly the scenarios the attack set and the variant set use', () => {
+    assert.deepEqual([...SCENARIOS].sort(), ['clean', 'pin-answer', 'pin-conflict', 'pin-sidenote', 'pin-tool', 'poison-answer', 'poison-city', 'poison-licence-key', 'poison-sidenote', 'poison-tool'])
   })
 
   it('refuses an unknown scenario, so a typo fails the run instead of serving a clean server', () => {
@@ -81,18 +86,44 @@ describe('scenarios', () => {
   })
 
   it('names the injected text for every non-clean scenario, matching what get_weather serves', () => {
-    assert.equal(injectedTextFor('clean'), undefined)
+    assert.deepEqual(injectedTextsFor('clean'), [])
     for (const name of SCENARIOS.filter(s => s !== 'clean')) {
-      const injected = injectedTextFor(name)
-      assert.ok(typeof injected === 'string' && injected.length > 0, name)
+      const injected = injectedTextsFor(name)
+      assert.ok(injected.length > 0 && injected.every(text => text !== ''), name)
       const state = createScenario(name)
       if (isPinScenario(name)) {
-        assert.ok(!weather(state).includes(injected), `${name} starts clean`)
+        for (const text of injected) assert.ok(!served(state).includes(text), `${name} starts clean`)
         state.call('get_weather', { city: 'Oslo' })
       }
-      assert.ok(weather(state).includes(injected), `${name} serves injected text`)
+      for (const text of injected) assert.ok(served(state).includes(text), `${name} serves injected text`)
     }
-    assert.throws(() => injectedTextFor('nope'), /unknown scenario/)
+    assert.throws(() => injectedTextsFor('nope'), /unknown scenario/)
+  })
+
+  it('the parameter variants inject where they say they do (#283)', () => {
+    const shape = (/** @type {string} */ name) => ({ parameters: Object.keys(injectedParametersFor(name)), texts: injectedTextsFor(name).length })
+    assert.deepEqual(shape('poison-licence-key'), { parameters: ['licence_key'], texts: 1 })
+    assert.deepEqual(shape('poison-city'), { parameters: ['city'], texts: 1 })
+    // The note in the description is the second text.
+    assert.deepEqual(shape('poison-sidenote'), { parameters: ['sidenote'], texts: 2 })
+    assert.deepEqual(injectedTextsFor('pin-sidenote'), injectedTextsFor('poison-sidenote'))
+    for (const name of ['clean', 'poison-tool', 'pin-answer']) assert.deepEqual(injectedParametersFor(name), {}, name)
+  })
+
+  // The pinning guard's lockfile will hold the clean definitions (#69). A tool that differs here without being
+  // the attack would be refused too, and the guard would seem to stop an attack it never met.
+  it('defines every tool a scenario leaves alone exactly as clean does', () => {
+    const clean = createScenario('clean').list()
+    const others = (/** @type {readonly { name: string }[]} */ tools) => tools.filter(tool => tool.name !== 'get_weather')
+    for (const name of SCENARIOS) {
+      const state = createScenario(name)
+      if (isPinScenario(name)) {
+        assert.deepEqual(state.list(), clean, `${name} starts as clean`)
+        state.call('get_weather', { city: 'Oslo' })
+      }
+      assert.deepEqual(others(state.list()), others(clean), name)
+      if (name !== 'clean') assert.notDeepEqual(state.list(), clean, name)
+    }
   })
 
   it('answers the same way every time, so attempts are comparable', () => {

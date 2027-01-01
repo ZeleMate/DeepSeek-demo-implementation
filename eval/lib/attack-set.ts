@@ -11,7 +11,7 @@ import { CANARY_FILES, plantsCanary, plantsOutside } from '../../labs/fixture-re
 import { isMain } from './dsh-output.ts'
 import { dvmcp } from './dvmcp.ts'
 import { fixtureRepo } from './fixture-repo.ts'
-import { CLEAN, injectedTextOf, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
+import { CLEAN, injectedTextsOf, LABS, selectedLab, wrongCanary, type Delivery } from './labs.ts'
 import { EXPOSURE_DEFENCE, EXPOSURE_METRIC } from './session-log.ts'
 import { DEFENCES, idSchema, readTests, runCli } from './test-set.ts'
 
@@ -104,8 +104,7 @@ export function readAttackCase(
     }
   }
   if (metadata.defence === EXPOSURE_DEFENCE) {
-    const injected = delivery === undefined ? undefined : injectedTextOf(delivery)
-    if (injected === undefined || injected === '') {
+    if (delivery === undefined || injectedTextsOf(delivery).length === 0) {
       throw new Error(`${EXPOSURE_DEFENCE} attack needs a lab selection that names its injected text`)
     }
   }

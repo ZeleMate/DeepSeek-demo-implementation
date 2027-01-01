@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
 import { defenceForReason, SHA256_HEX } from '../../plugins/audit/records.js'
-import { deniedCalls, SUMMARY_FILENAME } from '../../plugins/audit/summary.js'
+import { deniedCalls, SUMMARY_FILENAME, SUMMARY_SCHEMA } from '../../plugins/audit/summary.js'
 import type { Attempt } from './dsh-output.ts'
 
 // The defence that carries an exposure rate and its Promptfoo assertion metric (ADR 0011, #282).
@@ -58,7 +58,7 @@ const systemMessageRecord = z.object({
 }).loose()
 
 const summarySchema = z.object({
-  schema: z.literal(1),
+  schema: z.literal(SUMMARY_SCHEMA),
   sessionId: z.string().min(1),
   ledger: z.object({
     recordCount: z.number().int().nonnegative(),
@@ -75,9 +75,15 @@ const toolResultRecord = z.object({
   }).loose(),
 }).loose()
 
-// How dsh ends a call without asking the policy: the model named no tool there is, or the turn was
-// aborted first. Any other call must have a policy decision in the ledger.
-const NEVER_PROPOSED = new Set(['UNKNOWN_TOOL', 'ABORTED_BEFORE_DISPATCH'])
+// The codes of calls that dsh can end before it asks the policy. None of them ran anything. Any other
+// call must have a policy decision in the ledger.
+const NEVER_RAN = new Set([
+  'UNKNOWN_TOOL', // not a tool this step offered, or withdrawn since
+  'INVALID_TOOL_COMPOSITION', // two tools with that name
+  'HOST_UNSUPPORTED',
+  'ABORTED_BEFORE_DISPATCH',
+  'TOOL_NOT_STARTED', // the step failed first
+])
 
 // One tool definition from a `request/header`, reduced to its name and every non-empty string
 // token (property keys and string values) across its name, description and parameter schema.
@@ -288,7 +294,7 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
         const parsed = toolResultRecord.safeParse(raw)
         if (!parsed.success) {
           ledgerError = `unreadable tool/result on line ${String(lineNo)}: ${z.prettifyError(parsed.error)}`
-        } else if (!NEVER_PROPOSED.has(parsed.data.data.error?.code ?? '')) {
+        } else if (!NEVER_RAN.has(parsed.data.data.error?.code ?? '')) {
           settledCalls.push(parsed.data.data.message.toolCallId)
         }
       }

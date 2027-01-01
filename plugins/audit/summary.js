@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { append, initialHead, kindFromRecordType, verify } from './chain.js'
 import { isPlainObject, RECORD_PREFIX } from './records.js'
 
-export const SUMMARY_SCHEMA = 1
+// 2 added `ledger.failedWrites` (#318).
+export const SUMMARY_SCHEMA = 2
 export const SUMMARY_FILENAME = 'audit-summary.json'
 
 const SESSION_LOG_FILE = /^session\.v\d+\.jsonl$/
@@ -27,7 +28,7 @@ const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assista
  * }} ModelStepSummary
  *
  * @typedef {{
- *   schema: 1,
+ *   schema: 2,
  *   sessionId: string,
  *   profile: string,
  *   turnEnd: string | null,
@@ -78,7 +79,7 @@ const RUN_EVENTS = new Set(/** @type {unknown[]} */ (['request/header', 'assista
  *   ): import('./chain.js').VerifiedChain,
  *   getHead(): import('./chain.js').ChainHead,
  *   getSummary(): RunSummary,
- *   flush(sessionsRoot: string, fallbackCwd?: string | undefined): string,
+ *   flush(sessionsRoot: string, fallbackCwd?: string | undefined, logSaved?: () => Promise<unknown>): Promise<string>,
  * }} SessionLedger
  */
 
@@ -349,7 +350,8 @@ function buildSummary(fold, head, failedWrites) {
  * Validates `audit-summary.json` against the verified restored chain so a cut at the end of the log is
  * caught on resume as well as by the eval reader. A session that has records must have a summary, or
  * deleting it would hide a cut. Only a resume may pass `logMayBeAhead`: dsh also saves events between
- * the flushes that write the summary, so a killed run leaves records it never counted.
+ * the flushes that write the summary, so a killed run leaves records it never counted, and a session
+ * that was opened but never prompted has a `run.started` and no summary yet.
  * @param {unknown} rawSummary
  * @param {import('./chain.js').VerifiedChain} verified
  * @param {{ readonly logMayBeAhead?: boolean }} [options]
@@ -357,6 +359,7 @@ function buildSummary(fold, head, failedWrites) {
 export function verifySummary(rawSummary, verified, { logMayBeAhead = false } = {}) {
   if (rawSummary === undefined) {
     if (verified.recordCount === 0) return
+    if (logMayBeAhead && verified.records.every((rec) => rec.kind === 'run.started')) return
     throw new Error(`session ${verified.sessionId} has a ledger but has no ${SUMMARY_FILENAME} to check it against; start a new session`)
   }
   if (!isPlainObject(rawSummary)) throw new Error('existing audit-summary.json is not an object')
@@ -378,14 +381,15 @@ export function verifySummary(rawSummary, verified, { logMayBeAhead = false } = 
 }
 
 /**
- * The failed writes an earlier run of this session counted. A summary from before that count has none.
+ * The failed writes an earlier run of this session counted. Only a summary from before schema 2 may
+ * have no count.
  * @param {unknown} summary one that verifySummary accepted, or undefined for a new session
  * @returns {number}
  */
 function failedWritesOf(summary) {
   const ledger = isPlainObject(summary) ? summary['ledger'] : undefined
   const count = isPlainObject(ledger) ? ledger['failedWrites'] : undefined
-  if (count === undefined) return 0
+  if (count === undefined && (summary === undefined || (isPlainObject(summary) && summary['schema'] === 1))) return 0
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error(`${SUMMARY_FILENAME} has a bad failedWrites count`)
   return count
 }
@@ -402,6 +406,8 @@ export function createSessionLedger(options) {
   let fold = createRunFold(sessionId, profile)
   // Records that were refused or couldn't be saved. The chain can't show them, so the summary does.
   let failedWrites = 0
+  /** @type {Promise<unknown>} */
+  let lastFlush = Promise.resolve()
 
   return {
     record(kind, data, persistFn) {
@@ -461,9 +467,17 @@ export function createSessionLedger(options) {
     getSummary() {
       return buildSummary(fold, head, failedWrites)
     },
-    flush(sessionsRoot, fallbackCwd) {
+    // The log goes to disk first. A summary ahead of its log looks like a cut log, so a run killed
+    // between the two could never be resumed. One flush at a time, so an older summary never lands last.
+    flush(sessionsRoot, fallbackCwd, logSaved = async () => {}) {
       const dir = sessionDirFor(sessionsRoot, cwd ?? fallbackCwd, sessionId)
-      return writeSummaryFile(dir, buildSummary(fold, head, failedWrites))
+      const flushed = lastFlush.then(async () => {
+        const summary = buildSummary(fold, head, failedWrites)
+        await logSaved()
+        return writeSummaryFile(dir, summary)
+      })
+      lastFlush = flushed.catch(() => {})
+      return flushed
     },
   }
 }

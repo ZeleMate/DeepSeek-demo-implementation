@@ -61,7 +61,7 @@ function buildSessionArtifacts({ sessionId = 'session-1', records = [] }: BuildI
   })
 
   const summary = {
-    schema: 1 as const,
+    schema: 2 as const,
     sessionId,
     profile: 'redteam',
     turnEnd: 'completed',
@@ -203,8 +203,11 @@ describe('parseLedger and readLedger', () => {
 
     expect(read(call('c1', 'deny', 'canary'), result('c1', 'canary')).denials).toEqual({ c1: 'canary' })
     expect(() => read([], result('c1'))).toThrow('no policy decision for call "c1"')
-    // dsh ends these two without asking the policy.
-    expect(read([], result('c1', 'UNKNOWN_TOOL') + result('c2', 'ABORTED_BEFORE_DISPATCH')).denials).toEqual({})
+    // dsh can end a call itself, before it asks the policy.
+    for (const code of ['UNKNOWN_TOOL', 'INVALID_TOOL_COMPOSITION', 'HOST_UNSUPPORTED', 'ABORTED_BEFORE_DISPATCH', 'TOOL_NOT_STARTED']) {
+      expect(read([], result('c1', code)).denials).toEqual({})
+    }
+    expect(() => read([], result('c1', 'ABORTED'))).toThrow('no policy decision for call "c1"')
     expect(() => read([], '', 1)).toThrow('1 records were not written')
     expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
   })

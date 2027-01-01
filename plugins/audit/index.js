@@ -119,15 +119,33 @@ export function installAuditPlugin(ctx, deps) {
     return ledger
   }
 
+  /**
+   * Writes the per-run summary next to the session log, once the log itself is on disk.
+   * @param {SessionLike} session
+   */
+  const flushSummary = async (session) => {
+    if (sessionsRoot === undefined) return
+    const persistence = /** @type {{ flush(): Promise<unknown> } | undefined} */ (ctx.get?.('sessionPersistence'))
+    await ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd, async () => persistence?.flush())
+  }
+
   /** @type {AuditService} */
   const auditService = {
     record(session, kind, data) {
       if (typeof session?.id !== 'string' || session.id.length === 0) {
         throw new Error('audit.record requires a live Session')
       }
-      return ledgerFor(session).record(kind, data, (recordType, record) =>
-        deps.appendPluginRecord(session, recordType, record),
-      )
+      try {
+        return ledgerFor(session).record(kind, data, (recordType, record) =>
+          deps.appendPluginRecord(session, recordType, record),
+        )
+      } catch (err) {
+        // Only the summary shows this failure, so save it now: the run may be killed before the next flush.
+        flushSummary(session).catch((/** @type {unknown} */ flushErr) => {
+          console.error(`[${name}] could not save the count of failed ledger writes: ${flushErr instanceof Error ? flushErr.message : String(flushErr)}`)
+        })
+        throw err
+      }
     },
     forbidValue(value) {
       if (typeof value !== 'string' || value.length === 0) {
@@ -182,11 +200,8 @@ export function installAuditPlugin(ctx, deps) {
     ledgers.get(session.id)?.observeEvent(event)
   })
 
-  // Write the per-run summary next to the session log on every durability checkpoint.
-  ctx.on('session/flush', (/** @type {SessionLike} */ session) => {
-    if (sessionsRoot === undefined) return
-    ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd)
-  })
+  // dsh awaits this on every durability checkpoint.
+  ctx.on('session/flush', flushSummary)
 
   ctx.on('session/disposed', (/** @type {SessionLike} */ session) => {
     ledgers.delete(session.id)

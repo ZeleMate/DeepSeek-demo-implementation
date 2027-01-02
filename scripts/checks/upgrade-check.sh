@@ -48,7 +48,7 @@ snapshots:
 EOF
 cp "$repo/scripts/upgrade-check/snapshots/job.yml" "$base/fixtures/job.yml"
 cp "$repo/scripts/upgrade-check/snapshots/redteam.yml" "$base/fixtures/redteam.yml"
-cp "$repo/scripts/upgrade-check/snapshots/config-schema.json" "$base/fixtures/config-schema.json"
+cp "$repo"/scripts/upgrade-check/snapshots/*.schema.json "$base/fixtures/"
 cat >"$base/scripts/upgrade-check/rows.sh" <<'EOF'
 #!/bin/sh
 case ${STUB_ROWS:-} in
@@ -71,7 +71,7 @@ mode=smoke
 while [ "$#" -gt 0 ]; do
   case $1 in
     --dump-config-schema)
-      cat "$fixtures/config-schema.json"
+      cat "$fixtures/job.schema.json"
       exit "${STUB_SCHEMA_EXIT:-0}" ;;
     --dump-config) cat "$fixtures/job.yml"; exit 0 ;;
     --permission-mode) mode=permission ;;
@@ -112,11 +112,15 @@ case $mode in
     [ "${STUB_SMOKE:-}" = nofinal ] || echo '{"type":"final","text":"42"}' ;;
 esac
 EOF
-# config.sh only dumps the red-team profile's config.
+# config.sh only dumps the red-team profile's config and schema.
 cat >"$base/bin/dsh-redteam" <<'EOF'
 #!/bin/sh
-[ "$*" = --dump-config ] || { echo "stub: unexpected arguments: $*" >&2; exit 1; }
-cat "$(dirname "$0")/../fixtures/redteam.yml"
+fixtures=$(dirname "$0")/../fixtures
+case $* in
+  --dump-config) cat "$fixtures/redteam.yml" ;;
+  --dump-config-schema) cat "$fixtures/redteam.schema.json"; exit "${STUB_REDTEAM_SCHEMA_EXIT:-0}" ;;
+  *) echo "stub: unexpected arguments: $*" >&2; exit 1 ;;
+esac
 EOF
 # check.sh boots dsh itself twice, to capture its stderr with an inactive row and a skipped bundle.
 cat >"$base/node_modules/.bin/dsh" <<'EOF'
@@ -202,30 +206,36 @@ expect_fail "typecheck or tests" : "typecheck or tests" STUB_PNPM=tests
 drifted="differs from its snapshot (run 'pnpm check:config --update' and review the diff)"
 expect_fail "config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/job.yml" "job.yml $drifted"
 expect_fail "red-team config dump drift" "echo '# drift' >>scripts/upgrade-check/snapshots/redteam.yml" "redteam.yml $drifted"
-expect_fail "schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/config-schema.json" "config-schema.json $drifted"
+expect_fail "schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/job.schema.json" "job.schema.json $drifted"
+expect_fail "red-team schema drift" "echo ' ' >>scripts/upgrade-check/snapshots/redteam.schema.json" "redteam.schema.json $drifted"
 # Every launcher is checked, so a new profile can't go without a snapshot.
 expect_fail "a profile with no snapshot" "cp bin/dsh-redteam bin/dsh-lab" \
-  "lab.yml has no snapshot (run 'pnpm check:config --update' and review the file)"
-expect_fail "a config dump fails" "printf '#!/bin/sh\nexit 1\n' >bin/dsh-redteam" "redteam.yml: dsh exited non-zero"
+  "lab.yml has no snapshot (run 'pnpm check:config --update' and review the file)
+lab.schema.json has no snapshot (run 'pnpm check:config --update' and review the file)"
+expect_fail "a config dump fails" "printf '#!/bin/sh\nexit 1\n' >bin/dsh-redteam" "redteam.yml: dsh exited non-zero
+redteam.schema.json: dsh exited non-zero"
 expect_fail "an empty config dump" ": >fixtures/redteam.yml" "redteam.yml: dsh printed nothing"
 # --dump-config-schema exits 1 when a base row has an unprojectable transform warning; config.sh
 # accepts that only when x-cordis reports warning-only diagnostics on exit 1.
 warn_schema='{"x-cordis":{"complete":false,"diagnostics":[{"level":"warning","path":"/60","message":"transform"}]}}'
 err_schema='{"x-cordis":{"complete":false,"diagnostics":[{"level":"error","path":"/60","message":"failed"}]}}'
 cases=$((cases + 1))
-run "printf '%s\n' '$warn_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" STUB_SCHEMA_EXIT=1
+run "printf '%s\n' '$warn_schema' >fixtures/job.schema.json && cp fixtures/job.schema.json scripts/upgrade-check/snapshots/job.schema.json" STUB_SCHEMA_EXIT=1
 if [[ "$code" -ne 0 ]] || ! grep -q '^upgrade check passed$' <<<"$out"; then
   fail "schema exit 1 with warning-only diagnostics did not pass: $out"
 fi
 expect_fail "schema exit 1 with error diagnostic" \
-  "printf '%s\n' '$err_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" \
-  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
+  "printf '%s\n' '$err_schema' >fixtures/job.schema.json && cp fixtures/job.schema.json scripts/upgrade-check/snapshots/job.schema.json" \
+  "job.schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
+expect_fail "red-team schema exit 1 with error diagnostic" \
+  "printf '%s\n' '$err_schema' >fixtures/redteam.schema.json && cp fixtures/redteam.schema.json scripts/upgrade-check/snapshots/redteam.schema.json" \
+  "redteam.schema.json: dsh exited non-zero" STUB_REDTEAM_SCHEMA_EXIT=1
 expect_fail "schema exit 2 with warning-only diagnostics" \
-  "printf '%s\n' '$warn_schema' >fixtures/config-schema.json && cp fixtures/config-schema.json scripts/upgrade-check/snapshots/config-schema.json" \
-  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=2
+  "printf '%s\n' '$warn_schema' >fixtures/job.schema.json && cp fixtures/job.schema.json scripts/upgrade-check/snapshots/job.schema.json" \
+  "job.schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=2
 expect_fail "schema exit 1 with non-JSON output" \
-  "echo 'not json' >fixtures/config-schema.json" \
-  "config-schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
+  "echo 'not json' >fixtures/job.schema.json" \
+  "job.schema.json: dsh exited non-zero" STUB_SCHEMA_EXIT=1
 expect_fail "config.sh fails silently" "printf '#!/bin/sh\nexit 3\n' >scripts/upgrade-check/config.sh" "config.sh exited 3"
 
 # Every FAIL line rows.sh prints reaches the summary, and a silent non-zero exit still fails.

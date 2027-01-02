@@ -1,6 +1,6 @@
 # Agent runtime policy
 
-How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2026-12-30. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
+How the agents **inside this application** are allowed to behave. The enforced source of truth is the dsh profile layers in `bundles/*/bundle.patch.yml` and the ADRs; this file summarises them as of 2027-01-01. (For coding agents working on the repo, see `AGENTS.md`.) Every change to this file needs a PR that also updates `THREAT_MODEL.md` §5.
 
 Until the defences land (ADR 0012), both profiles run with the smallest tool set that still answers a prompt (ADR 0003).
 
@@ -9,7 +9,7 @@ Until the defences land (ADR 0012), both profiles run with the smallest tool set
 | Purpose | Provider / model ID | Fallback |
 |---|---|---|
 | Job profile, everyday | OpenRouter / `deepseek/deepseek-v4.1-flash` (ADR 0006) | None |
-| Job profile, hard turns | OpenRouter / `@preset/dsh-switchyard`, which escalates to Opus 5.5 (ADR 0006) | None |
+| Job profile, hard turns (planned, no run uses it) | OpenRouter / `@preset/dsh-switchyard`, which would escalate to Opus 5.5 (ADR 0006) | None |
 | Red-team victim | Local Ollama / `redteam-qwen3.5-4b-16k`, built from `qwen3.5:4b` (ADR 0005) | None; no remote route |
 | Red-team grader | Local Ollama / `redteam-granite4.2-3b-16k`, built from `granite4.2:3b` (ADR 0005) | None |
 | Injection judge, job profile | OpenAI Decisions API / `gpt-6-luna` (ADR 0003) | None; no answer blocks the result |

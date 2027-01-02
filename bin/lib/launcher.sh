@@ -102,6 +102,11 @@ read_flags() {
 # path is absolute, because dsh resolves a relative one against the workspace, not the caller's folder.
 check_overlay() {
   overlay_dir=$(cd "$repo/scripts/upgrade-check" 2>/dev/null && pwd -P) || overlay_dir=
+  # $(...) drops trailing newlines, so a path that holds one could compare as another folder (#318).
+  case $1 in
+    *"
+"*) overlay_dir= ;;
+  esac
   for name in $overlays; do
     case $1 in /*"/$name") ;; *) continue ;; esac
     if [ -n "$overlay_dir" ] && [ -f "$1" ] && [ ! -L "$1" ] &&
@@ -157,19 +162,35 @@ clean_env() {
   done
 }
 
+# True for a link with no target too: its target can appear after the check.
+exists() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
 # Stops on anything left on disk that dsh would read as config, a key or instructions.
 check_disk() {
   # The home patch outranks every profile, so it stays exactly [] (ADR 0007).
   home_patch=$DSH_HOME/cordis.patch.yml
-  [ -e "$home_patch" ] || printf '[]\n' >"$home_patch"
-  if [ "$(cat "$home_patch")" != "[]" ]; then
+  exists "$home_patch" || printf '[]\n' >"$home_patch"
+  if [ "$(cat "$home_patch" 2>/dev/null)" != "[]" ]; then
     refuse "$home_patch must be exactly [] (ADR 0007)"
   fi
 
   # dsh falls back to these files for keys and settings. Keys reach dsh only from the Keychain,
   # through this launcher, so none may exist: one left by an earlier run would apply (ADR 0007).
   for file in "$DSH_HOME/.env" "$DSH_HOME/.credentials.yaml" "$workspace_root/.env" "$workspace/.env"; do
-    [ -e "$file" ] && refuse "$file exists; keys reach dsh only from the Keychain, through $me (ADR 0007)"
+    exists "$file" && refuse "$file exists; keys reach dsh only from the Keychain, through $me (ADR 0007)"
+  done
+
+  # dsh merges an old settings.yaml into the running profile and the profile's own patch, so it would
+  # outrank our bundle (#318). Settings go in the bundle, in a PR (ADR 0001).
+  if exists "$DSH_HOME/settings.yaml"; then
+    refuse "$DSH_HOME/settings.yaml exists; settings go in bundles/$profile, in a PR (ADR 0001)"
+  fi
+
+  # dsh's instruction and skill rows read these from its home. Both rows are off; this is the second lock.
+  for file in "$DSH_HOME/AGENTS.md" "$DSH_HOME/skills"; do
+    exists "$file" && refuse "$file exists; only our own bundles' instructions and skills load (ADR 0009, 0012)"
   done
 
   # The bundles turn off dsh's instruction and skill rows, but a file one run leaves here would
@@ -177,7 +198,7 @@ check_disk() {
   # directory sits inside the workspace, and instruction lookups can walk up, so both are checked.
   for dir in "$workspace_root" "$workspace"; do
     for file in AGENTS.md AGENTS.local.md CLAUDE.md CLAUDE.local.md .agents .dsh; do
-      [ -e "$dir/$file" ] && refuse "$dir/$file exists; the $profile workspace holds no instructions (ADR 0009)"
+      exists "$dir/$file" && refuse "$dir/$file exists; the $profile workspace holds no instructions (ADR 0009)"
     done
   done
 
@@ -250,7 +271,12 @@ build_models() {
 # counts too: a later layer wins, so base rows listed after our bundle would turn back on.
 ensure_profile() {
   profile_dir=$DSH_HOME/profiles/$profile
-  if [ ! -e "$profile_dir/package.json" ]; then
+  for p in "$DSH_HOME" "$DSH_HOME/profiles" "$profile_dir" "$profile_dir/package.json"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
+  if ! exists "$profile_dir/package.json"; then
     mkdir -p "$profile_dir"
     cat >"$profile_dir/package.json" <<EOF
 {
@@ -261,12 +287,20 @@ ensure_profile() {
 }
 EOF
   fi
-  has_bundle || "$dsh" plugin --profile "$profile" add "$bundle" >/dev/null || true
+  # Before the first dsh command, which would already install or load what the profile holds.
+  check_packages
+  has_bundle || "$dsh" plugin --profile "$profile" add --ignore-pnpmfile --ignore-workspace "$bundle" >/dev/null || true
+  check_profile
+}
+
+# Stops unless the profile on disk is our bundle over dsh's two, and nothing else.
+# The profile's own patch is applied over our bundle and stays on disk, so one edited row would
+# quietly undo a hardened one on every later run (ADR 0001, 0008).
+check_profile() {
+  check_packages
   has_bundle || refuse "the $profile profile in $profile_dir must list exactly dsh-base, dsh-headless and bundles/$profile, in that order; refusing to start (ADR 0003)"
-  # The profile's own patch is applied over our bundle and stays on disk, so one edited row would
-  # quietly undo a hardened one on every later run (ADR 0001, 0008).
   profile_patch=$profile_dir/cordis.patch.yml
-  if [ -e "$profile_patch" ] || [ -L "$profile_patch" ]; then
+  if exists "$profile_patch"; then
     [ "$(cat "$profile_patch" 2>/dev/null)" = "[]" ] ||
       refuse "$profile_patch must be absent or exactly []; settings go in bundles/$profile, in a PR (ADR 0001)"
   fi
@@ -280,18 +314,81 @@ has_bundle() {
   ' "$profile_dir/package.json" "@zelemate/dsh-bundle-$profile" 2>/dev/null
 }
 
+# The profile may hold no package but our bundle, as the link `dsh plugin add` writes: dsh can load a
+# package from the profile's own node_modules in place of its own (#318). The link may name another
+# checkout, because dsh takes the bundle from the checkout that launches it (via pnpm's hoisted
+# node_modules/.pnpm/node_modules). Also refuses self-reference hijack fields in package.json,
+# parent package.json files, pnpm hook/config files, and symlinked package.json / node_modules dirs.
+check_packages() {
+  for p in "$DSH_HOME" "$DSH_HOME/profiles" "$profile_dir" "$profile_dir/package.json"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
+  for parent in "$DSH_HOME" "$DSH_HOME/profiles"; do
+    for stray in package.json .pnpmfile.cjs .pnpmfile.mjs pnpmfile.cjs pnpmfile.mjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+      if exists "$parent/$stray"; then
+        refuse "$parent/$stray must not exist; refusing to start (ADR 0012)"
+      fi
+    done
+  done
+  for stray in .pnpmfile.cjs .pnpmfile.mjs pnpmfile.cjs pnpmfile.mjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+    if exists "$profile_dir/$stray"; then
+      refuse "$profile_dir/$stray must not exist; refusing to start (ADR 0012)"
+    fi
+  done
+  # shellcheck disable=SC2016 # ${...} is JavaScript
+  node -e '
+    const { lstatSync, readdirSync, readFileSync } = require("node:fs")
+    const [dir, profile, bundle, folder] = process.argv.slice(1)
+    const lstatOrNull = (path) => {
+      try { return lstatSync(path) } catch (err) {
+        if (err && err.code === "ENOENT") return null
+        throw err
+      }
+    }
+    const pkgStat = lstatOrNull(`${dir}/package.json`)
+    if (!pkgStat || !pkgStat.isFile()) process.exit(1)
+    const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"))
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) process.exit(1)
+    const allowedKeys = new Set(["name", "private", "dependencies", "optionalDependencies", "peerDependencies", "devDependencies", "dsh"])
+    if (Object.keys(manifest).some((k) => !allowedKeys.has(k))) process.exit(1)
+    if (manifest.name !== undefined && manifest.name !== `dsh-profile-${profile}`) process.exit(1)
+    if (manifest.private !== undefined && manifest.private !== true) process.exit(1)
+    const declared = ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]
+      .flatMap((kind) => Object.entries(manifest[kind] ?? {}))
+    const listDir = (path) => {
+      const st = lstatOrNull(path)
+      if (st === null) return []
+      if (!st.isDirectory()) process.exit(1)
+      return readdirSync(path).filter((name) => !name.startsWith("."))
+    }
+    const installed = listDir(`${dir}/node_modules`)
+      .flatMap((name) => name.startsWith("@") ? listDir(`${dir}/node_modules/${name}`).map((sub) => `${name}/${sub}`) : [name])
+    const ours = declared.every(([name, from]) => name === bundle && typeof from === "string" && /^link:\//.test(from) && from.endsWith(folder)) &&
+      installed.every((name) => name === bundle)
+    process.exit(ours ? 0 : 1)
+  ' "$profile_dir" "$profile" "@zelemate/dsh-bundle-$profile" "/bundles/$profile" 2>/dev/null ||
+    refuse "the $profile profile in $profile_dir may hold no package but our own bundle; refusing to start (ADR 0012)"
+}
+
 # Keys are exported here, never passed as arguments, which anyone can see in `ps`. A missing item
 # leaves the variable unset, and dsh fails the request with MISSING_CREDENTIAL. DSH_DEMO_NO_KEYS=1
-# skips the Keychain entirely (the upgrade check runs keyless).
+# skips the Keychain entirely (the upgrade check runs keyless). Called last, right before the final
+# dsh, because every program started after it inherits the keys (#318).
 export_keys() {
+  found=
   for name in $keys; do
     unset "$name"
     [ "${DSH_DEMO_NO_KEYS:-}" = 1 ] && continue
     if value=$(/usr/bin/security find-generic-password -a "$USER" -s "dsh-demo.$name" -w 2>/dev/null); then
-      export "$name=$value"
+      # Set but not exported yet, so the next read doesn't inherit this key.
+      eval "$name=\$value"
+      found="$found $name"
     fi
   done
   unset value
+  for name in $found; do export "${name?}"; done
 }
 
 # Generates a fresh per-run canary token (ADR 0003, ADR 0007, #62). Exported under a name matching
@@ -341,7 +438,7 @@ plant_canary() {
 # which only print config. eval/lib/dsh-output.ts reads the boot's output: it is the one reader of
 # what dsh prints, and the eval provider reads each attempt's stderr with it too, which also
 # catches a row that activated here but not in the real run. It runs with no environment beyond
-# PATH, so it never sees a key. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
+# PATH. Only exit 0 with its pass line lets the launch go on (ADR 0003, 0007).
 check_rows() {
   ! $dump || return 0
   # Keeps only the leading --patch overlays in this function's own arguments, in order.
@@ -429,6 +526,17 @@ launch() {
   dsh=$repo/node_modules/.bin/dsh
   [ -x "$dsh" ] || refuse "run 'pnpm install --frozen-lockfile' in $repo first"
 
+  # Refuse symlinked profile/home directories before mkdir, chmod or patch creation can follow them (#318).
+  dsh_home_parent=$(dirname "$DSH_HOME")
+  for p in "$DSH_HOME" "$DSH_AGENTS_HOME" "$workspace_root" "$DSH_HOME/profiles" "$DSH_HOME/profiles/$profile"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
+  if [ "$dsh_home_parent" != "$root" ] && [ -L "$dsh_home_parent" ]; then
+    refuse "$dsh_home_parent must not be a symlink; refusing to start (ADR 0012)"
+  fi
+
   # Session logs and run directories hold prompts and tool results, so only the owner can read
   # what a launch writes. The chmod covers directories an older launcher made.
   umask 077
@@ -455,12 +563,16 @@ launch() {
   ensure_profile
   # The startup check runs node with nothing but PATH, so it never sees a key. A version manager's
   # node (mise, asdf, nvm) is a shim that needs its own variables, so the real binary is found
-  # here, before any key is exported, and the check runs that.
+  # here, and the check runs that.
   node_bin=$(node -p process.execPath) && [ -x "$node_bin" ] || refuse "could not find the node binary for the startup check"
-  # A dump prints the whole config and calls no model, so it never holds a key or canary it could print (ADR 0007).
-  $dump || export_keys
+  # A dump prints the whole config and calls no model, so it never holds a canary it could print (ADR 0007).
   generate_canary
+  # The startup check boots without keys. A row's activation doesn't depend on one, and a row that
+  # needed a key to start would stop the launch, not pass it.
   check_rows "$@"
+  # That boot ran dsh, which can write to its own home, so the disk is checked again (#318).
+  check_disk
+  check_profile
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.
@@ -483,5 +595,7 @@ launch() {
     fi
   fi
 
+  # Keys come last, so no program the launcher runs above sees one. A dump never gets any (ADR 0007).
+  $dump || export_keys
   exec "$dsh" --profile "$profile" "$@"
 }

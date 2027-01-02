@@ -295,13 +295,16 @@ check() {
     refuses "$launcher" "$root" "must not exist" "stray $stray"
     rm "$stray"
   done
-  # Symlinked $DSH_HOME, $DSH_HOME/profiles or $profile_dir are refused before touching the profile.
+  # Symlinked $DSH_HOME, $DSH_HOME/profiles or $profile_dir are refused before mkdir/chmod/writes touch the target.
   local link_root
   for link_target in "$home" "$home/profiles" "$home/profiles/$profile"; do
     link_root=$(mktemp -d "$tmp/root.XXXXXX")
     mkdir -p "$link_root/real" "$(dirname "$link_root/$link_target")"
+    chmod 755 "$link_root/real"
     ln -s "$link_root/real" "$link_root/$link_target"
     refuses "$launcher" "$link_root" "must not be a symlink" "a symlinked $link_target"
+    [[ -n "$(find "$link_root/real" -maxdepth 0 -perm 0755)" ]] || fail "$launcher changed permissions of symlink target for $link_target"
+    [[ ! -e "$link_root/real/cordis.patch.yml" ]] || fail "$launcher wrote cordis.patch.yml through symlinked $link_target"
   done
   # Dangling symlinks at package.json, node_modules or a @scope folder are refused.
   rm -rf "$profile_dir/node_modules"

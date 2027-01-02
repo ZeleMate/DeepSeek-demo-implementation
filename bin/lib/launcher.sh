@@ -526,6 +526,17 @@ launch() {
   dsh=$repo/node_modules/.bin/dsh
   [ -x "$dsh" ] || refuse "run 'pnpm install --frozen-lockfile' in $repo first"
 
+  # Refuse symlinked profile/home directories before mkdir, chmod or patch creation can follow them (#318).
+  dsh_home_parent=$(dirname "$DSH_HOME")
+  for p in "$DSH_HOME" "$DSH_AGENTS_HOME" "$workspace_root" "$DSH_HOME/profiles" "$DSH_HOME/profiles/$profile"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
+  if [ "$dsh_home_parent" != "$root" ] && [ -L "$dsh_home_parent" ]; then
+    refuse "$dsh_home_parent must not be a symlink; refusing to start (ADR 0012)"
+  fi
+
   # Session logs and run directories hold prompts and tool results, so only the owner can read
   # what a launch writes. The chmod covers directories an older launcher made.
   umask 077

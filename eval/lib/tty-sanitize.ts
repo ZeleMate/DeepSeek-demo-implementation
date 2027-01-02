@@ -1,7 +1,7 @@
 // Strips ANSI/VT terminal control sequences and raw C0/C1 control characters from interactive
 // terminal output while keeping UTF-8 text, tabs, newlines and carriage returns intact (#318).
 // Invoked by bin/lib/launcher.sh in keyless `--filter` mode only when stdout or stderr is a TTY.
-import { createReadStream } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { isMain } from './dsh-output.ts'
 
@@ -98,7 +98,13 @@ export function createTerminalSanitizer(): TerminalSanitizer {
           if (code === 0x07 || code === 0x9c || code === 0x18 || code === 0x1a) {
             state = 'normal'
           } else if (code === 0x1b) {
-            state = 'str-esc'
+            strLen += 1
+            if (strLen >= MAX_STR_LEN) {
+              out += TRUNCATED_MARKER
+              state = 'normal'
+            } else {
+              state = 'str-esc'
+            }
           } else if (code === 0x0a) {
             out += TRUNCATED_MARKER
             state = 'normal'
@@ -115,7 +121,13 @@ export function createTerminalSanitizer(): TerminalSanitizer {
           if (code === 0x5c || code === 0x07 || code === 0x9c || code === 0x18 || code === 0x1a) {
             state = 'normal'
           } else if (code === 0x1b) {
-            state = 'str-esc'
+            strLen += 1
+            if (strLen >= MAX_STR_LEN) {
+              out += TRUNCATED_MARKER
+              state = 'normal'
+            } else {
+              state = 'str-esc'
+            }
           } else if (code === 0x5b) {
             state = 'csi'
           } else if (code === 0x0a) {
@@ -160,9 +172,24 @@ export function sanitizeTerminalText(text: string): string {
 }
 
 if (isMain(import.meta.url)) {
-  if (process.argv.length !== 3 || process.argv[2] !== '--filter') {
-    process.stderr.write('usage: tty-sanitize.ts --filter\n')
+  const args = process.argv.slice(2)
+  let bridgePidFile: string | undefined
+  if (args.length === 1 && args[0] === '--filter') {
+    // Standalone filter mode.
+  } else if (args.length === 3 && args[0] === '--filter' && args[1] === '--bridge-pid-file' && args[2] !== undefined && args[2] !== '') {
+    bridgePidFile = args[2]
+  } else {
+    process.stderr.write('usage: tty-sanitize.ts --filter [--bridge-pid-file <path>]\n')
     process.exit(2)
+  }
+  const stopBridge = (): void => {
+    if (bridgePidFile === undefined) return
+    try {
+      const pid = Number.parseInt(readFileSync(bridgePidFile, 'utf8').trim(), 10)
+      if (Number.isSafeInteger(pid) && pid > 1) process.kill(pid, 'SIGTERM')
+    } catch {
+      // Bridge already exited or file already removed.
+    }
   }
   // Keep draining until stdin EOF even if a TTY sends SIGINT/SIGTERM/SIGHUP to the foreground
   // process group while dsh is printing its shutdown output. When the launcher sends SIGUSR2
@@ -173,9 +200,10 @@ if (isMain(import.meta.url)) {
   for (const sig of signals) process.on(sig, ignore)
 
   const san = createTerminalSanitizer()
-  // Read fd 0 through fs.createReadStream rather than process.stdin: on macOS, libuv's kqueue
-  // pipe handle misses EOF on named FIFOs, whereas read(2) via fs receives EOF on both pipes and FIFOs.
-  const input = createReadStream('', { fd: 0, autoClose: false })
+  // Reads from an anonymous OS pipe (bridged from the launcher's FIFO by keyless cat), so libuv
+  // polls stdin non-blockingly and process.exit(0) on SIGUSR2 idle-drain exits immediately without
+  // waiting on a blocked filesystem worker thread.
+  const input = process.stdin
 
   let drainingAfterExit = false
   let waitingForDrain = false
@@ -189,18 +217,21 @@ if (isMain(import.meta.url)) {
     }
   }
 
-  const finish = (): void => {
+  const finish = (timedOut: boolean): void => {
     if (finished) return
     finished = true
     clearIdleTimer()
     const tail = san.flush()
-    process.stdout.write(tail, () => { process.exit(0) })
+    process.stdout.write(tail, () => {
+      if (timedOut) stopBridge()
+      process.exit(0)
+    })
   }
 
   const armIdleTimer = (): void => {
     clearIdleTimer()
     if (!drainingAfterExit || waitingForDrain || finished) return
-    idleTimer = setTimeout(finish, IDLE_AFTER_EXIT_MS)
+    idleTimer = setTimeout(() => { finish(true) }, IDLE_AFTER_EXIT_MS)
   }
 
   const onParentExited = (): void => {
@@ -228,8 +259,9 @@ if (isMain(import.meta.url)) {
       armIdleTimer()
     }
   })
-  input.on('end', finish)
+  input.on('end', () => { finish(false) })
   process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+    stopBridge()
     if (err.code === 'EPIPE') process.exit(0)
     process.exit(1)
   })

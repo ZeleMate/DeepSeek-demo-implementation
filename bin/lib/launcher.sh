@@ -519,8 +519,9 @@ wait_pid() {
 }
 
 # Strips terminal escape sequences on interactive TTYs without exposing provider keys to the
-# sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`;
-# only the subshell that immediately execs dsh reads and exports Keychain keys.
+# sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`
+# reading from an anonymous pipe (fed from a private FIFO by a keyless cat bridge so Node never
+# blocks a worker thread on a FIFO read). Only the subshell that execs dsh exports Keychain keys.
 run_tty_sanitized() {
   out_tty=false
   err_tty=false
@@ -530,13 +531,16 @@ run_tty_sanitized() {
   tty_dir=$(mktemp -d "$DSH_HOME/tty.XXXXXX") || abort_workspace "could not create a directory for terminal sanitization"
   tty_out_pid=
   tty_err_pid=
+  cat_out_pid=
+  cat_err_pid=
 
   if $out_tty; then
     if ! mkfifo "$tty_dir/out"; then
       rm -rf -- "$tty_dir"
       abort_workspace "could not create stdout sanitizer pipe"
     fi
-    (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter) <"$tty_dir/out" &
+    env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-out.pid" <"$tty_dir/out" 2>/dev/null |
+      (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-out.pid") &
     tty_out_pid=$!
   fi
   if $err_tty; then
@@ -545,14 +549,16 @@ run_tty_sanitized() {
       rm -rf -- "$tty_dir"
       abort_workspace "could not create stderr sanitizer pipe"
     fi
-    (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter) <"$tty_dir/err" >&2 &
+    env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-err.pid" <"$tty_dir/err" 2>/dev/null |
+      (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-err.pid") >&2 &
     tty_err_pid=$!
   fi
 
   # Open write ends after starting both readers so neither reader inherits the other's write FD.
   if $out_tty; then exec 3>"$tty_dir/out"; fi
   if $err_tty; then exec 4>"$tty_dir/err"; fi
-  rm -rf -- "$tty_dir"
+  # Unlink the FIFO paths immediately; $tty_dir stays until cleanup so cat-*.pid can be read.
+  rm -f -- "$tty_dir/out" "$tty_dir/err"
 
   # Preserve interactive stdin across `&` (POSIX sh redirects background stdin to /dev/null).
   exec 5<&0
@@ -581,10 +587,11 @@ run_tty_sanitized() {
 
   # dsh has exited. Nudge the sanitizers with SIGUSR2 (starting after a short grace period so
   # Node has attached its handler) so they finish after their buffered output goes idle even if a
-  # stray child still holds a pipe open. Absorb one late signal so buffered output flushes intact,
-  # and abort immediately if a second signal arrives.
+  # stray child still holds a FIFO open. Absorb one late signal so buffered output flushes intact;
+  # on a second signal, terminate everything and exit immediately without writing to a full PTY.
   (
-    trap - HUP INT TERM
+    trap 'exit 0' TERM
+    trap - HUP INT
     while :; do
       sleep 0.2
       alive=false
@@ -595,9 +602,9 @@ run_tty_sanitized() {
   ) </dev/null >/dev/null 2>&1 &
   drain_nudge_pid=$!
   drain_sig=
-  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=HUP; fi' HUP
-  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=INT; fi' INT
-  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=TERM; fi' TERM
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - HUP;  kill -HUP  "$$"; else drain_sig=HUP;  fi' HUP
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - INT;  kill -INT  "$$"; else drain_sig=INT;  fi' INT
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - TERM; kill -TERM "$$"; else drain_sig=TERM; fi' TERM
 
   tty_err=0
   if [ -n "$tty_out_pid" ]; then
@@ -608,7 +615,12 @@ run_tty_sanitized() {
     wait_pid "$tty_err_pid"
     if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
   fi
-  kill "$drain_nudge_pid" 2>/dev/null || :
+  cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :)
+  cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :)
+  rm -rf -- "$tty_dir"
+  if [ -n "$cat_out_pid" ]; then kill -KILL "$cat_out_pid" 2>/dev/null || :; fi
+  if [ -n "$cat_err_pid" ]; then kill -KILL "$cat_err_pid" 2>/dev/null || :; fi
+  kill -TERM "$drain_nudge_pid" 2>/dev/null || :
   wait "$drain_nudge_pid" 2>/dev/null || :
 
   if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then

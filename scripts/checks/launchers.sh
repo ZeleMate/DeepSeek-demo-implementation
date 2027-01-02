@@ -825,6 +825,7 @@ node --input-type=module -e '
   assert.equal(sanitizeTerminalText("a\x9dunterminated\nb"), "a[escape sequence truncated]\nb")
   assert.equal(sanitizeTerminalText("a\x1b]unterminated"), "a[escape sequence truncated]")
   assert.equal(sanitizeTerminalText("a\x1b]" + "x".repeat(4096) + "b"), "a[escape sequence truncated]b")
+  assert.equal(sanitizeTerminalText("a\x1b]" + "\x1b".repeat(4096) + "b"), "a[escape sequence truncated]b")
   const unterm = createTerminalSanitizer()
   assert.equal(unterm.write("a\x1b]open") + unterm.write("\nline2") + unterm.flush(), "a[escape sequence truncated]\nline2")
   const san = createTerminalSanitizer()
@@ -1049,49 +1050,97 @@ print(f"C1={c1!r} C2={c2!r}")
   mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
   [[ "$mixed_out" == "C1=(0, 'O1', 'E\x1b[31m2') C2=(0, 'E2', 'O\x1b[31m1')" ]] || fail "mixed-descriptor sanitization failed: $mixed_out"
 
-  # A stray child of dsh holding stderr open after dsh exits does not hang the launcher.
+  # A stray child of dsh holding stderr open after dsh exits does not hang the launcher (must exit
+  # well before the 10-second orphan sleeps).
   mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
-  cat >"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+  rm -f "$tmp/stubs/orphan-pid"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<EOF
 #!/bin/sh
-case "$*" in
+case "\$*" in
   *--json*)
     printf '{"type":"error","message":"a task is required"}\n'
     exit 1
     ;;
 esac
-(sleep 5 >/dev/null) &
+(sleep 10 >/dev/null) &
+echo \$! >"$tmp/stubs/orphan-pid"
 printf 'done\n'
 exit 0
 EOF
   chmod +x "$tmp/repo/node_modules/.bin/dsh"
   root=$(redteam_root)
   orphan_out=$(python3 -c '
-import os, pty, select, subprocess, sys
+import os, pty, select, signal, subprocess, sys, time
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+t0 = time.monotonic()
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+buf = bytearray()
+deadline = t0 + 3.0
+while time.monotonic() < deadline:
+    r, _, _ = select.select([master], [], [], 0.1)
+    if r:
+        try:
+            c = os.read(master, 4096)
+            if not c:
+                break
+            buf.extend(c)
+        except OSError:
+            break
+    if proc.poll() is not None and not select.select([master], [], [], 0.05)[0]:
+        break
+rc = proc.wait(timeout=0.5)
+elapsed = time.monotonic() - t0
+os.close(master)
+try:
+    os.kill(int(open(sys.argv[4]).read().strip()), signal.SIGKILL)
+except OSError:
+    pass
+text = buf.decode("utf-8", "replace").strip()
+fast = elapsed < 2.5
+print(f"RC={rc} FAST={fast} OUT={text!r}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root" "$tmp/stubs/orphan-pid") || fail "orphan-child PTY test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  [[ "$orphan_out" == "RC=0 FAST=True OUT='done'" ]] || fail "orphan child holding stderr hung launcher: $orphan_out"
+
+  # A second SIGTERM during drain with an unread (full) PTY exits immediately without blocking.
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  rm -f "$tmp/stubs/full-done"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<EOF
+#!/bin/sh
+case "\$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+awk 'BEGIN { for (i = 0; i < 65536; i++) printf "x" }'
+: >"$tmp/stubs/full-done"
+exit 0
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  abort_out=$(python3 -c '
+import os, pty, signal, subprocess, sys, time
 master, slave = pty.openpty()
 env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
 proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
 os.close(slave)
-buf = bytearray()
-while True:
-    r, _, _ = select.select([master], [], [], 3.0)
-    if not r:
-        break
-    try:
-        c = os.read(master, 4096)
-    except OSError:
-        break
-    if not c:
-        break
-    buf.extend(c)
-    if proc.poll() is not None and not select.select([master], [], [], 0.05)[0]:
-        break
-rc = proc.wait(timeout=3)
+done_file = sys.argv[4]
+deadline = time.monotonic() + 5.0
+while not os.path.exists(done_file) and time.monotonic() < deadline:
+    time.sleep(0.01)
+time.sleep(0.05)
+proc.send_signal(signal.SIGTERM)
+time.sleep(0.05)
+proc.send_signal(signal.SIGTERM)
+rc = proc.wait(timeout=2.0)
 os.close(master)
-text = buf.decode("utf-8", "replace").strip()
-print(f"RC={rc} OUT={text!r}")
-' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "orphan-child PTY test crashed"
+print(f"RC={rc}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root" "$tmp/stubs/full-done") || fail "second-signal unread-PTY test crashed"
   mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
-  [[ "$orphan_out" == "RC=0 OUT='done'" ]] || fail "orphan child holding stderr hung launcher: $orphan_out"
+  [[ "$abort_out" == "RC=-15" ]] || fail "second SIGTERM on unread PTY did not exit cleanly: $abort_out"
 
   # Missing sanitizer refuses before creating a run directory; crashing sanitizer turns exit 0 into 1.
   mv "$tmp/repo/eval/lib/tty-sanitize.ts" "$tmp/tty-sanitize.orig"

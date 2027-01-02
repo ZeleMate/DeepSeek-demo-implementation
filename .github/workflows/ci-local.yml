@@ -3,8 +3,8 @@ name: Local CI
 # This repo's own CI jobs: the template wrote this file once and never updates it.
 # ci.yml calls it on every PR and push, and the merge gate (ci-ok) waits for it.
 # Same checks as the git hooks (lefthook.yml), so --no-verify can't skip them. The
-# commit-msg check runs on the PR title, which follows the same rule. Gitleaks,
-# actionlint and zizmor run in ci.yml's central `security` and `repo-lint` calls.
+# commit-msg check runs on the PR title, which follows the same rule. Actionlint and
+# zizmor run in ci.yml's central `repo-lint` call.
 #
 # Rules: no job may need a secret (Dependabot PRs get none), every action is pinned
 # to a full commit SHA, and each job asks for read access only.
@@ -24,15 +24,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # hidden-content.sh reads every commit
+          fetch-depth: 0 # secret-scan.sh and hidden-content.sh read every commit
+      # The same release and checksum as ZeleMate/workflows' security.yml. On a bump, compare
+      # scripts/checks/gitleaks-skips.sh with the new release's default allowlist.
+      - name: Install gitleaks (checksum-verified)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl --proto "=https" --tlsv1.2 -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks" gitleaks
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-paths.sh
       - run: git ls-files -z | xargs -0 scripts/checks/forbidden-patterns.sh
       - run: git ls-files -z | xargs -0 scripts/checks/file-hygiene.sh
+      # Every commit, merges included, and the files gitleaks skips by path.
+      - run: PATH="$RUNNER_TEMP/gitleaks:$PATH" scripts/checks/secret-scan.sh HEAD
       - run: scripts/checks/hidden-content.sh HEAD
       - name: shellcheck
         run: git ls-files -z 'bin/*' '*.sh' | xargs -0 --no-run-if-empty shellcheck
       # The checks above and the pre-push check, against good and bad input.
-      - run: scripts/checks/hooks.sh
+      - run: PATH="$RUNNER_TEMP/gitleaks:$PATH" scripts/checks/hooks.sh
+      # bootstrap-github.sh and the Dependabot automerge script, against a fake gh.
+      - run: scripts/checks/bootstrap-github.sh
+      - run: scripts/checks/dependabot-automerge.sh
 
   eval:
     name: eval harness (types and tests)

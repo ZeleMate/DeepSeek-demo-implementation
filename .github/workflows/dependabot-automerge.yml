@@ -30,14 +30,14 @@ jobs:
     outputs:
       update-type: ${{ steps.metadata.outputs.update-type }}
       dependency-names: ${{ steps.metadata.outputs.dependency-names }}
+      updates: ${{ steps.metadata.outputs.updated-dependencies-json }}
     steps:
       - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
         id: metadata
 
   automerge:
     needs: metadata
-    # A grouped PR reports its highest update type. An update whose type can't be told (it is empty when
-    # Dependabot gives no versions) may be a major, so it waits for a person too.
+    # A grouped PR reports the highest type it knows. The job's script then checks the type of every update.
     if: >-
       contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), needs.metadata.outputs.update-type)
       && !contains(needs.metadata.outputs.dependency-names, 'dependabot/fetch-metadata')
@@ -57,7 +57,15 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
+          UPDATES: ${{ needs.metadata.outputs.updates }}
         run: |
+          # An update whose type is missing or unknown may be a major, so every one must say minor or patch.
+          if ! jq -es 'length == 1 and (.[0] | type == "array" and length > 0 and all(.[]; type == "object"
+              and (.updateType == "version-update:semver-minor" or .updateType == "version-update:semver-patch")))' \
+              <<< "$UPDATES" > /dev/null 2>&1; then
+            echo "Not every update in this PR is known to be minor or patch, so a person merges it."
+            exit 0
+          fi
           # A bad fetch-metadata could report its own update as something else, so look at the files.
           changed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
           if [ -z "$changed" ]; then

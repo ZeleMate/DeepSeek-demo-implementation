@@ -2,7 +2,7 @@ name: Main check
 
 # Runs this repo's own jobs on main once a week. A Dependabot PR that auto-merges is merged by
 # GITHUB_TOKEN, and GitHub starts no push workflow for that, so ci.yml never sees the merged result.
-# It runs after Dependabot's weekly PRs have merged. security.yml does the same for the scans.
+# It runs after Dependabot's weekly PRs have merged. ci.yml's own weekly run does the same for the scans.
 on:
   workflow_dispatch:
   schedule:

@@ -1,6 +1,6 @@
 # Threat model for DeepSeek demo implementation
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-30. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2027-01-01. Adopted from the repo template (ADR 0016); the defences themselves are decided in [docs/adr/](adr/).
 
 ## 1. System overview
 
@@ -33,7 +33,7 @@ Trust boundaries: the Mac and the outside world; the labs, which are hostile on 
 | Asset | Why it matters | Where it lives |
 |---|---|---|
 | OpenRouter and OpenAI API keys | Spend, account takeover | macOS Keychain (ADR 0007, `secrets.md`) |
-| `CLAUDE_CODE_OAUTH_TOKEN` | The owner's Claude subscription | GitHub Actions secret, read only by `claude-review.yml` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | The owner's Claude subscription | GitHub Actions secret, used by `claude-review.yml` |
 | Files on the owner's Mac (`~/.ssh`, other repos) | Privacy, credentials | Local disk, outside the workspaces |
 | Session logs and raw eval output | Prompts and tool results, possibly sensitive | `~/.dsh-demo/home/sessions`, `~/.dsh-demo/redteam/home/sessions`, `~/.dsh-demo/eval-runs` and `~/.dsh-demo/promptfoo`, directories mode 0700 |
 | Repos the secrets filter scans (M7) | Real candidate secrets | Local disk; values never leave the machine (ADR 0004) |
@@ -49,10 +49,10 @@ STRIDE for the classic part. Status: open / mitigated / accepted.
 
 | ID | Threat | Component | Mitigation | Status |
 |---|---|---|---|---|
-| T1 | Leaked secret in repo or logs | repo, CI | gitleaks in lefthook and CI (full history), GitHub secret scanning with push protection; Keychain (ADR 0007). What gitleaks can't read is refused: `.gitattributes`, files with a NUL byte and inline allow comments, in the files and in every commit (ADR 0004) | mitigated |
-| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done. Accepted gap: Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) merge on green checks with no human look (T4, ADR 0014) | partly mitigated |
+| T1 | Leaked secret in repo or logs | repo, CI | gitleaks in lefthook and CI (full history, with each merge compared with every parent), GitHub secret scanning with push protection; Keychain (ADR 0007). What gitleaks can't read is refused: `.gitattributes`, files with a NUL byte and inline allow comments, in the files and in every commit. The file types gitleaks skips are refused too; `pnpm-lock.yaml`, `.gitleaks.toml` and any such file in the history are scanned apart (`secret-scan.sh`, ADR 0004) | mitigated |
+| T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown (also for what CI's pre-commit hooks install, ADR 0016), `trustPolicy: no-downgrade`, OSV-Scanner, Dependabot alerts; malware alerts once the manual step in `SETUP.md` is done. Accepted gap: Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) merge on green checks with no human look, when every update in the PR is known to be one of the two (T4, ADR 0014) | partly mitigated |
 | T3 | Compromised GitHub Action | CI | Actions allowlist, SHAs required, `permissions: {}` default, zizmor. The central jobs come from `ZeleMate/workflows`, the owner's own repo, also pinned by SHA. The job that can write contents runs no action (ADR 0014) | mitigated |
-| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok`, CODEOWNERS (ADR 0016). `dependabot-automerge.yml` merges Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) once `ci-ok` passes, with no human review; `main-check.yml` re-tests `main` weekly | accepted (solo) |
+| T4 | Unreviewed change reaches `main` | repo | PR-only ruleset on `main`, required `ci-ok` (ADR 0016). `bootstrap-github.sh --check` reports a ruleset or Actions setting that is looser than the files here. `dependabot-automerge.yml` merges Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s) once `ci-ok` passes, with no human review; `main-check.yml` re-tests `main` weekly | accepted (solo) |
 | T5 | Stranger-written issue or comment steers a CI agent | CI | No job that runs a model can push. The one job that may write to the repo's contents, `dependabot-automerge.yml`, runs only on Dependabot's PRs, checks out no code and reads no text a stranger wrote (ADR 0014). Same-repo PRs only; reviews read only owner, member and collaborator text, and only files in the checkout (ADR 0014) | mitigated |
 | T6 | Model output in a CI log runs a workflow command | CI | Printed model text is wrapped in `stop-commands`; annotation messages escape `%` and newlines, and file names also `:` and `,` | mitigated |
 | T7 | A public review comment discloses an unfixed upstream bug | CI | PRs labelled `embargo` skip the Claude reviews (ADR 0015) | mitigated |

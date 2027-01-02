@@ -13,8 +13,8 @@ export LC_ALL=C
 GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null)
 export GIT_ATTR_SOURCE
 allow_comment='gitleaks'':allow' # split, so this line isn't one
-# remerge shows what a merge itself changed; the merged commits are in the range or already pushed.
-log=(git log --diff-merges=remerge --no-renames --no-ext-diff --no-textconv --no-color --format='commit %h')
+# "separate" compares a merge with each of its parents in turn, so what the merge itself added is checked too.
+log=(git log --diff-merges=separate --root --no-renames --no-ext-diff --no-textconv --no-color --format='commit %h')
 
 # Fails closed: if git can't list the commits, nothing was checked.
 # In --numstat, git writes "-<tab>-<tab>path" for a file it can't show as text.
@@ -22,7 +22,7 @@ if ! found=$("${log[@]}" --numstat "$@" | awk -F'\t' '
   /^commit / { commit = $0; next }
   $1 == "-" && $2 == "-" { print commit ": " $3 " has a NUL byte" }
   tolower($3) ~ /(^|\/|")\.gitattributes"?$/ { print commit ": " $3 " can hide files from a diff" }
-'); then
+' | sort -u); then
   echo "hidden-content: could not list the commits"; exit 1
 fi
 if ! allowed=$("${log[@]}" -p -U0 "$@" | awk -v comment="$allow_comment" '

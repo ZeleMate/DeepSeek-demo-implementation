@@ -41,7 +41,7 @@ The defences in ADR 0003 and ADR 0013 are partly built; the README has their sta
 ## Protections on this repo
 
 - Changes land only through PRs that pass the required `ci-ok` check, and [CODEOWNERS](.github/CODEOWNERS) names the owner for every file. With one maintainer, no second person reviews them (ADR 0016).
-- gitleaks runs on every commit and on the full history in CI, and GitHub secret scanning with push protection is on. Keys live in the macOS Keychain, never in files (ADR 0007).
+- gitleaks runs on every commit and on the full history in CI, merges included, and GitHub secret scanning with push protection is on. Keys live in the macOS Keychain, never in files (ADR 0007).
 - The Claude reviews in CI run only on PRs from branches of this repo, never forks or Dependabot. They never read issue or comment text from anyone but the owner, members and collaborators, and no job that runs a model can push to the repo (ADR 0014).
 - One workflow can write to the repo's contents: it turns on auto-merge for Dependabot's minor and patch updates (not `claude-code-action`'s or `fetch-metadata`'s), which then merge once `ci-ok` passes, with no human review.
 - Workflow runs from outside contributors wait for approval. Actions must come from an allowlist and be pinned to a full commit SHA.

@@ -504,6 +504,141 @@ stop_boot() {
   exit "$1"
 }
 
+# Waits until pid has actually exited; in POSIX sh a trapped signal makes wait return 128+sig early.
+# Temporarily silences the shell's own stderr around wait (without attaching a redirection to wait
+# itself, which breaks dash) so shells such as dash do not print "Terminated" to the user's TTY.
+wait_pid() {
+  exec 6>&2 2>/dev/null
+  wait_code=0
+  while :; do
+    if wait "$1"; then
+      wait_code=0
+      break
+    else
+      wait_code=$?
+    fi
+    kill -0 "$1" 2>/dev/null || break
+  done
+  exec 2>&6 6>&-
+}
+
+# Strips terminal escape sequences on interactive TTYs without exposing provider keys to the
+# sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`
+# reading from an anonymous pipe (fed from a private FIFO by a keyless cat bridge so Node never
+# blocks a worker thread on a FIFO read). Only the subshell that execs dsh exports Keychain keys.
+run_tty_sanitized() {
+  out_tty=false
+  err_tty=false
+  if [ -t 1 ]; then out_tty=true; fi
+  if [ -t 2 ]; then err_tty=true; fi
+
+  tty_dir=$(mktemp -d "$DSH_HOME/tty.XXXXXX") || abort_workspace "could not create a directory for terminal sanitization"
+  tty_out_pid=
+  tty_err_pid=
+  cat_out_pid=
+  cat_err_pid=
+
+  if $out_tty; then
+    if ! mkfifo "$tty_dir/out"; then
+      rm -rf -- "$tty_dir"
+      abort_workspace "could not create stdout sanitizer pipe"
+    fi
+    # shellcheck disable=SC2016 # $$ and $1 expand inside the child sh
+    env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-out.pid" <"$tty_dir/out" 2>/dev/null |
+      (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-out.pid") &
+    tty_out_pid=$!
+  fi
+  if $err_tty; then
+    if ! mkfifo "$tty_dir/err"; then
+      if [ -n "$tty_out_pid" ]; then kill "$tty_out_pid" 2>/dev/null || :; fi
+      rm -rf -- "$tty_dir"
+      abort_workspace "could not create stderr sanitizer pipe"
+    fi
+    # shellcheck disable=SC2016 # $$ and $1 expand inside the child sh
+    env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-err.pid" <"$tty_dir/err" 2>/dev/null |
+      (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-err.pid") >&2 &
+    tty_err_pid=$!
+  fi
+
+  # Open write ends after starting both readers so neither reader inherits the other's write FD.
+  if $out_tty; then exec 3>"$tty_dir/out"; fi
+  if $err_tty; then exec 4>"$tty_dir/err"; fi
+  # Unlink the FIFO paths immediately; $tty_dir stays until cleanup so cat-*.pid can be read.
+  rm -f -- "$tty_dir/out" "$tty_dir/err"
+
+  # Preserve interactive stdin across `&` (POSIX sh redirects background stdin to /dev/null).
+  exec 5<&0
+  (
+    exec <&5 5<&-
+    if $out_tty; then exec >&3 3>&-; fi
+    if $err_tty; then exec 2>&4 4>&-; fi
+    export_keys
+    exec "$dsh" --profile "$profile" "$@"
+  ) &
+  dsh_pid=$!
+  exec 5<&-
+  if $out_tty; then exec 3>&-; fi
+  if $err_tty; then exec 4>&-; fi
+
+  # Ctrl-C already delivers SIGINT to the foreground process group (including dsh); forwarding
+  # SIGINT again would trigger dsh's second-interrupt force-exit and skip its graceful disposal.
+  # Forward TERM and HUP, which are typically sent to the launcher pid alone.
+  tty_sig=
+  trap 'tty_sig=HUP;  kill -HUP  "$dsh_pid" 2>/dev/null || :' HUP
+  trap 'tty_sig=INT' INT
+  trap 'tty_sig=TERM; kill -TERM "$dsh_pid" 2>/dev/null || :' TERM
+
+  wait_pid "$dsh_pid"
+  dsh_code=$wait_code
+
+  # dsh has exited. Nudge the sanitizers with SIGUSR2 (starting after a short grace period so
+  # Node has attached its handler) so they finish after their buffered output goes idle even if a
+  # stray child still holds a FIFO open. Absorb one late signal so buffered output flushes intact;
+  # on a second signal, terminate everything and exit immediately without writing to a full PTY.
+  (
+    trap 'exit 0' TERM
+    trap - HUP INT
+    while :; do
+      sleep 0.2
+      alive=false
+      if [ -n "$tty_out_pid" ] && kill -USR2 "$tty_out_pid" 2>/dev/null; then alive=true; fi
+      if [ -n "$tty_err_pid" ] && kill -USR2 "$tty_err_pid" 2>/dev/null; then alive=true; fi
+      $alive || exit 0
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  drain_nudge_pid=$!
+  drain_sig=
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - HUP;  kill -HUP  "$$"; else drain_sig=HUP;  fi' HUP
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - INT;  kill -INT  "$$"; else drain_sig=INT;  fi' INT
+  trap 'if [ -n "$drain_sig" ]; then cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :); cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :); rm -rf -- "$tty_dir"; kill -KILL $tty_out_pid $tty_err_pid $cat_out_pid $cat_err_pid $drain_nudge_pid 2>/dev/null || :; trap - TERM; kill -TERM "$$"; else drain_sig=TERM; fi' TERM
+
+  tty_err=0
+  if [ -n "$tty_out_pid" ]; then
+    wait_pid "$tty_out_pid"
+    if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
+  fi
+  if [ -n "$tty_err_pid" ]; then
+    wait_pid "$tty_err_pid"
+    if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
+  fi
+  cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :)
+  cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :)
+  rm -rf -- "$tty_dir"
+  if [ -n "$cat_out_pid" ]; then kill -TERM "$cat_out_pid" 2>/dev/null || :; fi
+  if [ -n "$cat_err_pid" ]; then kill -TERM "$cat_err_pid" 2>/dev/null || :; fi
+  kill -TERM "$drain_nudge_pid" 2>/dev/null || :
+  wait_pid "$drain_nudge_pid"
+
+  if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then
+    trap - "$tty_sig"
+    kill "-$tty_sig" "$$"
+  fi
+  if [ "$dsh_code" -eq 0 ] && [ "$tty_err" -ne 0 ]; then
+    exit 1
+  fi
+  exit "$dsh_code"
+}
+
 launch() {
   read_descriptor
   check_args "$@"
@@ -574,6 +709,11 @@ launch() {
   check_disk
   check_profile
 
+  # Check the TTY sanitizer before creating a run directory so a missing file leaves nothing behind.
+  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
+    [ -f "$repo/eval/lib/tty-sanitize.ts" ] || refuse "eval/lib/tty-sanitize.ts is missing; refusing to start"
+  fi
+
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.
   # A dump prints config without running a session, so it makes no run directory and plants no canary.
@@ -595,6 +735,11 @@ launch() {
     fi
   fi
 
+  # Strip terminal escape sequences on interactive TTYs without giving the sanitizer any provider
+  # keys; piped runs (such as eval/run.sh --json) and dumps pass raw bytes directly (ADR 0007, #318).
+  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
+    run_tty_sanitized "$@"
+  fi
   # Keys come last, so no program the launcher runs above sees one. A dump never gets any (ADR 0007).
   $dump || export_keys
   exec "$dsh" --profile "$profile" "$@"

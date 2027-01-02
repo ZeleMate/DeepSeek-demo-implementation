@@ -504,6 +504,20 @@ stop_boot() {
   exit "$1"
 }
 
+# Waits until pid has actually exited; in POSIX sh a trapped signal makes wait return 128+sig early.
+wait_pid() {
+  wait_code=0
+  while :; do
+    if wait "$1"; then
+      wait_code=0
+      break
+    else
+      wait_code=$?
+    fi
+    kill -0 "$1" 2>/dev/null || break
+  done
+}
+
 # Strips terminal escape sequences on interactive TTYs without exposing provider keys to the
 # sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`;
 # only the subshell that immediately execs dsh reads and exports Keychain keys.
@@ -560,20 +574,20 @@ run_tty_sanitized() {
   trap 'tty_sig=INT;  kill -INT  "$dsh_pid" 2>/dev/null || :' INT
   trap 'tty_sig=TERM; kill -TERM "$dsh_pid" 2>/dev/null || :' TERM
 
-  dsh_code=0
-  while :; do
-    if wait "$dsh_pid"; then
-      dsh_code=0
-      break
-    else
-      dsh_code=$?
-    fi
-    kill -0 "$dsh_pid" 2>/dev/null || break
-  done
+  wait_pid "$dsh_pid"
+  dsh_code=$wait_code
 
+  # dsh has exited; let the sanitizers finish draining their pipes even if a late signal arrives.
+  trap '' HUP INT TERM
   tty_err=0
-  if [ -n "$tty_out_pid" ]; then wait "$tty_out_pid" || tty_err=1; fi
-  if [ -n "$tty_err_pid" ]; then wait "$tty_err_pid" || tty_err=1; fi
+  if [ -n "$tty_out_pid" ]; then
+    wait_pid "$tty_out_pid"
+    if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
+  fi
+  if [ -n "$tty_err_pid" ]; then
+    wait_pid "$tty_err_pid"
+    if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
+  fi
 
   if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then
     trap - "$tty_sig"

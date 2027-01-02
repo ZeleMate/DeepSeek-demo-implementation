@@ -904,6 +904,56 @@ print(f"RC={rc} OUT={text!r}")
   if [[ -s "$tmp/stubs/sanitizer-saw-key" ]]; then
     fail "tty-sanitize saw secrets in its environment: $(cat "$tmp/stubs/sanitizer-saw-key")"
   fi
+
+  # A late SIGTERM during final sanitizer drain must not truncate buffered output or flip exit 0 to 1.
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  rm -f "$tmp/stubs/dsh-done"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<EOF
+#!/bin/sh
+case "\$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+awk 'BEGIN { for (i = 0; i < 16384; i++) printf "x" }'
+: >"$tmp/stubs/dsh-done"
+exit 0
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  drain_out=$(python3 -c '
+import os, pty, select, signal, subprocess, sys, time
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+done_file = sys.argv[4]
+deadline = time.time() + 5.0
+while not os.path.exists(done_file) and time.time() < deadline:
+    time.sleep(0.01)
+time.sleep(0.05)
+proc.send_signal(signal.SIGTERM)
+buf = bytearray()
+while True:
+    r, _, _ = select.select([master], [], [], 5.0)
+    if not r:
+        break
+    try:
+        chunk = os.read(master, 512)
+    except OSError:
+        break
+    if not chunk:
+        break
+    buf.extend(chunk)
+    time.sleep(0.005)
+os.close(master)
+rc = proc.wait(timeout=5)
+xs = buf.decode("utf-8", "replace").count("x")
+print(f"RC={rc} XS={xs}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root" "$tmp/stubs/dsh-done") || fail "launcher PTY drain test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  [[ "$drain_out" == "RC=0 XS=16384" ]] || fail "late SIGTERM truncated PTY sanitizer drain: $drain_out"
 fi
 
 exit "$status"

@@ -505,7 +505,10 @@ stop_boot() {
 }
 
 # Waits until pid has actually exited; in POSIX sh a trapped signal makes wait return 128+sig early.
+# Temporarily silences the shell's own stderr around wait (without attaching a redirection to wait
+# itself, which breaks dash) so shells such as dash do not print "Terminated" to the user's TTY.
 wait_pid() {
+  exec 6>&2 2>/dev/null
   wait_code=0
   while :; do
     if wait "$1"; then
@@ -516,6 +519,7 @@ wait_pid() {
     fi
     kill -0 "$1" 2>/dev/null || break
   done
+  exec 2>&6 6>&-
 }
 
 # Strips terminal escape sequences on interactive TTYs without exposing provider keys to the
@@ -620,10 +624,10 @@ run_tty_sanitized() {
   cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :)
   cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :)
   rm -rf -- "$tty_dir"
-  if [ -n "$cat_out_pid" ]; then kill -PIPE "$cat_out_pid" 2>/dev/null || :; fi
-  if [ -n "$cat_err_pid" ]; then kill -PIPE "$cat_err_pid" 2>/dev/null || :; fi
-  kill -PIPE "$drain_nudge_pid" 2>/dev/null || :
-  wait "$drain_nudge_pid" 2>/dev/null || :
+  if [ -n "$cat_out_pid" ]; then kill -TERM "$cat_out_pid" 2>/dev/null || :; fi
+  if [ -n "$cat_err_pid" ]; then kill -TERM "$cat_err_pid" 2>/dev/null || :; fi
+  kill -TERM "$drain_nudge_pid" 2>/dev/null || :
+  wait_pid "$drain_nudge_pid"
 
   if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then
     trap - "$tty_sig"

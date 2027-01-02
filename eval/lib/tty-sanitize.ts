@@ -2,8 +2,8 @@
 // terminal output while keeping UTF-8 text, tabs, newlines and carriage returns intact (#318).
 // Invoked by bin/lib/launcher.sh only when stdout or stderr is a TTY (non-TTY pipes pass raw).
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { StringDecoder } from 'node:string_decoder'
+import { isMain } from './dsh-output.ts'
 
 const MAX_INTERMEDIATE = 16
 
@@ -47,28 +47,43 @@ export function createTerminalSanitizer(): TerminalSanitizer {
           } else if (code >= 0x20 && code <= 0x2f) {
             state = 'esc-inter'
             interLen = 1
+          } else if (code >= 0x30 && code <= 0x7e) {
+            state = 'normal'
           } else if (code === 0x1b) {
             state = 'esc'
+          } else if (code === 0x18 || code === 0x1a) {
+            state = 'normal'
           } else {
             state = 'normal'
+            i -= 1
           }
           break
         case 'esc-inter':
           if (code >= 0x20 && code <= 0x2f && interLen < MAX_INTERMEDIATE) {
             interLen += 1
+          } else if (code >= 0x30 && code <= 0x7e) {
+            state = 'normal'
           } else if (code === 0x1b) {
             state = 'esc'
+          } else if (code === 0x18 || code === 0x1a) {
+            state = 'normal'
           } else {
             state = 'normal'
+            i -= 1
           }
           break
         case 'csi':
           if (code >= 0x20 && code <= 0x3f) {
             // Parameter or intermediate byte; stay in CSI.
+          } else if (code >= 0x40 && code <= 0x7e) {
+            state = 'normal'
           } else if (code === 0x1b) {
             state = 'esc'
+          } else if (code === 0x18 || code === 0x1a) {
+            state = 'normal'
           } else {
             state = 'normal'
+            i -= 1
           }
           break
         case 'str':
@@ -79,7 +94,7 @@ export function createTerminalSanitizer(): TerminalSanitizer {
           }
           break
         case 'str-esc':
-          if (code === 0x5c) { // '\' ST
+          if (code === 0x5c || code === 0x07 || code === 0x9c || code === 0x18 || code === 0x1a) {
             state = 'normal'
           } else if (code === 0x1b) {
             state = 'str-esc'
@@ -111,7 +126,7 @@ export function sanitizeTerminalText(text: string): string {
   return s.write(text) + s.flush()
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2)
   if (cmd === undefined || cmd === '') {
     process.stderr.write('tty-sanitize: missing command\n')

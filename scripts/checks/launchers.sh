@@ -809,12 +809,18 @@ chmod +x "$tmp/repo/bin/dsh-redteam-meta"
 refuses dsh-redteam-meta "$(redteam_root)" "pass_env names must be letters, digits and underscores" "pass_env with a metacharacter"
 
 # Terminal escape sequences are stripped when stdout or stderr is a TTY, without breaking UTF-8,
-# chunk boundaries, exit codes, or piped runs (#318).
+# chunk boundaries, symlinked paths, exit codes, or piped runs (#318).
 node --input-type=module -e '
   import assert from "node:assert/strict"
   import { pathToFileURL } from "node:url"
   const { createTerminalSanitizer, sanitizeTerminalText } = await import(pathToFileURL(process.argv[2]).href)
   assert.equal(sanitizeTerminalText("hello\x1b]52;c;SGVsbG8=\x07 world\x1b[2J\x1b[31m!\x1b[0m\x9d0;title\x9c\x1bc\x00\x08\x7f\t\n\r"), "hello world!\t\n\r")
+  assert.equal(sanitizeTerminalText("A\x1b🙂B"), "A🙂B")
+  assert.equal(sanitizeTerminalText("A\x1b[🙂B"), "A🙂B")
+  assert.equal(sanitizeTerminalText("A\x1b(🙂B"), "A🙂B")
+  assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x07B"), "AB")
+  assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x18B"), "AB")
+  assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x1aB"), "AB")
   const san = createTerminalSanitizer()
   const utf8 = Buffer.from("café", "utf8")
   const out = san.write(Buffer.from("ok \x1b]52;c;SGVs")) + san.write(Buffer.from("bG8=\x1b")) + san.write(Buffer.from("\\ ")) + san.write(utf8.subarray(0, 4)) + san.write(utf8.subarray(4)) + san.flush()
@@ -847,6 +853,50 @@ text = buf.decode("utf-8", "replace").strip()
 print(f"RC={rc} OUT={text!r}")
 ' "$(command -v node)" "$repo/eval/lib/tty-sanitize.ts") || fail "tty-sanitize PTY test crashed"
   [[ "$pty_out" == "RC=42 OUT='abc'" ]] || fail "tty-sanitize PTY test failed: $pty_out"
+
+  # Through the actual launcher and a symlinked repo path (such as macOS /var -> /private/var),
+  # a TTY launch still runs dsh, strips escapes, and preserves the exit code (#318).
+  ln -s "$tmp/repo" "$tmp/repo-link"
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+printf 'a\033]52;c;SGVsbG8=\007b\033[2Jc\n'
+exit 42
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  pty_launcher=$(python3 -c '
+import os, pty, select, subprocess, sys
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+buf = bytearray()
+while True:
+    r, _, _ = select.select([master], [], [], 5.0)
+    if not r:
+        break
+    try:
+        chunk = os.read(master, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    buf.extend(chunk)
+os.close(master)
+rc = proc.wait(timeout=5)
+text = buf.decode("utf-8", "replace").strip()
+print(f"RC={rc} OUT={text!r}")
+' "$tmp/repo-link/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "launcher PTY test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  rm -f "$tmp/repo-link"
+  [[ "$pty_launcher" == "RC=42 OUT='abc'" ]] || fail "launcher PTY test through symlink failed: $pty_launcher"
 fi
 
 exit "$status"

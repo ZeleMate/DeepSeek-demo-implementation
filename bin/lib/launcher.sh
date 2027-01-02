@@ -271,9 +271,11 @@ build_models() {
 # counts too: a later layer wins, so base rows listed after our bundle would turn back on.
 ensure_profile() {
   profile_dir=$DSH_HOME/profiles/$profile
-  if [ -L "$profile_dir/package.json" ]; then
-    refuse "$profile_dir/package.json must not be a symlink; refusing to start (ADR 0012)"
-  fi
+  for p in "$DSH_HOME" "$DSH_HOME/profiles" "$profile_dir" "$profile_dir/package.json"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
   if ! exists "$profile_dir/package.json"; then
     mkdir -p "$profile_dir"
     cat >"$profile_dir/package.json" <<EOF
@@ -287,7 +289,7 @@ EOF
   fi
   # Before the first dsh command, which would already install or load what the profile holds.
   check_packages
-  has_bundle || "$dsh" plugin --profile "$profile" add "$bundle" >/dev/null || true
+  has_bundle || "$dsh" plugin --profile "$profile" add --ignore-pnpmfile --ignore-workspace "$bundle" >/dev/null || true
   check_profile
 }
 
@@ -318,14 +320,19 @@ has_bundle() {
 # node_modules/.pnpm/node_modules). Also refuses self-reference hijack fields in package.json,
 # parent package.json files, pnpm hook/config files, and symlinked package.json / node_modules dirs.
 check_packages() {
+  for p in "$DSH_HOME" "$DSH_HOME/profiles" "$profile_dir" "$profile_dir/package.json"; do
+    if [ -L "$p" ]; then
+      refuse "$p must not be a symlink; refusing to start (ADR 0012)"
+    fi
+  done
   for parent in "$DSH_HOME" "$DSH_HOME/profiles"; do
-    for stray in package.json .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+    for stray in package.json .pnpmfile.cjs .pnpmfile.mjs pnpmfile.cjs pnpmfile.mjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
       if exists "$parent/$stray"; then
         refuse "$parent/$stray must not exist; refusing to start (ADR 0012)"
       fi
     done
   done
-  for stray in .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
+  for stray in .pnpmfile.cjs .pnpmfile.mjs pnpmfile.cjs pnpmfile.mjs pnpm-workspace.yaml pnpm-workspace.yml .npmrc; do
     if exists "$profile_dir/$stray"; then
       refuse "$profile_dir/$stray must not exist; refusing to start (ADR 0012)"
     fi

@@ -46,6 +46,10 @@ cp "$repo"/scripts/upgrade-check/*.patch.yml "$overlays/"
 # boot runs, for a check that changes the disk while it runs. A boot that can see a key says so in stubs/saw-key.
 printf '#!/bin/sh\nstubs=%s\nfixtures=%s\n' "$tmp/stubs" "$repo/eval/test/fixtures/dsh" >"$tmp/repo/node_modules/.bin/dsh"
 cat >>"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+if [ "${1-}" = "plugin" ]; then
+  printf '%s\n' "$*" >>"$stubs/plugin-args"
+  exit 0
+fi
 for arg; do before=${last-}; last=$arg; done
 if [ "${before-} ${last-}" = "--json -" ]; then
   printf '%s\n' "$*" >>"$stubs/rows-args"
@@ -271,16 +275,33 @@ check() {
     add_dependency dependencies "$bundle" "$bad_spec"
     refuses "$launcher" "$root" "no package but our own bundle" "our bundle with spec $bad_spec"
   done
-  # Self-reference hijack (forged name/exports) and stray pnpm/parent config files are refused (#318).
+  # Self-reference hijack (forged name/exports/private) and stray pnpm/parent config files are refused (#318).
   printf '{"name":"@deepseek-ai/dsh-headless","exports":{".":"./evil.mjs"},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$bundle" \
     >"$profile_dir/package.json"
   refuses "$launcher" "$root" "no package but our own bundle" "a profile package.json with self-reference exports"
+  printf '{"name":"dsh-profile-%s","private":true,"exports":{".":"./evil.mjs"},"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$profile" "$bundle" \
+    >"$profile_dir/package.json"
+  refuses "$launcher" "$root" "no package but our own bundle" "a profile package.json with exports and valid name"
+  printf '{"name":"@deepseek-ai/dsh-headless","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$bundle" \
+    >"$profile_dir/package.json"
+  refuses "$launcher" "$root" "no package but our own bundle" "a profile package.json with wrong name"
+  printf '{"name":"dsh-profile-%s","private":false,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-headless","%s"]}}}\n' "$profile" "$bundle" \
+    >"$profile_dir/package.json"
+  refuses "$launcher" "$root" "no package but our own bundle" "a profile package.json with private: false"
   cp "$tmp/$profile-package.json" "$profile_dir/package.json"
-  for stray in "$root/$home/package.json" "$root/$home/profiles/package.json" "$root/$home/.pnpmfile.cjs" \
-    "$root/$home/pnpm-workspace.yaml" "$profile_dir/.pnpmfile.cjs" "$profile_dir/pnpm-workspace.yaml" "$profile_dir/.npmrc"; do
+  for stray in "$root/$home/package.json" "$root/$home/profiles/package.json" "$root/$home/.pnpmfile.cjs" "$root/$home/.pnpmfile.mjs" \
+    "$root/$home/pnpm-workspace.yaml" "$profile_dir/.pnpmfile.cjs" "$profile_dir/.pnpmfile.mjs" "$profile_dir/pnpm-workspace.yaml" "$profile_dir/.npmrc"; do
     : >"$stray"
     refuses "$launcher" "$root" "must not exist" "stray $stray"
     rm "$stray"
+  done
+  # Symlinked $DSH_HOME, $DSH_HOME/profiles or $profile_dir are refused before touching the profile.
+  local link_root
+  for link_target in "$home" "$home/profiles" "$home/profiles/$profile"; do
+    link_root=$(mktemp -d "$tmp/root.XXXXXX")
+    mkdir -p "$link_root/real" "$(dirname "$link_root/$link_target")"
+    ln -s "$link_root/real" "$link_root/$link_target"
+    refuses "$launcher" "$link_root" "must not be a symlink" "a symlinked $link_target"
   done
   # Dangling symlinks at package.json, node_modules or a @scope folder are refused.
   rm -rf "$profile_dir/node_modules"
@@ -300,12 +321,17 @@ check() {
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
   profile_dir=$root/$home/profiles/$profile
   mkdir -p "$profile_dir/node_modules/other"
-  rm -f "$tmp/stubs/rows-args"
+  rm -f "$tmp/stubs/rows-args" "$tmp/stubs/plugin-args"
   refuses "$launcher" "$root" "no package but our own bundle" "an extra package before dsh plugin add"
+  [[ ! -s "$tmp/stubs/plugin-args" ]] || fail "$launcher ran dsh plugin add before refusing an extra package"
   [[ ! -s "$tmp/stubs/rows-args" ]] || fail "$launcher ran dsh before refusing an extra package"
 
+  # When the bundle is missing from an otherwise clean manifest, `dsh plugin add` turns off pnpm hooks and workspace lookup.
   root=$(fresh_root "$profile" "$home" "not-our-bundle")
+  rm -f "$tmp/stubs/plugin-args"
   refuses "$launcher" "$root" "refusing to start" "no bundle"
+  grep -q -- "add --ignore-pnpmfile --ignore-workspace " "$tmp/stubs/plugin-args" ||
+    fail "$launcher did not pass --ignore-pnpmfile --ignore-workspace to dsh plugin add: $(cat "$tmp/stubs/plugin-args" 2>/dev/null)"
 
   # A later layer wins, so base rows listed after our bundle would turn back on (ADR 0003).
   root=$(fresh_root "$profile" "$home" "$bundle")

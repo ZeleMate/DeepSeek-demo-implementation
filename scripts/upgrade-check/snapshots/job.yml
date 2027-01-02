@@ -515,6 +515,10 @@
       grep: T0
       write: T4
       edit: T4
+- id: zelemate-mcp-pinning
+  name: '@zelemate/dsh-mcp-pinning'
+  config:
+    lockfile: !!js process.env.DSH_DEMO_REPO + '/bundles/job/mcp-lock.json'
 - id: zelemate-canary
   name: '@zelemate/dsh-canary'
 - id: zelemate-decisions

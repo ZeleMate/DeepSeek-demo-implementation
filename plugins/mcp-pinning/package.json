@@ -1,0 +1,17 @@
+{
+  "name": "@zelemate/dsh-mcp-pinning",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MCP pinning guard: checks every MCP tool call against a committed lockfile of tool definitions (ADR 0003, ADR 0013, #69)",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./pins": "./pins.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@zelemate/dsh-audit": "workspace:*",
+    "@zelemate/dsh-policy": "workspace:*"
+  }
+}

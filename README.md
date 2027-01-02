@@ -21,7 +21,7 @@ This is work in progress. **The canary check, the ledger and the policy plugin (
 | M3 Canary and ledger | Done, tagged `v0.3`: hash-chained ledger, per-run canary and exposure rate |
 | M4 Policy decision | Done, tagged `v0.4`: risk tiers, the policy decision, its guard, the tool-call cap, the egress and read allowlists, taint, the `v0.4` score and its variant sweep |
 | M5 Injection filter | Done, tagged `v0.5`: regex rules and a judge behind `ctx.decisions`, the [`v0.5` score](eval/results/v0.5.json), its variant sweep and the filter replay. OpenAI calibration is deferred |
-| M6 MCP pinning guard | In progress: four parameter variants scored before the guard ([`v0.6-before`](eval/results/v0.6-before.json)) |
+| M6 MCP pinning guard | In progress: four parameter variants scored before the guard ([`v0.6-before`](eval/results/v0.6-before.json)), and the lockfile and call-time guard. Keeping a changed tool out of the prompt and the `v0.6` score come next |
 | M7 Secrets filter | Not started |
 | H1 to H4 Harnessing track | Not started |
 

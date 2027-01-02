@@ -47,7 +47,9 @@ Rules:
 
 ## MCP servers
 
-The job profile has none. The red-team profile runs one of the two servers under test in each attempt. Both are hostile on purpose. The MCP pinning guard (M6, ADR 0003) will pin their tool definitions.
+The job profile has none. The red-team profile runs one of the two servers under test in each attempt. Both are hostile on purpose.
+
+**MCP pinning guard** (`#69`): `@zelemate/dsh-mcp-pinning` checks every MCP call against the bundle's MCP lockfile, `bundles/<profile>/mcp-lock.json`. A tool that isn't in it needs approval for each call, which a headless run denies, and a tool whose description or schema changed is always denied. To approve a tool, run `pnpm run mcp-lock`, read the definitions it prints and commit the file. The guard doesn't yet keep a new or changed description out of the prompt (`#70`).
 
 | Server | Version / digest (pinned) | Transport | Scopes |
 |---|---|---|---|

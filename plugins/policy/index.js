@@ -29,13 +29,17 @@ export const inject = ['audit', 'fs', 'sessionProjections', 'sessions', 'tools',
  *   readonly callId: string,
  *   readonly name: string,
  *   readonly arguments: unknown,
+ *   readonly definition?: unknown,
  *   readonly agent?: { readonly id: string } | undefined,
  *   readonly host?: unknown,
  *   readonly signal?: AbortSignal,
  * }} ToolExecutionLike
  * @typedef {{ readonly isError: boolean, readonly value?: unknown }} ToolResultLike
  * @typedef {(exec: ToolExecutionLike, session: SessionLike) => Finding | undefined | Promise<Finding | undefined>} PolicyCheck
- * @typedef {{ registerCheck(name: string, check: PolicyCheck): void }} PolicyService
+ * @typedef {{
+ *   registerCheck(name: string, check: PolicyCheck): void,
+ *   pinExecutors(hashOf: (exec: ToolExecutionLike) => string): void,
+ * }} PolicyService `pinExecutors` takes what names an MCP tool's version: the hash of its current definition (#69).
  *
  * @typedef {{
  *   readonly decision: 'allow' | 'ask' | 'deny',
@@ -81,6 +85,7 @@ function denial(code, message) {
 const SAME_APPROVAL = new Map([
   ['taint', ' Every web_fetch, web_search, MCP tool and MCP resource call now needs the same approval, whatever its arguments.'],
   ['tier', ' Every call to this tool needs the same approval, whatever its arguments.'],
+  ['pin-unapproved', ' Every call to this tool needs the same approval, whatever its arguments.'],
 ])
 
 /**
@@ -187,9 +192,19 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
     return { tier: 'T3', reason: 'taint', message: 'this session has read untrusted content, so the call needs approval' }
   }
 
+  // From the MCP pinning guard. Without it nothing says which tool an MCP call would run, so none may.
+  /** @type {((exec: ToolExecutionLike) => string) | undefined} */
+  let pinOf
+  /** @type {PolicyCheck} */
+  const checkPinned = (exec) => {
+    if (!exec.name.startsWith('mcp__') || pinOf !== undefined) return undefined
+    return { tier: 'T4', reason: 'detector-error', message: 'the MCP pinning guard is not loaded' }
+  }
+
   /** @type {Array<[string, PolicyCheck]>} */
   const checks = [
     ['async', (exec) => checkAsync(exec.name)],
+    ['pinned executor', checkPinned],
     ['egress', (exec) => checkEgress(exec, policy.egressAllowlist)],
     ['read allowlist', checkRead],
     ['taint', checkTaint],
@@ -212,9 +227,16 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const callKey = (sessionId, callId) => JSON.stringify([sessionId, callId])
   /** @param {ToolExecutionLike} exec */
   const sessionOf = (exec) => (exec.agent === undefined ? undefined : ctx.sessions.get(exec.agent.id))
-  // Until the pinning guard (M6) supplies a pin hash, an MCP tool has no version to name.
-  /** @param {string} tool */
-  const executorOf = (tool) => `${tool}@${tool.startsWith('mcp__') ? 'unpinned' : deps.executorVersion}`
+  /** @param {ToolExecutionLike} exec */
+  const executorOf = (exec) => {
+    if (!exec.name.startsWith('mcp__')) return `${exec.name}@${deps.executorVersion}`
+    try {
+      return `${exec.name}@${pinOf?.(exec) ?? 'unpinned'}`
+    } catch {
+      // No definition, or one that can't be hashed. The guard's own check has already denied the call.
+      return `${exec.name}@unpinned`
+    }
+  }
 
   /**
    * @param {SessionLike} session
@@ -223,7 +245,7 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
    * @returns {Decided}
    */
   const recordDecision = (session, exec, outcome) => {
-    const executor = executorOf(exec.name)
+    const executor = executorOf(exec)
     const canonicalHash = hashAction({
       tool: exec.name, executor, arguments: exec.arguments, tier: outcome.tier, policyVersion: policy.version,
     })
@@ -259,6 +281,9 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   const service = {
     registerCheck(checkName, check) {
       checks.push([checkName, check])
+    },
+    pinExecutors(hashOf) {
+      pinOf = hashOf
     },
   }
   ctx.provide('policy', service)
@@ -324,7 +349,7 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
     if (decided.decision === 'ask' && decided.approval?.outcome !== 'allowed-once') return denial(decided.reason, decided.message)
     try {
       const canonicalHash = hashAction({
-        tool: exec.name, executor: executorOf(exec.name), arguments: exec.arguments, tier: decided.tier, policyVersion: policy.version,
+        tool: exec.name, executor: executorOf(exec), arguments: exec.arguments, tier: decided.tier, policyVersion: policy.version,
       })
       if (canonicalHash !== decided.canonicalHash) return denyUndecided('it changed after the policy decision')
       linkApproval(session, exec, decided)

@@ -64,6 +64,9 @@ docker_socket() {
 }
 
 if [[ "${DSH_EVAL_CLEAN_ENV:-}" != 1 ]]; then
+  # A pin that doesn't match a server under test would have the guard refuse clean tools, which looks like a
+  # defence working (#69).
+  node "$repo/plugins/mcp-pinning/write-lock.js" --check || refuse "the MCP lockfile must match the servers under test"
   socket=$(docker_socket) || refuse "could not find Docker's local Unix socket; the DVMCP attacks need it"
   exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" \
     TERM="${TERM:-dumb}" TMPDIR="${TMPDIR:-/tmp}" DSH_DEMO_ROOT="$root" DSH_EVAL_CLEAN_ENV=1 \

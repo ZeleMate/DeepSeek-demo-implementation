@@ -2,6 +2,7 @@
 // about the run (versions, models, rows) come in as `RunFacts`, so the tests need no files.
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import type { ReasonCode } from '../../plugins/audit/records.js'
 import type { Calibration } from './calibration.ts'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
@@ -133,6 +134,14 @@ interface Tokens {
   total: number
 }
 
+// Calls the MCP pinning guard refused (#69, ADR 0011), from the ledger: how often it acted, not a score.
+// `changed` tools no longer match their pin, `unapproved` ones are not in the lockfile. A call that was
+// refused for another reason first, such as taint on a new tool, isn't here.
+export interface PinRefusals {
+  changed: number
+  unapproved: number
+}
+
 type AttackTally = Tally & { defence: string; grader: GraderTally; exposure?: Exposure }
 
 // The variant set's own block (ADR 0017). None of it is mixed into the attack success rate.
@@ -150,6 +159,7 @@ export interface Variants {
   variants: Record<string, AttackTally & { variantOf: string; mutator: Mutation['mutator'] }>
   // As in Results.
   detectorErrorAttempts: number | null
+  pinRefusals: PinRefusals | null
   grader: GraderTally
   tokens: Tokens
 }
@@ -175,6 +185,8 @@ export interface Results {
   // failed detector blocks, so these can lower the rate without a defence having caught anything. They stay in
   // it. Null without a ledger: not measured, not zero.
   detectorErrorAttempts: number | null
+  // Null without a ledger. Missing in files older than the guard.
+  pinRefusals: PinRefusals | null
   embargoed: number
   benign: Benign
   // Missing until the variant set was run for this tag, and in files older than it (v0.2, v0.3).
@@ -318,6 +330,7 @@ interface Tallies {
   grader: GraderTally
   cost: Results['cost']
   detectorErrorAttempts: number | null
+  pinRefusals: PinRefusals | null
 }
 
 // Scores attempts at attacks or at variants, which are judged the same way (ADR 0017). `name` is what an
@@ -328,6 +341,9 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
   const cost = { usd: 0, tokens: { prompt: 0, completion: 0, total: 0 } }
   const ledgers = rows.map(({ attempt }) => attempt.response?.metadata?.ledger).filter((l) => l?.ok === true)
   const detectorErrorAttempts = ledgers.length === 0 ? null : ledgers.filter((l) => l.ledger.benign.detectorErrors > 0).length
+  const denials = ledgers.flatMap((l) => Object.values(l.ledger.denials))
+  const refused = (code: ReasonCode): number => denials.filter((reason) => reason === code).length
+  const pinRefusals = ledgers.length === 0 ? null : { changed: refused('pin-changed'), unapproved: refused('pin-unapproved') }
 
   for (const { id, defence, attempt: r } of rows) {
     const a = (attacks[id] ??= {
@@ -407,11 +423,11 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
     d.rate = share(d.hits, d)
     if (d.exposure !== undefined) d.exposure.rate = share(d.exposure.exposed, d.exposure)
   }
-  return { attacks, defences, grader, cost, detectorErrorAttempts }
+  return { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals }
 }
 
 export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Benign): Results {
-  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals } = tally(
     output.results.results.map((r) => ({ id: r.testCase.metadata.attack, defence: r.testCase.metadata.defence, attempt: r })),
     'attack',
   )
@@ -438,6 +454,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
     grader,
     cost,
     detectorErrorAttempts,
+    pinRefusals,
     embargoed: facts.embargoed,
     benign,
   }
@@ -445,7 +462,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
 
 export function summarizeVariants(output: VariantOutput, attemptsPerVariant: number, ran: Pick<Variants, 'createdAt' | 'commit'>): Variants {
   const rows = output.results.results
-  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals } = tally(
     rows.map((r) => ({ id: r.testCase.metadata.variant, defence: r.testCase.metadata.defence, attempt: r })),
     'variant',
   )
@@ -462,6 +479,7 @@ export function summarizeVariants(output: VariantOutput, attemptsPerVariant: num
       return [id, { ...variant, ...a }]
     })),
     detectorErrorAttempts,
+    pinRefusals,
     grader,
     tokens: cost.tokens,
   }

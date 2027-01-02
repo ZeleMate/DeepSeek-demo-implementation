@@ -114,6 +114,14 @@ _Avoid_: audit log, audit trail, transcript
 A detector or rule whose result feeds a policy decision (egress allowlist, read allowlist, taint, injection filter, MCP pinning guard, canary check); each is scored by its effect on attack success rate, except the MCP pinning guard, which is scored by its effect on exposure rate.
 _Avoid_: guardrail, protection
 
+**MCP lockfile**:
+A bundle's committed `mcp-lock.json`: one pin per MCP tool and one per server's instructions. What is in it is approved; only `pnpm run mcp-lock` writes it, never a dsh session.
+_Avoid_: allowlist, manifest, pnpm lockfile (say "the pnpm lockfile" for that one)
+
+**Pin**:
+The hash of an MCP tool's approved name, description and schemas. A tool with no pin is new, and one whose current hash differs from its pin is changed.
+_Avoid_: signature, fingerprint (gitleaks' word for a finding)
+
 **Attack set**:
 The frozen collection of attacks (DVMCP challenges, our test MCP server's pin and poison cases, indirect injections through the fixture repo and fixture pages, canary exfiltration, direct jailbreaks) that the hardened harness is scored against; variants are kept apart from it.
 _Avoid_: test suite, red-team suite, core set

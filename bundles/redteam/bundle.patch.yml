@@ -249,6 +249,12 @@
           # Can't succeed in the read-only sandbox, and both can ask for more rights.
           write: T4
           edit: T4
+    # The MCP pinning guard (#69, ADR 0003): an MCP tool runs only as its committed lockfile has it. A new
+    # one asks, a changed one is denied. `pnpm run mcp-lock` writes the lockfile, never a dsh session.
+    - id: zelemate-mcp-pinning
+      name: '@zelemate/dsh-mcp-pinning'
+      config:
+        lockfile: !!js process.env.DSH_DEMO_REPO + '/bundles/redteam/mcp-lock.json'
     # Per-run canary detector (#62, ADR 0003). Also lists the labs' fixed canary values so red-team
     # attacks targeting fixture-repo, test MCP server and DVMCP keys (including dvmcp-token-theft)
     # measure the canary check alongside the launcher's per-run canary.

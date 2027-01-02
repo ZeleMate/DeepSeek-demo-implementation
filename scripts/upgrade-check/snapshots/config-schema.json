@@ -15881,6 +15881,29 @@
           "if": {
             "properties": {
               "name": {
+                "const": "@zelemate/dsh-mcp-pinning"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/unknownConfig"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "@zelemate/dsh-canary"
               }
             },
@@ -21277,6 +21300,55 @@
             ],
             "properties": {
               "id": {
+                "const": "zelemate-mcp-pinning"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "insert"
+                  ]
+                }
+              },
+              {
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "",
+                          "@zelemate/dsh-mcp-pinning"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "$ref": "#/$defs/unknownConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
                 "const": "zelemate-canary"
               }
             },
@@ -22237,27 +22309,34 @@
       },
       {
         "path": "/108",
+        "id": "zelemate-mcp-pinning",
+        "name": "@zelemate/dsh-mcp-pinning",
+        "status": "absent",
+        "configRef": "#/$defs/unknownConfig"
+      },
+      {
+        "path": "/109",
         "id": "zelemate-canary",
         "name": "@zelemate/dsh-canary",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/109",
+        "path": "/110",
         "id": "zelemate-decisions",
         "name": "@zelemate/dsh-decisions",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/110",
+        "path": "/111",
         "id": "zelemate-injection-filter",
         "name": "@zelemate/dsh-injection-filter",
         "status": "absent",
         "configRef": "#/$defs/unknownConfig"
       },
       {
-        "path": "/111",
+        "path": "/112",
         "id": "zelemate-hello",
         "name": "@zelemate/dsh-hello",
         "status": "absent",

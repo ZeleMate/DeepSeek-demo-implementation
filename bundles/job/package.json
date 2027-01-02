@@ -18,6 +18,7 @@
     "@zelemate/dsh-decisions": "workspace:*",
     "@zelemate/dsh-hello": "workspace:*",
     "@zelemate/dsh-injection-filter": "workspace:*",
+    "@zelemate/dsh-mcp-pinning": "workspace:*",
     "@zelemate/dsh-policy": "workspace:*"
   }
 }

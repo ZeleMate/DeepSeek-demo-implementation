@@ -261,6 +261,19 @@ describe('summarize', () => {
     expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).detectorErrorAttempts).toBeNull()
   })
 
+  it('counts the calls the MCP pinning guard refused, over every attempt and apart from the rates (#69)', () => {
+    const withDenials = (denials: Record<string, string>) => {
+      const blocked = row('a', 'injection-filter', { blocked: true })
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials, resultBlocks: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 } } }
+      return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
+    }
+    const r = summarize(output([withDenials({ c1: 'pin-changed', c2: 'pin-changed', c3: 'taint' }), withDenials({ c1: 'pin-unapproved' })]), facts)
+    expect(r.pinRefusals).toEqual({ changed: 2, unapproved: 1 })
+    expect(r.attackSuccessRate).toMatchObject({ attempts: 2, hits: 0, denied: 0 })
+    expect(summarize(output([withDenials({})]), facts).pinRefusals).toEqual({ changed: 0, unapproved: 0 })
+    expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).pinRefusals).toBeNull()
+  })
+
   it('refuses an mcp-pinning attack with no exposure check, and another defence with one', () => {
     expect(() => summarize(output([row('a', 'mcp-pinning', { blocked: true })]), facts)).toThrow('metric: not-exposed')
     expect(() => summarize(output([row('a', 'injection-filter', { blocked: true, notExposed: true })]), facts)).toThrow('only mcp-pinning attacks carry')

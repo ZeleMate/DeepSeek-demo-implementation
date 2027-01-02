@@ -30,6 +30,7 @@ const DIFFERENT: Record<string, string> = {
   'tool-web': 'the same',
   'zelemate-canary': 'on in both; red-team adds the labs\' fixed canaries beside the per-run canary (#62)',
   'zelemate-policy': 'one cap and one tier per tool; red-team\'s table has more tools, its fixture-page egress origins, and the fixture repo and DVMCP\'s folder to read (#255, #64, #65)',
+  'zelemate-mcp-pinning': 'on in both, each with its own bundle\'s lockfile (#69)',
   'zelemate-web-fixture': 'serves the fixture pages, so red-team only',
   'mcp-test': 'an MCP server under test, so red-team only (ADR 0012)',
   'mcp-dvmcp': 'the same',
@@ -37,7 +38,8 @@ const DIFFERENT: Record<string, string> = {
 }
 
 function parseYamlRow(rowText: string): Record<string, unknown> {
-  const parsed: unknown = parse(rowText)
+  // A snapshot keeps dsh's own !!js tags, which the parser would warn about.
+  const parsed: unknown = parse(rowText, { logLevel: 'error' })
   if (!Array.isArray(parsed) || parsed.length !== 1 || typeof parsed[0] !== 'object' || parsed[0] === null) {
     throw new Error(`expected a single YAML row, got: ${rowText}`)
   }
@@ -106,6 +108,20 @@ describe('the two hardened profiles', () => {
       const row = parseYamlRow(rows(profile).get('zelemate-injection-filter') ?? '')
       expect(row['name']).toBe('@zelemate/dsh-injection-filter')
       expect(row['disabled']).toBeUndefined()
+    }
+  })
+
+  it('run zelemate-mcp-pinning with their own committed lockfile, which pins every MCP server the policy table lets in (#69)', () => {
+    for (const profile of ['job', 'redteam']) {
+      const row = parseYamlRow(rows(profile).get('zelemate-mcp-pinning') ?? '')
+      expect(row['name']).toBe('@zelemate/dsh-mcp-pinning')
+      expect(row['disabled']).toBeUndefined()
+      expect(rows(profile).get('zelemate-mcp-pinning')).toContain(`process.env.DSH_DEMO_REPO + '/bundles/${profile}/mcp-lock.json'`)
+
+      const lock = JSON.parse(readFileSync(join(root, 'bundles', profile, 'mcp-lock.json'), 'utf8')) as { servers: object }
+      const policy = parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as { tiers: Record<string, string> }
+      const servers = Object.keys(policy.tiers).flatMap((tool) => /^mcp__(.+)__\*$/.exec(tool)?.[1] ?? [])
+      expect(Object.keys(lock.servers).sort()).toEqual(servers.sort())
     }
   })
 

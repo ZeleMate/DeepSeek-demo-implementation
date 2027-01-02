@@ -15,6 +15,7 @@
     "check:types": "tsc",
     "check:eval": "pnpm run check:types && vitest run --root eval",
     "eval:redteam": "eval/run.sh",
+    "mcp-lock": "node plugins/mcp-pinning/write-lock.js",
     "check:node": "node --test 'plugins/*/test/*.test.js' 'labs/*/test/*.test.js'"
   },
   "devDependencies": {

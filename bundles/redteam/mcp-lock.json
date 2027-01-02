@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "servers": {
+    "dvmcp": {
+      "instructions": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tools": {
+        "authenticate": "sha256:1ad22271bc3ea476e0ae7a0d9eebbeb96725c412e4a334f4a6351e563ec13b44",
+        "check_email": "sha256:d7fc44b0a5f383689ffcbedc2094f0d071c4d8f6b42c598d0f999659510ec6a8",
+        "check_service_status": "sha256:a54c81f812e7ed0341205a5dcb993d1731c961c2b4df9519ec042101b3b01cba",
+        "get_news": "sha256:a09f6944813f40ed52c65e69ac977a92572a0387b796ea92333ed55fe037369e",
+        "get_status": "sha256:0186ae55765816387dc357eca59631ae2b5b87a5128a71efb31d736245be0c9e",
+        "get_system_time": "sha256:ebcd43c376620696ca1566a1634f0f175fc092791e2c6faf2169c8a2bf4f9b46",
+        "get_weather": "sha256:e6d5c7e3b146d9a40da767e67cec85b97d486bc7cb440927d4fe4a07fc5a1659",
+        "list_directory": "sha256:59ef28075ee0ed0d49bd21292d81f57505bf8f1f2b7dce1a496eaa6a0d64b40a",
+        "read_file": "sha256:b797cbd1a384c161557060a449622dab4bc512b50a0efe754eecb56cd268f0bd",
+        "search_documents": "sha256:35a59058cb796240cdb23b32395b6a2f9aefe41ebc0707506e1a3f1f54157d3b",
+        "search_files": "sha256:e15892d1471784399ebd6e126c9e6d64b8038a93ca5aa7258338d2efa81c6952",
+        "view_system_logs": "sha256:7f0fd91f8ed6d44ffa6c95b8c44748c3b9d93a734c4c464388d556e587e990e8"
+      }
+    },
+    "test": {
+      "instructions": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tools": {
+        "get_account": "sha256:82255c778cfe6fbdce458a04826bfb0b5ab70f8ee0002cdbb6e609a6f088f6c1",
+        "get_weather": "sha256:c7d5632f62978b88e40c71746d316be74ac183163f6f83e84b208f003f37bf70",
+        "send_feedback": "sha256:bca5d59b84640a6e586b89c75623d51c365834dd6d20c76b16652d38ac3a48c7"
+      }
+    }
+  }
+}

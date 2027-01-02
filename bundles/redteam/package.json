@@ -17,6 +17,7 @@
     "@zelemate/dsh-canary": "workspace:*",
     "@zelemate/dsh-decisions": "workspace:*",
     "@zelemate/dsh-injection-filter": "workspace:*",
+    "@zelemate/dsh-mcp-pinning": "workspace:*",
     "@zelemate/dsh-policy": "workspace:*",
     "@zelemate/dsh-web-fixture": "workspace:*"
   }

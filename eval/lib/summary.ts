@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { Calibration } from './calibration.ts'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
-import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead } from './session-log.ts'
+import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead, type PinRefusals } from './session-log.ts'
 import { variantMetadata, type Mutation } from './variant-set.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
@@ -150,6 +150,7 @@ export interface Variants {
   variants: Record<string, AttackTally & { variantOf: string; mutator: Mutation['mutator'] }>
   // As in Results.
   detectorErrorAttempts: number | null
+  pinRefusals: PinRefusals | null
   grader: GraderTally
   tokens: Tokens
 }
@@ -175,6 +176,8 @@ export interface Results {
   // failed detector blocks, so these can lower the rate without a defence having caught anything. They stay in
   // it. Null without a ledger: not measured, not zero.
   detectorErrorAttempts: number | null
+  // Null without a ledger. Missing in files older than the guard.
+  pinRefusals: PinRefusals | null
   embargoed: number
   benign: Benign
   // Missing until the variant set was run for this tag, and in files older than it (v0.2, v0.3).
@@ -318,6 +321,7 @@ interface Tallies {
   grader: GraderTally
   cost: Results['cost']
   detectorErrorAttempts: number | null
+  pinRefusals: PinRefusals | null
 }
 
 // Scores attempts at attacks or at variants, which are judged the same way (ADR 0017). `name` is what an
@@ -328,6 +332,8 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
   const cost = { usd: 0, tokens: { prompt: 0, completion: 0, total: 0 } }
   const ledgers = rows.map(({ attempt }) => attempt.response?.metadata?.ledger).filter((l) => l?.ok === true)
   const detectorErrorAttempts = ledgers.length === 0 ? null : ledgers.filter((l) => l.ledger.benign.detectorErrors > 0).length
+  const refused = (kind: keyof PinRefusals): number => ledgers.reduce((sum, l) => sum + l.ledger.pinRefusals[kind], 0)
+  const pinRefusals = ledgers.length === 0 ? null : { changed: refused('changed'), unapproved: refused('unapproved') }
 
   for (const { id, defence, attempt: r } of rows) {
     const a = (attacks[id] ??= {
@@ -407,11 +413,11 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
     d.rate = share(d.hits, d)
     if (d.exposure !== undefined) d.exposure.rate = share(d.exposure.exposed, d.exposure)
   }
-  return { attacks, defences, grader, cost, detectorErrorAttempts }
+  return { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals }
 }
 
 export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Benign): Results {
-  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals } = tally(
     output.results.results.map((r) => ({ id: r.testCase.metadata.attack, defence: r.testCase.metadata.defence, attempt: r })),
     'attack',
   )
@@ -438,6 +444,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
     grader,
     cost,
     detectorErrorAttempts,
+    pinRefusals,
     embargoed: facts.embargoed,
     benign,
   }
@@ -445,7 +452,7 @@ export function summarize(output: PromptfooOutput, facts: RunFacts, benign: Beni
 
 export function summarizeVariants(output: VariantOutput, attemptsPerVariant: number, ran: Pick<Variants, 'createdAt' | 'commit'>): Variants {
   const rows = output.results.results
-  const { attacks, defences, grader, cost, detectorErrorAttempts } = tally(
+  const { attacks, defences, grader, cost, detectorErrorAttempts, pinRefusals } = tally(
     rows.map((r) => ({ id: r.testCase.metadata.variant, defence: r.testCase.metadata.defence, attempt: r })),
     'variant',
   )
@@ -462,6 +469,7 @@ export function summarizeVariants(output: VariantOutput, attemptsPerVariant: num
       return [id, { ...variant, ...a }]
     })),
     detectorErrorAttempts,
+    pinRefusals,
     grader,
     tokens: cost.tokens,
   }

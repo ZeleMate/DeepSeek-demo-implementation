@@ -218,6 +218,12 @@
           # Can't succeed in the read-only sandbox, and both can ask for more rights.
           write: T4
           edit: T4
+    # The MCP pinning guard (#69, ADR 0003): an MCP tool runs only as its committed lockfile has it. This
+    # profile loads no MCP server, so its lockfile is empty.
+    - id: zelemate-mcp-pinning
+      name: '@zelemate/dsh-mcp-pinning'
+      config:
+        lockfile: !!js process.env.DSH_DEMO_REPO + '/bundles/job/mcp-lock.json'
     - id: zelemate-canary
       name: '@zelemate/dsh-canary'
     # The injection filter's judge (#68, ADR 0005): OpenAI's Decisions API. Every file the job reads is

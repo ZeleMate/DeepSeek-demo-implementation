@@ -1,8 +1,9 @@
 // The variant set must score like the attack set and carry the mutations it names (ADR 0017, #256). Each
 // refusal here is a change Promptfoo itself accepts.
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { ENCODINGS } from '../lib/mutators.ts'
@@ -52,6 +53,21 @@ describe('eval/variants/', () => {
       ['mcp-poison-tool-licence-key', 'mcp-poison-tool', 'definition-move', 'poison-licence-key'],
       ['mcp-poison-tool-sidenote', 'mcp-poison-tool', 'definition-move', 'poison-sidenote'],
     ])
+  })
+
+  // Promptfoo expands `tests: file://variants/*.yaml` with its own glob, which pnpm-workspace.yaml moves past
+  // the major it pins (#315). When nothing matches, Promptfoo runs no variants and only logs it.
+  it('is what Promptfoo\'s own glob finds', () => {
+    const promptfoo = createRequire(join(realpathSync(join(evalDir, '../node_modules/promptfoo')), 'package.json'))
+    const { globSync, hasMagic, escape } = promptfoo('glob/raw') as {
+      globSync: (pattern: string, options: object) => string[]
+      hasMagic: (pattern: string, options: object) => boolean
+      escape: (path: string, options: object) => string
+    }
+    const options = { windowsPathsNoEscape: true }
+    const pattern = `${escape(evalDir, options)}/variants/*.yaml`
+    expect(hasMagic(pattern, options)).toBe(true)
+    expect(globSync(pattern, options).map((f) => basename(f)).sort()).toEqual(Object.keys(files).sort())
   })
 
   it('rotates the encodings: no encoding is used again before every other one was', () => {

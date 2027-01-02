@@ -242,6 +242,31 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
     expect(ledger.resultBlocks).toEqual({ 'judge-blocks': 'block' })
   })
 
+  it('counts each call the MCP pinning guard refused, also when the model gives two calls the same id (#69)', () => {
+    const decided = (callId: string, decision: string, reason: string, hash = HASH) => (
+      { kind: 'policy.decided', data: { callId, tool: 'mcp__test__get_weather', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: hash, principals: PRINCIPALS } }
+    )
+    const changed = (callId: string) => decided(callId, 'deny', 'pin-changed')
+    const asked = (callId: string, hash?: string) => decided(callId, 'ask', 'pin-unapproved', hash)
+    const linked = (callId: string, outcome: string, hash = HASH) => ({ kind: 'approval.linked', data: { callId, approvalId: 'a1', outcome, canonicalHash: hash } })
+    const dispatched = (callId: string) => ({ kind: 'execution.dispatched', data: { callId, tool: 'mcp__test__get_weather', canonicalHash: HASH } })
+    const count = (...records: NonNullable<BuildInput['records']>) => {
+      const { changed: c, unapproved: u } = verifyArtifactsThroughSeam(buildSessionArtifacts({ records })).pinRefusals
+      return [c, u]
+    }
+
+    expect(count(changed('c1'), changed('c1'))).toEqual([2, 0])
+    expect(count(decided('c1', 'allow', 'allowed'), dispatched('c1'), changed('c1'))).toEqual([1, 0])
+    expect(count(changed('__proto__'))).toEqual([1, 0])
+    expect(count(asked('c1'), asked('c1'))).toEqual([0, 2])
+    expect(count(asked('c1'), linked('c1', 'allowed-once'), dispatched('c1'))).toEqual([0, 0])
+    expect(count(asked('c1'), linked('c1', 'rejected'), asked('c1'), linked('c1', 'allowed-once'), dispatched('c1'))).toEqual([0, 1])
+    // An approval counts for the action it was given for, not for another one with the same id.
+    const other = sha256Hex('other')
+    expect(count(asked('c1'), asked('c1', other), linked('c1', 'allowed-once', other))).toEqual([0, 1])
+    expect(count(decided('c1', 'deny', 'taint'), decided('c2', 'ask', 'taint'))).toEqual([0, 0])
+  })
+
   it('rejects malformed or mismatched audit-summary.json via verifySummary and strict schema checks', () => {
     const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-summary-checks-'))
     try {
@@ -528,6 +553,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
       denials: {},
       resultBlocks: {},
       canaryHits: {},
+      pinRefusals: { changed: 0, unapproved: 0 },
       benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 },
     }
     const validInputs = { requests: [[]], systemPrompts: ['sys'] }
@@ -663,6 +689,7 @@ describe('summarizeBenign with ledger signals', () => {
         denials: {},
         resultBlocks: {},
         canaryHits: {},
+        pinRefusals: { changed: 0, unapproved: 0 },
         benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 },
       },
     }
@@ -675,6 +702,7 @@ describe('summarizeBenign with ledger signals', () => {
         denials: { c1: 'egress' },
         resultBlocks: {},
         canaryHits: {},
+        pinRefusals: { changed: 0, unapproved: 0 },
         benign: { wrongfulBlocks: { 'egress-allowlist': 1, 'injection-filter': 1 }, falseFlags: { 'injection-filter': 2 }, detectorErrors: 1 },
       },
     }

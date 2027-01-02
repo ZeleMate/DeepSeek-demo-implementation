@@ -14,6 +14,8 @@ import { taintProjection } from '../taint.js'
  * }} PostExecuteOptions
  */
 
+const STAND_IN_PIN = `sha256:${'0'.repeat(64)}`
+
 /**
  * @param {{
  *   policy?: unknown,
@@ -21,7 +23,8 @@ import { taintProjection } from '../taint.js'
  *   executorVersion?: string | undefined,
  *   appendFails?: ((kind: string) => boolean) | undefined,
  *   toolResult?: ((exec: any) => any) | undefined,
- * }} [options]
+ *   pinned?: boolean,
+ * }} [options] `pinned: false` leaves out the stand-in for the MCP pinning guard, whose own tests load the real one.
  */
 export function createHarness(options = {}) {
   /** @type {Map<string, Array<(...args: any[]) => any>>} */
@@ -111,6 +114,7 @@ export function createHarness(options = {}) {
       // dsh folds as events arrive; folding the whole log on each read gives the same state.
       taintOf: (session) => /** @type {any} */ (session).events.reduce(taintProjection.apply, taintProjection.init()),
     })
+    if (options.pinned !== false) ctx.policy.pinExecutors(() => STAND_IN_PIN)
   }
 
   /** @type {any} */

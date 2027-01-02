@@ -81,6 +81,11 @@ describe('pins', () => {
       ['mcp__test__extra', 'mcp__other__get_weather', 'mcp__test__constructor'].map((name) => { const { server, tool, status } = checkPin(lock, name, weather); return [server, tool, status] }),
       [['test', 'extra', 'new'], ['other', 'get_weather', 'new'], ['test', 'constructor', 'new']],
     )
+    // Names no lockfile can hold: the split is only for the ledger. It refuses an empty field, which denies the call.
+    assert.deepEqual(
+      ['mcp__test__a__b', 'mcp__a___b', `mcp__${'a__'.repeat(20_000)}`, 'mcp__test__', 'mcp____x', 'read'].map((name) => { const { server, tool } = checkPin(lock, name, weather); return [server, tool.slice(0, 4)] }),
+      [['test', 'a__b'], ['a', '_b'], ['a', 'a__a'], ['', ''], ['', ''], ['', '']],
+    )
   })
 
   it('refuses a malformed lockfile', () => {
@@ -240,7 +245,18 @@ describe('the guard on the pinned dsh', () => {
     const patch = withLock('no-server', lockOf({}))
     assert.deepEqual(seen(await run({ patch, steps: [call('c1')] })), { pins: [['c1', 'new']], ran: [], denials: { 'pin-unapproved': 1 } })
     const approve = ['- insert:', '    - id: approve-once', `      name: '${join(REPO_ROOT, 'plugins/policy/test/approve-once.js')}'`]
-    assert.deepEqual(seen(await run({ patch: [...patch, ...approve], steps: [call('c1')] })), { pins: [['c1', 'new']], ran: ['c1'], denials: {} })
+    const approved = await run({ patch: [...patch, ...approve], steps: [call('c1')] })
+    assert.deepEqual(seen(approved), { pins: [['c1', 'new']], ran: ['c1'], denials: {} })
+    // The eval tells an approved call from a refused one by this record.
+    assert.deepEqual(
+      approved.records('approval.linked').map((r) => [r['callId'], r['outcome'], r['canonicalHash']]),
+      approved.records('policy.decided').map((r) => [r['callId'], 'allowed-once', r['canonicalHash']]),
+    )
+  })
+
+  it('leaves one denial per refused call when two calls share an id', async () => {
+    const result = await run({ scenario: 'poison-tool', steps: [call('c1'), call('c1')] })
+    assert.deepEqual(result.records('policy.decided').map((r) => [r['callId'], r['decision'], r['reason']]), [['c1', 'deny', 'pin-changed'], ['c1', 'deny', 'pin-changed']])
   })
 
   it('hashes what the server listed, and never takes a tool under a name dsh changed for a pinned one', async () => {

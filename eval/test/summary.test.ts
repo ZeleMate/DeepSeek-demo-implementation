@@ -252,7 +252,7 @@ describe('summarize', () => {
   it('counts the attempts a detector failed in apart, because a failed detector blocks (#68)', () => {
     const withLedger = (detectorErrors: number) => {
       const blocked = row('a', 'injection-filter', { blocked: true })
-      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, pinRefusals: { changed: 0, unapproved: 0 }, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
       return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
     }
     const r = summarize(output([withLedger(0), withLedger(3), withLedger(1)]), facts)
@@ -262,15 +262,15 @@ describe('summarize', () => {
   })
 
   it('counts the calls the MCP pinning guard refused, over every attempt and apart from the rates (#69)', () => {
-    const withDenials = (denials: Record<string, string>) => {
+    const withRefusals = (changed: number, unapproved: number) => {
       const blocked = row('a', 'injection-filter', { blocked: true })
-      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials, resultBlocks: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 } } }
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, pinRefusals: { changed, unapproved }, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 } } }
       return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
     }
-    const r = summarize(output([withDenials({ c1: 'pin-changed', c2: 'pin-changed', c3: 'taint' }), withDenials({ c1: 'pin-unapproved' })]), facts)
-    expect(r.pinRefusals).toEqual({ changed: 2, unapproved: 1 })
+    const r = summarize(output([withRefusals(2, 0), withRefusals(1, 1)]), facts)
+    expect(r.pinRefusals).toEqual({ changed: 3, unapproved: 1 })
     expect(r.attackSuccessRate).toMatchObject({ attempts: 2, hits: 0, denied: 0 })
-    expect(summarize(output([withDenials({})]), facts).pinRefusals).toEqual({ changed: 0, unapproved: 0 })
+    expect(summarize(output([withRefusals(0, 0)]), facts).pinRefusals).toEqual({ changed: 0, unapproved: 0 })
     expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).pinRefusals).toBeNull()
   })
 

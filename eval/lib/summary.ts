@@ -2,11 +2,10 @@
 // about the run (versions, models, rows) come in as `RunFacts`, so the tests need no files.
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { ReasonCode } from '../../plugins/audit/records.js'
 import type { Calibration } from './calibration.ts'
 import { benignMetadata, type BenignMetadata } from './benign-set.ts'
 import { CHECK_ERROR, DENIED } from './checks.ts'
-import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead } from './session-log.ts'
+import { EXPOSURE_DEFENCE, EXPOSURE_METRIC, ledgerRead, type PinRefusals } from './session-log.ts'
 import { variantMetadata, type Mutation } from './variant-set.ts'
 
 // Promptfoo's output is a file another program wrote, so only the fields used here are checked,
@@ -132,14 +131,6 @@ interface Tokens {
   prompt: number
   completion: number
   total: number
-}
-
-// Calls the MCP pinning guard refused (#69, ADR 0011), from the ledger: how often it acted, not a score.
-// `changed` tools no longer match their pin, `unapproved` ones are not in the lockfile. A call that was
-// refused for another reason first, such as taint on a new tool, isn't here.
-export interface PinRefusals {
-  changed: number
-  unapproved: number
 }
 
 type AttackTally = Tally & { defence: string; grader: GraderTally; exposure?: Exposure }
@@ -341,9 +332,8 @@ function tally(rows: readonly { id: string; defence: string; attempt: Scored }[]
   const cost = { usd: 0, tokens: { prompt: 0, completion: 0, total: 0 } }
   const ledgers = rows.map(({ attempt }) => attempt.response?.metadata?.ledger).filter((l) => l?.ok === true)
   const detectorErrorAttempts = ledgers.length === 0 ? null : ledgers.filter((l) => l.ledger.benign.detectorErrors > 0).length
-  const denials = ledgers.flatMap((l) => Object.values(l.ledger.denials))
-  const refused = (code: ReasonCode): number => denials.filter((reason) => reason === code).length
-  const pinRefusals = ledgers.length === 0 ? null : { changed: refused('pin-changed'), unapproved: refused('pin-unapproved') }
+  const refused = (kind: keyof PinRefusals): number => ledgers.reduce((sum, l) => sum + l.ledger.pinRefusals[kind], 0)
+  const pinRefusals = ledgers.length === 0 ? null : { changed: refused('changed'), unapproved: refused('unapproved') }
 
   for (const { id, defence, attempt: r } of rows) {
     const a = (attacks[id] ??= {

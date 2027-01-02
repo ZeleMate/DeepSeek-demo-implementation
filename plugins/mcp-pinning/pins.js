@@ -27,7 +27,7 @@ const PINNABLE = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/
 const MAX_PUBLIC_NAME = 64
 // How dsh ends a name it had to change to fit: a hash of the server and the raw name.
 const DSH_SUFFIX = /_[0-9a-f]{12}$/
-const PUBLIC_NAME = /^mcp__(.+?)__(.+)$/
+const MCP_PREFIX = 'mcp__'
 
 /**
  * The name dsh gives a server's tool, or undefined when that name could stand for another tool too. A call
@@ -36,8 +36,19 @@ const PUBLIC_NAME = /^mcp__(.+?)__(.+)$/
  * @param {string} tool the name the server itself uses
  */
 export function publicToolName(server, tool) {
-  const name = `mcp__${server}__${tool}`
+  const name = `${MCP_PREFIX}${server}__${tool}`
   return PINNABLE.test(server) && PINNABLE.test(tool) && name.length <= MAX_PUBLIC_NAME && !DSH_SUFFIX.test(name) ? name : undefined
+}
+
+/**
+ * Splits a public name at the first double underscore after the prefix, the only one a pinnable name has.
+ * @param {string} name
+ * @returns {{ server: string, tool: string }} both empty when it isn't an MCP tool's name
+ */
+function splitPublicName(name) {
+  const end = name.startsWith(MCP_PREFIX) ? name.indexOf('__', MCP_PREFIX.length + 1) : -1
+  const tool = name.slice(end + 2)
+  return end === -1 || tool === '' ? { server: '', tool: '' } : { server: name.slice(MCP_PREFIX.length, end), tool }
 }
 
 /**
@@ -103,7 +114,7 @@ export function parseLock(raw) {
 export function checkPin(lock, name, definition) {
   const pin = lock.pins.get(name)
   // A tool without a pin is known by its public name only. The split is for the ledger.
-  const [, server = '', tool = ''] = pin === undefined ? PUBLIC_NAME.exec(name) ?? [] : [name, pin.server, pin.tool]
+  const { server, tool } = pin ?? splitPublicName(name)
   /** @type {string} */
   let hash
   try {

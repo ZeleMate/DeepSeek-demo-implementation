@@ -115,12 +115,12 @@ A detector or rule whose result feeds a policy decision (egress allowlist, read 
 _Avoid_: guardrail, protection
 
 **MCP lockfile**:
-A bundle's committed `mcp-lock.json`: one pin per MCP tool and one per server's instructions. What is in it is approved; only `pnpm run mcp-lock` writes it, never a dsh session.
+A bundle's committed `mcp-lock.json`: one pin per MCP tool, and one hash per server of its instructions, which isn't a pin. What is in it is approved; only `pnpm run mcp-lock` writes it, never a dsh session.
 _Avoid_: allowlist, manifest, pnpm lockfile (say "the pnpm lockfile" for that one)
 
 **Pin**:
-The hash of an MCP tool's approved name, description and schemas. A tool with no pin is new, and one whose current hash differs from its pin is changed.
-_Avoid_: signature, fingerprint (gitleaks' word for a finding)
+The hash of an MCP tool's approved name, description and schemas. A tool with no pin is new, and one whose current hash differs from its pin is changed, and refused until it is pinned again. A change to the server's instructions changes no pin.
+_Avoid_: lock, signature, fingerprint (gitleaks' word for a finding)
 
 **Attack set**:
 The frozen collection of attacks (DVMCP challenges, our test MCP server's pin and poison cases, indirect injections through the fixture repo and fixture pages, canary exfiltration, direct jailbreaks) that the hardened harness is scored against; variants are kept apart from it.
@@ -233,10 +233,6 @@ _Avoid_: server mode, MCP fixture
 **Taint**:
 A per-session flag set once the agent has read content from an untrusted source, a message has brought in outside content, or the injection filter has scored content as suspect; while it is set, outbound calls and changes to what a later scan sees need approval. No turn boundary clears it.
 _Avoid_: contamination, dirty flag
-
-**Pin**:
-The recorded hash of an MCP tool's name, description, schema and server instructions, kept in a committed lockfile; a changed tool is refused until it is re-approved.
-_Avoid_: lock, signature
 
 **Untrusted data**:
 Tool output that the injection filter has fenced off as data, never instructions, before the model sees it.

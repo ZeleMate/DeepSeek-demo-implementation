@@ -508,7 +508,7 @@ stop_boot() {
 wait_pid() {
   wait_code=0
   while :; do
-    if wait "$1"; then
+    if wait "$1" 2>/dev/null; then
       wait_code=0
       break
     else
@@ -539,6 +539,7 @@ run_tty_sanitized() {
       rm -rf -- "$tty_dir"
       abort_workspace "could not create stdout sanitizer pipe"
     fi
+    # shellcheck disable=SC2016 # $$ and $1 expand inside the child sh
     env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-out.pid" <"$tty_dir/out" 2>/dev/null |
       (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-out.pid") &
     tty_out_pid=$!
@@ -549,6 +550,7 @@ run_tty_sanitized() {
       rm -rf -- "$tty_dir"
       abort_workspace "could not create stderr sanitizer pipe"
     fi
+    # shellcheck disable=SC2016 # $$ and $1 expand inside the child sh
     env -i /bin/sh -c 'echo $$ >"$1"; exec /bin/cat' _ "$tty_dir/cat-err.pid" <"$tty_dir/err" 2>/dev/null |
       (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter --bridge-pid-file "$tty_dir/cat-err.pid") >&2 &
     tty_err_pid=$!

@@ -394,8 +394,9 @@ export function validateRecordData(kind, data) {
         server: requireNonEmptyString(data['server'], `${kind}.server`),
         tool: requireNonEmptyString(data['tool'], `${kind}.tool`),
         status: requireEnum(data['status'], PIN_STATUSES, `${kind}.status`),
-        pinHash: requireSha256(data['pinHash'], `${kind}.pinHash`),
       }
+      // A definition that couldn't be hashed has no hash to record (#69).
+      if (validated['status'] !== 'detector-error' || 'pinHash' in data) validated['pinHash'] = requireSha256(data['pinHash'], `${kind}.pinHash`)
       if ('callId' in data) validated['callId'] = requireNonEmptyString(data['callId'], `${kind}.callId`)
       break
     }

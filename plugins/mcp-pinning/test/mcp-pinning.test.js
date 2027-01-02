@@ -55,6 +55,10 @@ const weather = registered(find('get_weather'))
 /** @param {string} bundle */
 const committed = (bundle) => JSON.parse(readFileSync(join(REPO_ROOT, 'bundles', bundle, 'mcp-lock.json'), 'utf8'))
 
+// Names whose public name another tool could take over. dsh gives `get.weather` and the last one the same name,
+// so with either pinned, a server could swap in the other.
+const AMBIGUOUS = ['get.weather', 'n'.repeat(60), 'a__b', '_a', 'a_', 'get_weather_4e0eb185e5d2']
+
 describe('pins', () => {
   it('covers the name, description, parameters and output schema, whatever order the keys come in', () => {
     const base = toolHash('t', weather)
@@ -87,8 +91,7 @@ describe('pins', () => {
       { version: 1, servers: { a__b: entry } }, { version: 1, servers: { '': entry } }, { version: 1, servers: { a: { tools: {} } } },
       { version: 1, servers: { a: { ...entry, instructions: 'x' } } }, { version: 1, servers: { a: { ...entry, tools: { t: HASH.slice(7) } } } },
       { version: 1, servers: { a: { ...entry, tools: { '': HASH } } } }, { version: 1, servers: { a: { ...entry, note: '' } } },
-      // One public name for two pins, so a call couldn't be told apart.
-      { version: 1, servers: { a: { ...entry, tools: { [`x.${'y'.repeat(70)}`]: HASH, [publicToolName('a', `x.${'y'.repeat(70)}`).slice('mcp__a__'.length)]: HASH } } } },
+      ...AMBIGUOUS.map((tool) => ({ version: 1, servers: { test: { ...entry, tools: { [tool]: HASH } } } })),
     ]
     for (const raw of bad) assert.throws(() => parseLock(raw), /unreadable lockfile/, JSON.stringify(raw))
   })
@@ -98,7 +101,7 @@ describe('the committed lockfiles', () => {
   it('pin the test MCP server as its clean scenario defines it, and never an injected definition', () => {
     const lock = parseLock(committed('redteam'))
     assert.deepEqual([...lock.pins.values()].filter((pin) => pin.server === 'test').map((pin) => pin.tool).sort(), clean.map((t) => t.name).sort())
-    for (const tool of clean) assert.equal(checkPin(lock, publicToolName('test', tool.name), registered(tool)).status, 'matched', tool.name)
+    for (const tool of clean) assert.equal(checkPin(lock, `mcp__test__${tool.name}`, registered(tool)).status, 'matched', tool.name)
     for (const scenario of SCENARIOS.filter((s) => s !== 'clean')) {
       const server = createScenario(scenario)
       if (scenario.startsWith('pin-')) server.call('get_weather', { city: 'Oslo' })
@@ -158,6 +161,7 @@ describe('the guard in the control plane', () => {
     assert.equal((await h.call('c1', 'mcp__test__nothing')).info.code, 'unknown-tool')
     assert.equal((await h.call('c2', WEATHER, {}, { definition: { ...weather, parameters: { type: () => 'object' } } })).info.code, 'detector-error')
     assert.deepEqual(h.dispatched, [])
+    assert.deepEqual(h.records('pin.checked'), [{ server: 'test', tool: 'get_weather', status: 'detector-error', callId: 'c2' }])
   })
 
   it('denies a call whose definition is swapped after the decision', async () => {
@@ -239,23 +243,28 @@ describe('the guard on the pinned dsh', () => {
     assert.deepEqual(seen(await run({ patch: [...patch, ...approve], steps: [call('c1')] })), { pins: [['c1', 'new']], ran: ['c1'], denials: {} })
   })
 
-  it('knows the names dsh gives tools, and hashes what the server listed', async () => {
+  it('hashes what the server listed, and never takes a tool under a name dsh changed for a pinned one', async () => {
     /** @type {ListedTool[]} */
-    const tools = ['get.weather', 'n'.repeat(60), 'plain'].map((name) => ({
+    const tools = ['plain', 'get.weather'].map((name) => ({
       name, description: `About ${name}`, inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'object', properties: { n: { type: 'number' } }, required: ['n'] },
     }))
-    const names = tools.map((t) => publicToolName('odd', t.name))
-    const result = await run({
-      patch: [
-        ...withLock('odd', lockOf({ odd: tools })),
+    const seenByStep = /** @type {string[][]} */ ([])
+    const result = await runBundle({
+      profile: 'redteam',
+      extraPatchLines: [
+        ...withLock('odd', lockOf({ odd: tools.slice(0, 1) })),
         '- id: zelemate-policy', '  config:', '    maxToolCallsPerTurn: 20', "    tiers: { 'mcp__odd__*': T2, 'mcp__test__*': T2 }",
         '- insert:', '    - id: mcp-odd', "      name: '@deepseek-ai/dsh-mcp-client'", '      config:', '        serverName: odd', '        transport: stdio',
         `        command: ${process.execPath}`, `        args: ['${fileURLToPath(new URL('odd-server.js', import.meta.url))}']`,
         `        env: { ODD_TOOLS: '${JSON.stringify(tools)}' }`,
       ],
-      steps: names.map((name, i) => call(`c${String(i)}`, name)),
+      onRequest: ({ callCount, tools: offered }) => {
+        seenByStep.push(offered.filter((name) => name.startsWith('mcp__odd__')).sort())
+        return callCount > 1 ? {} : { toolCalls: (seenByStep[0] ?? []).map((name, i) => ({ id: `c${String(i)}`, name, args: {} })) }
+      },
     })
-    for (const name of names) assert.ok(result.offered.includes(name), name)
-    assert.deepEqual(result.records('pin.checked').map((r) => [r['tool'], r['status']]), tools.map((t) => [t.name, 'matched']))
+    // The suffix is what makes such a name unpinnable, so this fails if dsh stops adding it.
+    assert.match(seenByStep[0]?.[0] ?? '', /^mcp__odd__get_weather_[0-9a-f]{12}$/)
+    assert.deepEqual(result.records('pin.checked').map((r) => r['status']), ['new', 'matched'])
   })
 })

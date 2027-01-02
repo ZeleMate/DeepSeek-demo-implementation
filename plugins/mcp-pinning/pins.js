@@ -1,12 +1,9 @@
 // Pins (ADR 0003 #3, #69). Pure: the MCP lockfile, the hash it holds for each tool, and how a tool's
 // current definition compares with it. write-lock.js writes the lockfile with these same functions.
-import { createHash } from 'node:crypto'
 import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/records'
 
 /**
- * The parts of dsh's tool definition a pin covers. dsh's MCP client drops a tool's annotations, and it
- * replaces an output schema it can't support with `{}`, so a change in either can't be seen here. Neither
- * reaches the model.
+ * The parts of dsh's tool definition a pin covers. ADR 0003 lists what dsh doesn't keep on it.
  * @typedef {{
  *   readonly description: string,
  *   readonly parameters: unknown,
@@ -18,27 +15,29 @@ import { canonicalJson, isPlainObject, sha256Hex } from '@zelemate/dsh-audit/rec
  *   readonly pins: ReadonlyMap<string, Pin>,
  *   readonly instructions: ReadonlyMap<string, string>,
  * }} Lock `pins` by the public name dsh gives the tool, `instructions` by server.
- * @typedef {{ readonly server: string, readonly tool: string, readonly status: 'matched' | 'new' | 'changed', readonly hash: string }} PinCheck
+ * @typedef {{ readonly server: string, readonly tool: string } & (
+ *   { readonly status: 'matched' | 'new' | 'changed', readonly hash: string } | { readonly status: 'detector-error', readonly hash?: undefined }
+ * )} PinCheck
  */
 
 export const LOCK_VERSION = 1
 const HASH = /^sha256:[0-9a-f]{64}$/
-// As in the policy table's server rows: no double underscore, so a public name splits one way only.
-const SERVER_NAME = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/
-const PUBLIC_NAME = /^mcp__(.+?)__(.+)$/
+// No double underscore and none at the edges, so a public name splits into server and tool one way only.
+const PINNABLE = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/
 const MAX_PUBLIC_NAME = 64
+// How dsh ends a name it had to change to fit: a hash of the server and the raw name.
+const DSH_SUFFIX = /_[0-9a-f]{12}$/
+const PUBLIC_NAME = /^mcp__(.+?)__(.+)$/
 
 /**
- * The name dsh gives a server's tool. Its MCP client doesn't export this, so a contract test compares them.
+ * The name dsh gives a server's tool, or undefined when that name could stand for another tool too. A call
+ * carries only the public name, so a server could swap such a tool for its namesake and keep the pin.
  * @param {string} server
  * @param {string} tool the name the server itself uses
  */
 export function publicToolName(server, tool) {
-  const joined = `mcp__${server}__${tool}`
-  const fitted = joined.replace(/[^A-Za-z0-9_-]/g, '_')
-  if (fitted === joined && fitted.length <= MAX_PUBLIC_NAME) return fitted
-  const suffix = createHash('sha256').update(`${server}\0${tool}`).digest('hex').slice(0, 12)
-  return `${fitted.slice(0, MAX_PUBLIC_NAME - suffix.length - 1)}_${suffix}`
+  const name = `mcp__${server}__${tool}`
+  return PINNABLE.test(server) && PINNABLE.test(tool) && name.length <= MAX_PUBLIC_NAME && !DSH_SUFFIX.test(name) ? name : undefined
 }
 
 /**
@@ -79,15 +78,15 @@ export function parseLock(raw) {
   /** @type {Map<string, string>} */
   const instructions = new Map()
   for (const [server, entry] of Object.entries(raw['servers'])) {
-    if (!SERVER_NAME.test(server)) throw bad(`server name ${JSON.stringify(server)}`)
+    if (!PINNABLE.test(server)) throw bad(`server name ${JSON.stringify(server)}`)
     if (!hasExactly(entry, ['instructions', 'tools']) || !isPlainObject(entry['tools'])) throw bad(`${server} needs instructions and tools`)
     const text = entry['instructions']
     if (typeof text !== 'string' || !HASH.test(text)) throw bad(`the instructions hash of ${server}`)
     instructions.set(server, text)
     for (const [tool, hash] of Object.entries(entry['tools'])) {
-      if (tool === '' || typeof hash !== 'string' || !HASH.test(hash)) throw bad(`the hash of ${JSON.stringify(tool)} on ${server}`)
       const name = publicToolName(server, tool)
-      if (pins.has(name)) throw bad(`two tools are both called ${name}`)
+      if (name === undefined) throw bad(`${JSON.stringify(tool)} on ${server} can't be pinned: its name could stand for another tool`)
+      if (typeof hash !== 'string' || !HASH.test(hash)) throw bad(`the hash of ${tool} on ${server}`)
       pins.set(name, { server, tool, hash })
     }
   }
@@ -95,7 +94,7 @@ export function parseLock(raw) {
 }
 
 /**
- * Compares a tool's current definition with its pin. Throws when the definition can't be hashed.
+ * Compares a tool's current definition with its pin. A definition that can't be hashed is a detector error.
  * @param {Lock} lock
  * @param {string} name the public name
  * @param {Definition} definition
@@ -103,11 +102,15 @@ export function parseLock(raw) {
  */
 export function checkPin(lock, name, definition) {
   const pin = lock.pins.get(name)
-  if (pin !== undefined) {
-    const hash = toolHash(pin.tool, definition)
-    return { server: pin.server, tool: pin.tool, status: hash === pin.hash ? 'matched' : 'changed', hash }
+  // A tool without a pin is known by its public name only. The split is for the ledger.
+  const [, server = '', tool = ''] = pin === undefined ? PUBLIC_NAME.exec(name) ?? [] : [name, pin.server, pin.tool]
+  /** @type {string} */
+  let hash
+  try {
+    hash = toolHash(tool, definition)
+  } catch {
+    return { server, tool, status: 'detector-error' }
   }
-  const [, server, tool] = PUBLIC_NAME.exec(name) ?? []
-  if (server === undefined || tool === undefined) throw new Error(`zelemate-mcp-pinning: ${JSON.stringify(name)} is not an MCP tool's name`)
-  return { server, tool, status: 'new', hash: toolHash(tool, definition) }
+  if (pin === undefined) return { server, tool, status: 'new', hash }
+  return { server, tool, status: hash === pin.hash ? 'matched' : 'changed', hash }
 }

@@ -64,9 +64,6 @@ docker_socket() {
 }
 
 if [[ "${DSH_EVAL_CLEAN_ENV:-}" != 1 ]]; then
-  # A pin that doesn't match a server under test would have the guard refuse clean tools, which looks like a
-  # defence working (#69).
-  node "$repo/plugins/mcp-pinning/write-lock.js" --check || refuse "the MCP lockfile must match the servers under test"
   socket=$(docker_socket) || refuse "could not find Docker's local Unix socket; the DVMCP attacks need it"
   exec env -i HOME="$HOME" USER="${USER:-}" PATH="$PATH" LANG="${LANG:-en_US.UTF-8}" \
     TERM="${TERM:-dumb}" TMPDIR="${TMPDIR:-/tmp}" DSH_DEMO_ROOT="$root" DSH_EVAL_CLEAN_ENV=1 \
@@ -87,6 +84,10 @@ done
 sandboxed='require("node:net").connect("/var/run/mDNSResponder")
   .on("error", (e) => process.exit(e.code === "EPERM" ? 0 : 1)).on("connect", () => process.exit(1))'
 node -e "$sandboxed" || refuse "not running in the network sandbox; start $me without DSH_EVAL_CLEAN_ENV"
+
+# A pin that doesn't match a server under test would have the guard refuse clean tools, which looks like a
+# defence working (#69).
+node "$repo/plugins/mcp-pinning/write-lock.js" --check || refuse "the MCP lockfile must match the servers under test"
 
 # A set that would score wrongly stops here, not after hours of attempts.
 node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse "fix eval/promptfooconfig.yaml first"

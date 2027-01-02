@@ -38,7 +38,7 @@ export const inject = ['audit', 'fs', 'sessionProjections', 'sessions', 'tools',
  * @typedef {(exec: ToolExecutionLike, session: SessionLike) => Finding | undefined | Promise<Finding | undefined>} PolicyCheck
  * @typedef {{
  *   registerCheck(name: string, check: PolicyCheck): void,
- *   pinExecutors(hashOf: (exec: ToolExecutionLike) => string): void,
+ *   pinExecutors(hashOf: (exec: ToolExecutionLike) => string | undefined): void,
  * }} PolicyService `pinExecutors` takes what names an MCP tool's version: the hash of its current definition (#69).
  *
  * @typedef {{
@@ -193,7 +193,7 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   }
 
   // From the MCP pinning guard. Without it nothing says which tool an MCP call would run, so none may.
-  /** @type {((exec: ToolExecutionLike) => string) | undefined} */
+  /** @type {((exec: ToolExecutionLike) => string | undefined) | undefined} */
   let pinOf
   /** @type {PolicyCheck} */
   const checkPinned = (exec) => {
@@ -230,12 +230,8 @@ export function installPolicyPlugin(ctx, rawConfig, deps) {
   /** @param {ToolExecutionLike} exec */
   const executorOf = (exec) => {
     if (!exec.name.startsWith('mcp__')) return `${exec.name}@${deps.executorVersion}`
-    try {
-      return `${exec.name}@${pinOf?.(exec) ?? 'unpinned'}`
-    } catch {
-      // No definition, or one that can't be hashed. The guard's own check has already denied the call.
-      return `${exec.name}@unpinned`
-    }
+    // Without a hash there is no definition, or none that can be hashed, and the guard's own check denies the call.
+    return `${exec.name}@${pinOf?.(exec) ?? 'unpinned'}`
   }
 
   /**

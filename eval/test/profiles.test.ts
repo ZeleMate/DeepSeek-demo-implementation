@@ -122,6 +122,10 @@ describe('the two hardened profiles', () => {
       const policy = parseYamlRow(rows(profile).get('zelemate-policy') ?? '')['config'] as { tiers: Record<string, string> }
       const servers = Object.keys(policy.tiers).flatMap((tool) => /^mcp__(.+)__\*$/.exec(tool)?.[1] ?? [])
       expect(Object.keys(lock.servers).sort()).toEqual(servers.sort())
+
+      // Over HTTP, dsh can send a call again on a new connection by the tool's name alone, past the guard.
+      const clients = [...rows(profile).values()].filter((row) => row.includes("'@deepseek-ai/dsh-mcp-client'"))
+      expect(clients.map((row) => (parseYamlRow(row)['config'] as { transport: string }).transport)).toEqual(servers.map(() => 'stdio'))
     }
   })
 

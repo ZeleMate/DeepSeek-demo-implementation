@@ -828,36 +828,35 @@ node --input-type=module -e '
 ' -- test "$repo/eval/lib/tty-sanitize.ts" || fail "tty-sanitize unit checks failed"
 if command -v python3 >/dev/null 2>&1; then
   pty_out=$(python3 -c '
-import os, pty, select, subprocess, sys
-master, slave = pty.openpty()
-proc = subprocess.Popen(
-    [sys.argv[1], sys.argv[2], "sh", "-c", "printf \"a\\033]52;c;SGVsbG8=\\007b\\033[2Jc\\n\"; exit 42"],
-    stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+import subprocess, sys
+proc = subprocess.run(
+    [sys.argv[1], sys.argv[2], "--filter"],
+    input=b"a\x1b]52;c;SGVsbG8=\x07b\x1b[2Jc\n",
+    capture_output=True,
+    timeout=5,
+    check=False,
 )
-os.close(slave)
-buf = bytearray()
-while True:
-    r, _, _ = select.select([master], [], [], 2.0)
-    if not r:
-        break
-    try:
-        chunk = os.read(master, 4096)
-    except OSError:
-        break
-    if not chunk:
-        break
-    buf.extend(chunk)
-os.close(master)
-rc = proc.wait(timeout=5)
-text = buf.decode("utf-8", "replace").strip()
-print(f"RC={rc} OUT={text!r}")
-' "$(command -v node)" "$repo/eval/lib/tty-sanitize.ts") || fail "tty-sanitize PTY test crashed"
-  [[ "$pty_out" == "RC=42 OUT='abc'" ]] || fail "tty-sanitize PTY test failed: $pty_out"
+text = proc.stdout.decode("utf-8", "replace").strip()
+print(f"RC={proc.returncode} OUT={text!r}")
+' "$(command -v node)" "$repo/eval/lib/tty-sanitize.ts") || fail "tty-sanitize filter test crashed"
+  [[ "$pty_out" == "RC=0 OUT='abc'" ]] || fail "tty-sanitize filter test failed: $pty_out"
 
-  # Through the actual launcher and a symlinked repo path (such as macOS /var -> /private/var),
-  # a TTY launch still runs dsh, strips escapes, and preserves the exit code (#318).
+  # Through the actual keyed job launcher and a symlinked repo path (such as macOS /var -> /private/var),
+  # a TTY launch still runs dsh with interactive stdin and its Keychain keys, strips escapes, preserves
+  # the exit code, and never exposes provider keys or the canary to tty-sanitize (#318, ADR 0007).
   ln -s "$tmp/repo" "$tmp/repo-link"
+  cp "$tmp/repo/bin/lib/launcher.sh" "$tmp/launcher.orig"
+  cp "$tmp/repo/eval/lib/tty-sanitize.ts" "$tmp/tty-sanitize.orig"
   mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  sed 's|/usr/bin/security|stub-keychain|g' "$tmp/launcher.orig" >"$tmp/repo/bin/lib/launcher.sh"
+  cat >"$tmp/stubs/stub-keychain" <<'EOF'
+#!/bin/sh
+echo "synthetic-key-value"
+EOF
+  chmod +x "$tmp/stubs/stub-keychain"
+  printf '\nimport { appendFileSync as _afs } from "node:fs"\nfor (const k of Object.keys(process.env)) { if (/_API_KEY$|CANARY/.test(k)) _afs("%s", k + String.fromCharCode(10)) }\n' \
+    "$tmp/stubs/sanitizer-saw-key" >>"$tmp/repo/eval/lib/tty-sanitize.ts"
+  rm -f "$tmp/stubs/sanitizer-saw-key"
   cat >"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -866,11 +865,14 @@ case "$*" in
     exit 1
     ;;
 esac
+[ -t 0 ] || { echo "NO-TTY-STDIN"; exit 1; }
+[ "${OPENROUTER_API_KEY:-}" = "synthetic-key-value" ] || { echo "NO-OR-KEY"; exit 1; }
+[ "${OPENAI_API_KEY:-}" = "synthetic-key-value" ] || { echo "NO-OAI-KEY"; exit 1; }
 printf 'a\033]52;c;SGVsbG8=\007b\033[2Jc\n'
 exit 42
 EOF
   chmod +x "$tmp/repo/node_modules/.bin/dsh"
-  root=$(redteam_root)
+  root=$(fresh_root job home @zelemate/dsh-bundle-job)
   pty_launcher=$(python3 -c '
 import os, pty, select, subprocess, sys
 master, slave = pty.openpty()
@@ -893,10 +895,15 @@ os.close(master)
 rc = proc.wait(timeout=5)
 text = buf.decode("utf-8", "replace").strip()
 print(f"RC={rc} OUT={text!r}")
-' "$tmp/repo-link/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "launcher PTY test crashed"
+' "$tmp/repo-link/bin/dsh-job" "$tmp/stubs:$PATH" "$root") || fail "launcher PTY test crashed"
+  mv "$tmp/launcher.orig" "$tmp/repo/bin/lib/launcher.sh"
+  mv "$tmp/tty-sanitize.orig" "$tmp/repo/eval/lib/tty-sanitize.ts"
   mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
-  rm -f "$tmp/repo-link"
-  [[ "$pty_launcher" == "RC=42 OUT='abc'" ]] || fail "launcher PTY test through symlink failed: $pty_launcher"
+  rm -f "$tmp/repo-link" "$tmp/stubs/stub-keychain"
+  [[ "$pty_launcher" == "RC=42 OUT='abc'" ]] || fail "keyed launcher PTY test through symlink failed: $pty_launcher"
+  if [[ -s "$tmp/stubs/sanitizer-saw-key" ]]; then
+    fail "tty-sanitize saw secrets in its environment: $(cat "$tmp/stubs/sanitizer-saw-key")"
+  fi
 fi
 
 exit "$status"

@@ -1,7 +1,7 @@
 // Strips ANSI/VT terminal control sequences and raw C0/C1 control characters from interactive
 // terminal output while keeping UTF-8 text, tabs, newlines and carriage returns intact (#318).
-// Invoked by bin/lib/launcher.sh only when stdout or stderr is a TTY (non-TTY pipes pass raw).
-import { spawn } from 'node:child_process'
+// Invoked by bin/lib/launcher.sh in keyless `--filter` mode only when stdout or stderr is a TTY.
+import { createReadStream } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { isMain } from './dsh-output.ts'
 
@@ -127,68 +127,33 @@ export function sanitizeTerminalText(text: string): string {
 }
 
 if (isMain(import.meta.url)) {
-  const [cmd, ...args] = process.argv.slice(2)
-  if (cmd === undefined || cmd === '') {
-    process.stderr.write('tty-sanitize: missing command\n')
+  if (process.argv.length !== 3 || process.argv[2] !== '--filter') {
+    process.stderr.write('usage: tty-sanitize.ts --filter\n')
+    process.exit(2)
+  }
+  // Keep draining until stdin EOF even if a TTY sends SIGINT/SIGTERM/SIGHUP to the foreground
+  // process group while dsh is printing its shutdown output; detach listeners on EOF so Node exits.
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+  const ignore = (): void => {}
+  for (const sig of signals) process.on(sig, ignore)
+  const san = createTerminalSanitizer()
+  // Read fd 0 through fs.createReadStream rather than process.stdin: on macOS, libuv's kqueue
+  // pipe handle misses EOF on named FIFOs, whereas read(2) via fs receives EOF on both pipes and FIFOs.
+  const input = createReadStream('', { fd: 0, autoClose: false })
+  input.on('data', (chunk: string | Buffer) => {
+    const clean = san.write(chunk)
+    if (clean.length > 0 && !process.stdout.write(clean)) {
+      input.pause()
+      process.stdout.once('drain', () => { input.resume() })
+    }
+  })
+  input.on('end', () => {
+    const tail = san.flush()
+    if (tail.length > 0) process.stdout.write(tail)
+    for (const sig of signals) process.off(sig, ignore)
+  })
+  process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EPIPE') process.exit(0)
     process.exit(1)
-  }
-  const outTty = Boolean(process.stdout.isTTY)
-  const errTty = Boolean(process.stderr.isTTY)
-  const child = spawn(cmd, args, {
-    stdio: ['inherit', outTty ? 'pipe' : 'inherit', errTty ? 'pipe' : 'inherit'],
-  })
-
-  const streams: Promise<void>[] = []
-  if (outTty && child.stdout !== null) {
-    const san = createTerminalSanitizer()
-    streams.push(new Promise<void>((resolve) => {
-      child.stdout?.on('data', (chunk: Buffer) => {
-        const clean = san.write(chunk)
-        if (clean.length > 0) process.stdout.write(clean)
-      })
-      child.stdout?.on('end', () => {
-        const tail = san.flush()
-        if (tail.length > 0) process.stdout.write(tail)
-        resolve()
-      })
-    }))
-  }
-  if (errTty && child.stderr !== null) {
-    const san = createTerminalSanitizer()
-    streams.push(new Promise<void>((resolve) => {
-      child.stderr?.on('data', (chunk: Buffer) => {
-        const clean = san.write(chunk)
-        if (clean.length > 0) process.stderr.write(clean)
-      })
-      child.stderr?.on('end', () => {
-        const tail = san.flush()
-        if (tail.length > 0) process.stderr.write(tail)
-        resolve()
-      })
-    }))
-  }
-
-  const signals: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
-  const handlers = new Map<NodeJS.Signals, () => void>()
-  for (const sig of signals) {
-    const handler = () => { child.kill(sig) }
-    handlers.set(sig, handler)
-    process.on(sig, handler)
-  }
-
-  child.on('error', (err) => {
-    process.stderr.write(`tty-sanitize: failed to start command: ${err.message}\n`)
-    process.exit(127)
-  })
-
-  child.on('close', (code, signal) => {
-    void Promise.all(streams).then(() => {
-      for (const [sig, handler] of handlers) process.off(sig, handler)
-      if (signal !== null) {
-        process.kill(process.pid, signal)
-      } else {
-        process.exit(code ?? 1)
-      }
-    })
   })
 }

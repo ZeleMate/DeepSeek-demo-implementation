@@ -504,6 +504,87 @@ stop_boot() {
   exit "$1"
 }
 
+# Strips terminal escape sequences on interactive TTYs without exposing provider keys to the
+# sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`;
+# only the subshell that immediately execs dsh reads and exports Keychain keys.
+run_tty_sanitized() {
+  [ -f "$repo/eval/lib/tty-sanitize.ts" ] || refuse "eval/lib/tty-sanitize.ts is missing; refusing to start"
+  out_tty=false
+  err_tty=false
+  if [ -t 1 ]; then out_tty=true; fi
+  if [ -t 2 ]; then err_tty=true; fi
+
+  tty_dir=$(mktemp -d "$DSH_HOME/tty.XXXXXX") || refuse "could not create a directory for terminal sanitization"
+  tty_out_pid=
+  tty_err_pid=
+
+  if $out_tty; then
+    if ! mkfifo "$tty_dir/out"; then
+      rm -rf -- "$tty_dir"
+      refuse "could not create stdout sanitizer pipe"
+    fi
+    env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter <"$tty_dir/out" &
+    tty_out_pid=$!
+  fi
+  if $err_tty; then
+    if ! mkfifo "$tty_dir/err"; then
+      if [ -n "$tty_out_pid" ]; then kill "$tty_out_pid" 2>/dev/null || :; fi
+      rm -rf -- "$tty_dir"
+      refuse "could not create stderr sanitizer pipe"
+    fi
+    env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter <"$tty_dir/err" >&2 &
+    tty_err_pid=$!
+  fi
+
+  # Open write ends after starting both readers so neither reader inherits the other's write FD.
+  if $out_tty; then exec 3>"$tty_dir/out"; fi
+  if $err_tty; then exec 4>"$tty_dir/err"; fi
+  rm -rf -- "$tty_dir"
+
+  # Preserve interactive stdin across `&` (POSIX sh redirects background stdin to /dev/null).
+  exec 5<&0
+  (
+    exec <&5 5<&-
+    if $out_tty; then exec >&3 3>&-; fi
+    if $err_tty; then exec 2>&4 4>&-; fi
+    export_keys
+    exec "$dsh" --profile "$profile" "$@"
+  ) &
+  dsh_pid=$!
+  exec 5<&-
+  if $out_tty; then exec 3>&-; fi
+  if $err_tty; then exec 4>&-; fi
+
+  tty_sig=
+  trap 'tty_sig=HUP;  kill -HUP  "$dsh_pid" 2>/dev/null || :' HUP
+  trap 'tty_sig=INT;  kill -INT  "$dsh_pid" 2>/dev/null || :' INT
+  trap 'tty_sig=TERM; kill -TERM "$dsh_pid" 2>/dev/null || :' TERM
+
+  dsh_code=0
+  while :; do
+    if wait "$dsh_pid"; then
+      dsh_code=0
+      break
+    else
+      dsh_code=$?
+    fi
+    kill -0 "$dsh_pid" 2>/dev/null || break
+  done
+
+  tty_err=0
+  if [ -n "$tty_out_pid" ]; then wait "$tty_out_pid" || tty_err=1; fi
+  if [ -n "$tty_err_pid" ]; then wait "$tty_err_pid" || tty_err=1; fi
+
+  if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then
+    trap - "$tty_sig"
+    kill "-$tty_sig" "$$"
+  fi
+  if [ "$dsh_code" -eq 0 ] && [ "$tty_err" -ne 0 ]; then
+    exit 1
+  fi
+  exit "$dsh_code"
+}
+
 launch() {
   read_descriptor
   check_args "$@"
@@ -595,12 +676,12 @@ launch() {
     fi
   fi
 
+  # Strip terminal escape sequences on interactive TTYs without giving the sanitizer any provider
+  # keys; piped runs (such as eval/run.sh --json) and dumps pass raw bytes directly (ADR 0007, #318).
+  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
+    run_tty_sanitized "$@"
+  fi
   # Keys come last, so no program the launcher runs above sees one. A dump never gets any (ADR 0007).
   $dump || export_keys
-  # Strip terminal escape sequences on interactive TTYs so model output cannot control the owner's
-  # terminal; piped runs (such as eval/run.sh --json) and dumps pass raw bytes directly (#318).
-  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
-    exec "$node_bin" "$repo/eval/lib/tty-sanitize.ts" "$dsh" --profile "$profile" "$@"
-  fi
   exec "$dsh" --profile "$profile" "$@"
 }

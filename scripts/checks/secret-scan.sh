@@ -15,6 +15,7 @@ source "$(dirname "$0")/gitleaks-skips.sh"
 # comments, so nothing in the scanned files can hide a secret from it (see file-hygiene.sh).
 GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null)
 export GIT_ATTR_SOURCE
+export GIT_NO_REPLACE_OBJECTS=1
 flags=(--redact --no-banner --ignore-gitleaks-allow)
 
 status=0

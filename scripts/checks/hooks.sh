@@ -151,6 +151,54 @@ git -C "$attr_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false
 git -C "$attr_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm secret
 expect fail "secret-scan, .git/info/attributes -diff" env -C "$attr_repo" "$checks/secret-scan.sh" HEAD </dev/null
 no_value "secret-scan, .git/info/attributes -diff"
+# log.showRoot=false must not hide secrets, skipped-file secrets, or inline allow comments in a root commit.
+root_secret=$tmp/root-secret
+git init -q -b main "$root_secret"
+git -C "$root_secret" config log.showRoot false
+printf '%s\n' "$planted" >"$root_secret/secret.txt"
+git -C "$root_secret" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$root_secret" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm root-secret
+expect fail "secret-scan, root commit under log.showRoot=false" env -C "$root_secret" "$checks/secret-scan.sh" HEAD </dev/null
+no_value "secret-scan, root commit under log.showRoot=false"
+root_lock=$tmp/root-lock
+git init -q -b main "$root_lock"
+git -C "$root_lock" config log.showRoot false
+printf '%s\n' "$planted" >"$root_lock/pnpm-lock.yaml"
+git -C "$root_lock" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$root_lock" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm root-lock
+expect fail "secret-scan, root-commit lockfile under log.showRoot=false" env -C "$root_lock" "$checks/secret-scan.sh" HEAD </dev/null
+no_value "secret-scan, root-commit lockfile under log.showRoot=false"
+root_allow=$tmp/root-allow
+git init -q -b main "$root_allow"
+git -C "$root_allow" config log.showRoot false
+printf 'x # gitleaks:%s\n' "allow" >"$root_allow/a.txt"
+git -C "$root_allow" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$root_allow" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm root-allow
+expect fail "hidden-content, root commit under log.showRoot=false" env -C "$root_allow" "$checks/hidden-content.sh" HEAD </dev/null
+# A local diff textconv driver must not mask secrets from secret-scan.sh.
+tc_repo=$tmp/textconv-repo
+git init -q -b main "$tc_repo"
+printf '*.txt diff=hide\n' >>"$tc_repo/.git/info/attributes"
+git -C "$tc_repo" config diff.hide.textconv "printf clean"
+printf '%s\n' "$planted" >"$tc_repo/secret.txt"
+git -C "$tc_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$tc_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm textconv-secret
+expect fail "secret-scan, local diff textconv driver" env -C "$tc_repo" "$checks/secret-scan.sh" HEAD </dev/null
+no_value "secret-scan, local diff textconv driver"
+# A local git replace ref must not hide a commit containing a secret.
+rep_repo=$tmp/replace-repo
+git init -q -b main "$rep_repo"
+printf 'clean\n' >"$rep_repo/a.txt"
+git -C "$rep_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$rep_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm clean
+clean_sha=$(git -C "$rep_repo" rev-parse HEAD)
+printf '%s\n' "$planted" >"$rep_repo/a.txt"
+git -C "$rep_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false add -A
+git -C "$rep_repo" -c user.name=t -c user.email="$mail" -c commit.gpgsign=false commit -qm secret
+bad_sha=$(git -C "$rep_repo" rev-parse HEAD)
+git -C "$rep_repo" replace "$bad_sha" "$clean_sha"
+expect fail "secret-scan, git replace ref hiding a secret" env -C "$rep_repo" "$checks/secret-scan.sh" HEAD </dev/null
+no_value "secret-scan, git replace ref hiding a secret"
 g switch -qc topic
 commit b two
 commit a topic

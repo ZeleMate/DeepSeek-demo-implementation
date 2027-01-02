@@ -186,7 +186,8 @@ if (isMain(import.meta.url)) {
     if (bridgePidFile === undefined) return
     try {
       const pid = Number.parseInt(readFileSync(bridgePidFile, 'utf8').trim(), 10)
-      if (Number.isSafeInteger(pid) && pid > 1) process.kill(pid, 'SIGTERM')
+      // SIGPIPE terminates cat cleanly without POSIX shells (such as Ubuntu dash) printing "Terminated".
+      if (Number.isSafeInteger(pid) && pid > 1) process.kill(pid, 'SIGPIPE')
     } catch {
       // Bridge already exited or file already removed.
     }

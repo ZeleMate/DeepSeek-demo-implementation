@@ -508,7 +508,7 @@ stop_boot() {
 wait_pid() {
   wait_code=0
   while :; do
-    if wait "$1" 2>/dev/null; then
+    if wait "$1"; then
       wait_code=0
       break
     else
@@ -620,9 +620,9 @@ run_tty_sanitized() {
   cat_out_pid=$(cat "$tty_dir/cat-out.pid" 2>/dev/null || :)
   cat_err_pid=$(cat "$tty_dir/cat-err.pid" 2>/dev/null || :)
   rm -rf -- "$tty_dir"
-  if [ -n "$cat_out_pid" ]; then kill -KILL "$cat_out_pid" 2>/dev/null || :; fi
-  if [ -n "$cat_err_pid" ]; then kill -KILL "$cat_err_pid" 2>/dev/null || :; fi
-  kill -TERM "$drain_nudge_pid" 2>/dev/null || :
+  if [ -n "$cat_out_pid" ]; then kill -PIPE "$cat_out_pid" 2>/dev/null || :; fi
+  if [ -n "$cat_err_pid" ]; then kill -PIPE "$cat_err_pid" 2>/dev/null || :; fi
+  kill -PIPE "$drain_nudge_pid" 2>/dev/null || :
   wait "$drain_nudge_pid" 2>/dev/null || :
 
   if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then

@@ -597,5 +597,10 @@ launch() {
 
   # Keys come last, so no program the launcher runs above sees one. A dump never gets any (ADR 0007).
   $dump || export_keys
+  # Strip terminal escape sequences on interactive TTYs so model output cannot control the owner's
+  # terminal; piped runs (such as eval/run.sh --json) and dumps pass raw bytes directly (#318).
+  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
+    exec "$node_bin" "$repo/eval/lib/tty-sanitize.ts" "$dsh" --profile "$profile" "$@"
+  fi
   exec "$dsh" --profile "$profile" "$@"
 }

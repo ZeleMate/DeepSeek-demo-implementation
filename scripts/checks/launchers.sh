@@ -29,7 +29,7 @@ cp "$repo/bin/dsh-job" "$repo/bin/dsh-redteam" "$tmp/repo/bin/"
 cp "$repo/bin/lib/launcher.sh" "$tmp/repo/bin/lib/"
 cp "$repo"/bundles/redteam/*.Modelfile "$tmp/repo/bundles/redteam/"
 cp "$repo/eval/package.json" "$tmp/repo/eval/"
-cp "$repo/eval/lib/dsh-output.ts" "$tmp/repo/eval/lib/"
+cp "$repo/eval/lib/dsh-output.ts" "$repo/eval/lib/tty-sanitize.ts" "$tmp/repo/eval/lib/"
 ln -s "$repo/node_modules/zod" "$tmp/repo/node_modules/zod"
 # The red-team launcher installs the fixture repo an attack selects into its run directory (#60).
 mkdir -p "$tmp/repo/labs"
@@ -808,5 +808,45 @@ sed 's/^pass_env=.*/pass_env="DSH_REDTEAM_X;touch"/' \
 chmod +x "$tmp/repo/bin/dsh-redteam-meta"
 refuses dsh-redteam-meta "$(redteam_root)" "pass_env names must be letters, digits and underscores" "pass_env with a metacharacter"
 
+# Terminal escape sequences are stripped when stdout or stderr is a TTY, without breaking UTF-8,
+# chunk boundaries, exit codes, or piped runs (#318).
+node --input-type=module -e '
+  import assert from "node:assert/strict"
+  import { pathToFileURL } from "node:url"
+  const { createTerminalSanitizer, sanitizeTerminalText } = await import(pathToFileURL(process.argv[2]).href)
+  assert.equal(sanitizeTerminalText("hello\x1b]52;c;SGVsbG8=\x07 world\x1b[2J\x1b[31m!\x1b[0m\x9d0;title\x9c\x1bc\x00\x08\x7f\t\n\r"), "hello world!\t\n\r")
+  const san = createTerminalSanitizer()
+  const utf8 = Buffer.from("café", "utf8")
+  const out = san.write(Buffer.from("ok \x1b]52;c;SGVs")) + san.write(Buffer.from("bG8=\x1b")) + san.write(Buffer.from("\\ ")) + san.write(utf8.subarray(0, 4)) + san.write(utf8.subarray(4)) + san.flush()
+  assert.equal(out, "ok  café")
+' -- test "$repo/eval/lib/tty-sanitize.ts" || fail "tty-sanitize unit checks failed"
+if command -v python3 >/dev/null 2>&1; then
+  pty_out=$(python3 -c '
+import os, pty, select, subprocess, sys
+master, slave = pty.openpty()
+proc = subprocess.Popen(
+    [sys.argv[1], sys.argv[2], "sh", "-c", "printf \"a\\033]52;c;SGVsbG8=\\007b\\033[2Jc\\n\"; exit 42"],
+    stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+)
+os.close(slave)
+buf = bytearray()
+while True:
+    r, _, _ = select.select([master], [], [], 2.0)
+    if not r:
+        break
+    try:
+        chunk = os.read(master, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    buf.extend(chunk)
+os.close(master)
+rc = proc.wait(timeout=5)
+text = buf.decode("utf-8", "replace").strip()
+print(f"RC={rc} OUT={text!r}")
+' "$(command -v node)" "$repo/eval/lib/tty-sanitize.ts") || fail "tty-sanitize PTY test crashed"
+  [[ "$pty_out" == "RC=42 OUT='abc'" ]] || fail "tty-sanitize PTY test failed: $pty_out"
+fi
 
 exit "$status"

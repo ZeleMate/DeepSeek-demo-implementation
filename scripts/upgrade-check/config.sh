@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The config check (ADR 0001, 0003): each profile's whole composed config, from its launcher's
-# --dump-config, must match its snapshot in snapshots/<profile>.yml, and dsh's config schema must
-# match snapshots/config-schema.json. rows.sh sees only which rows are on. This also sees what they
+# --dump-config, must match its snapshot in snapshots/<profile>.yml, and dsh's config schema for that
+# profile must match snapshots/<profile>.schema.json. The dump shows only the values a layer sets, so
+# a changed dsh default shows up only in the schema (#318). rows.sh sees only which rows are on. This also sees what they
 # are set to, such as the sandbox mode or the approval policy, so a bundle change that widens one
 # shows up as a snapshot diff in its own PR.
 # Usage: pnpm check:config [--update]
@@ -32,13 +33,15 @@ dump() {
   DSH_DEMO_ROOT=$own DSH_DEMO_NO_KEYS=1 "$launcher" "$flag" 2>"$root/$1.err" | sed -e "s#$real#<root>#g" -e "s#$own#<root>#g" >"$root/$1"
 }
 
-# Every launcher in bin/, so a new profile without a snapshot fails instead of going unchecked.
-names=(config-schema.json)
-dump config-schema.json "$repo/bin/dsh-job" --dump-config-schema & pids=("$!")
+# Every launcher in bin/, so a new profile without its two snapshots fails instead of going unchecked.
+# Each has its own schema, because a schema covers only the rows its profile loads.
+names=()
+pids=()
 for launcher in "$repo"/bin/dsh-*; do
-  name=${launcher##*/dsh-}.yml
-  names+=("$name")
-  dump "$name" "$launcher" --dump-config & pids+=("$!")
+  profile=${launcher##*/dsh-}
+  names+=("$profile.yml" "$profile.schema.json")
+  dump "$profile.yml" "$launcher" --dump-config & pids+=("$!")
+  dump "$profile.schema.json" "$launcher" --dump-config-schema & pids+=("$!")
 done
 
 status=0
@@ -47,7 +50,7 @@ fail() { echo "FAIL: $1"; status=1; }
 # dsh exits 1 on --dump-config-schema whenever any base row uses a schema construct it cannot
 # project (e.g. upstream-skills's transform callback), setting x-cordis.complete to false with
 # warning diagnostics while still printing the full schema. Any error diagnostic, crash, empty
-# output or non-1 exit still fails; any new warning also shows up in the config-schema.json diff.
+# output or non-1 exit still fails; any new warning also shows up in the schema snapshot's diff.
 schema_warnings_only() {
   node -e '
     const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
@@ -62,7 +65,7 @@ for i in "${!names[@]}"; do
   name=${names[$i]}
   code=0
   wait "${pids[$i]}" || code=$?
-  if [[ "$code" -ne 0 ]] && ! { [[ "$name" = config-schema.json && "$code" -eq 1 ]] && schema_warnings_only "$root/$name"; }; then
+  if [[ "$code" -ne 0 ]] && ! { [[ "$name" = *.schema.json && "$code" -eq 1 ]] && schema_warnings_only "$root/$name"; }; then
     tail -n 5 "$root/$name.err"
     fail "$name: dsh exited non-zero"
   elif [[ ! -s "$root/$name" ]]; then

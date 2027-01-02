@@ -125,7 +125,7 @@ Promptfoo's store and the raw output stay under `~/.dsh-demo`, and only the summ
 | `pnpm check:eval` | `check:types`, then the eval harness's model-free tests |
 | `pnpm check:node` | Plugin and lab tests |
 | `pnpm check:rows` | Each profile's enabled rows against its hand-kept list, with the real dsh |
-| `pnpm check:config` | Each profile's whole composed config, and dsh's config schema, against their snapshots. `--update` rewrites them for review |
+| `pnpm check:config` | Each profile's whole composed config and config schema against their snapshots. `--update` rewrites them for review |
 | `pnpm check:upgrade` | The $0 dsh upgrade check, on local Ollama |
 
 API keys are Keychain items, never files; see [.env.example](.env.example) and ADR 0007. [CONTRIBUTING.md](CONTRIBUTING.md) covers how changes land.

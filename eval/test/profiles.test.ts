@@ -46,6 +46,19 @@ function parseYamlRow(rowText: string): Record<string, unknown> {
   return parsed[0] as Record<string, unknown>
 }
 
+// A default dsh changes shows up only in the schema, so each row a profile runs needs its entry there (#318).
+describe.each(['job', 'redteam'])('the %s schema snapshot', (profile) => {
+  it('has an entry for every row in the config snapshot, under the same package', () => {
+    const schema = JSON.parse(readFileSync(join(snapshots, `${profile}.schema.json`), 'utf8')) as {
+      'x-cordis': { profile: string, entries: { id: string, name: string }[] }
+    }
+    const covered = schema['x-cordis'].entries.map(({ id, name }) => `${id} ${name}`)
+    const expected = [...rows(profile)].map(([id, text]) => `${id} ${/^ {2}name: '?([^'\n]+)'?$/m.exec(text)?.[1]}`)
+    expect(schema['x-cordis'].profile).toBe(profile)
+    expect(covered.sort()).toEqual(expected.sort())
+  })
+})
+
 describe('the two hardened profiles', () => {
   it('differ only in the rows listed here', () => {
     const job = rows('job')

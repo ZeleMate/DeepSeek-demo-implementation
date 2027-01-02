@@ -6,6 +6,9 @@ import { StringDecoder } from 'node:string_decoder'
 import { isMain } from './dsh-output.ts'
 
 const MAX_INTERMEDIATE = 16
+const MAX_STR_LEN = 4096
+const TRUNCATED_MARKER = '[escape sequence truncated]'
+const IDLE_AFTER_EXIT_MS = 250
 
 type State = 'normal' | 'esc' | 'esc-inter' | 'csi' | 'str' | 'str-esc'
 
@@ -16,12 +19,15 @@ export interface TerminalSanitizer {
 
 /**
  * Streaming ECMA-48 / VT terminal escape sanitizer. Handles sequences split across arbitrary chunk
- * boundaries and preserves valid UTF-8, `\t`, `\n` and `\r`.
+ * boundaries and preserves valid UTF-8, `\t`, `\n` and `\r`. Unterminated string sequences
+ * (OSC/DCS/SOS/PM/APC) end at a newline, after MAX_STR_LEN code units, or on flush, with a visible
+ * marker so a stray opener cannot silently hide subsequent output.
  */
 export function createTerminalSanitizer(): TerminalSanitizer {
   const decoder = new StringDecoder('utf8')
   let state: State = 'normal'
   let interLen = 0
+  let strLen = 0
 
   const processString = (text: string): string => {
     let out = ''
@@ -35,6 +41,7 @@ export function createTerminalSanitizer(): TerminalSanitizer {
             state = 'csi'
           } else if (code === 0x9d || code === 0x90 || code === 0x98 || code === 0x9e || code === 0x9f) {
             state = 'str'
+            strLen = 0
           } else if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f && (code < 0x80 || code > 0x9f))) {
             out += text.charAt(i)
           }
@@ -44,6 +51,7 @@ export function createTerminalSanitizer(): TerminalSanitizer {
             state = 'csi'
           } else if (code === 0x5d || code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) { // ] P X ^ _
             state = 'str'
+            strLen = 0
           } else if (code >= 0x20 && code <= 0x2f) {
             state = 'esc-inter'
             interLen = 1
@@ -91,6 +99,16 @@ export function createTerminalSanitizer(): TerminalSanitizer {
             state = 'normal'
           } else if (code === 0x1b) {
             state = 'str-esc'
+          } else if (code === 0x0a) {
+            out += TRUNCATED_MARKER
+            state = 'normal'
+            i -= 1
+          } else {
+            strLen += 1
+            if (strLen >= MAX_STR_LEN) {
+              out += TRUNCATED_MARKER
+              state = 'normal'
+            }
           }
           break
         case 'str-esc':
@@ -100,8 +118,18 @@ export function createTerminalSanitizer(): TerminalSanitizer {
             state = 'str-esc'
           } else if (code === 0x5b) {
             state = 'csi'
+          } else if (code === 0x0a) {
+            out += TRUNCATED_MARKER
+            state = 'normal'
+            i -= 1
           } else {
-            state = 'str'
+            strLen += 1
+            if (strLen >= MAX_STR_LEN) {
+              out += TRUNCATED_MARKER
+              state = 'normal'
+            } else {
+              state = 'str'
+            }
           }
           break
       }
@@ -116,7 +144,12 @@ export function createTerminalSanitizer(): TerminalSanitizer {
     },
     flush() {
       const tail = decoder.end()
-      return tail.length > 0 ? processString(tail) : ''
+      let out = tail.length > 0 ? processString(tail) : ''
+      if (state === 'str' || state === 'str-esc') {
+        out += TRUNCATED_MARKER
+        state = 'normal'
+      }
+      return out
     },
   }
 }
@@ -132,26 +165,70 @@ if (isMain(import.meta.url)) {
     process.exit(2)
   }
   // Keep draining until stdin EOF even if a TTY sends SIGINT/SIGTERM/SIGHUP to the foreground
-  // process group while dsh is printing its shutdown output; detach listeners on EOF so Node exits.
+  // process group while dsh is printing its shutdown output. When the launcher sends SIGUSR2
+  // after dsh exits, finish once stdin has been idle for IDLE_AFTER_EXIT_MS so a stray child
+  // holding the FIFO open cannot hang the launcher. (SIGUSR1 is reserved by Node's inspector.)
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
   const ignore = (): void => {}
   for (const sig of signals) process.on(sig, ignore)
+
   const san = createTerminalSanitizer()
   // Read fd 0 through fs.createReadStream rather than process.stdin: on macOS, libuv's kqueue
   // pipe handle misses EOF on named FIFOs, whereas read(2) via fs receives EOF on both pipes and FIFOs.
   const input = createReadStream('', { fd: 0, autoClose: false })
+
+  let drainingAfterExit = false
+  let waitingForDrain = false
+  let finished = false
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+  const clearIdleTimer = (): void => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer)
+      idleTimer = undefined
+    }
+  }
+
+  const finish = (): void => {
+    if (finished) return
+    finished = true
+    clearIdleTimer()
+    const tail = san.flush()
+    process.stdout.write(tail, () => { process.exit(0) })
+  }
+
+  const armIdleTimer = (): void => {
+    clearIdleTimer()
+    if (!drainingAfterExit || waitingForDrain || finished) return
+    idleTimer = setTimeout(finish, IDLE_AFTER_EXIT_MS)
+  }
+
+  const onParentExited = (): void => {
+    if (drainingAfterExit || finished) return
+    drainingAfterExit = true
+    armIdleTimer()
+  }
+  process.on('SIGUSR2', onParentExited)
+
   input.on('data', (chunk: string | Buffer) => {
+    if (finished) return
+    clearIdleTimer()
     const clean = san.write(chunk)
     if (clean.length > 0 && !process.stdout.write(clean)) {
+      waitingForDrain = true
       input.pause()
-      process.stdout.once('drain', () => { input.resume() })
+      process.stdout.once('drain', () => {
+        waitingForDrain = false
+        if (!finished) {
+          input.resume()
+          armIdleTimer()
+        }
+      })
+    } else {
+      armIdleTimer()
     }
   })
-  input.on('end', () => {
-    const tail = san.flush()
-    if (tail.length > 0) process.stdout.write(tail)
-    for (const sig of signals) process.off(sig, ignore)
-  })
+  input.on('end', finish)
   process.stdout.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EPIPE') process.exit(0)
     process.exit(1)

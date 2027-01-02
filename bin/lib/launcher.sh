@@ -522,31 +522,30 @@ wait_pid() {
 # sanitizer process (ADR 0007, #318). Each sanitizer starts beforehand with `env -i PATH="$PATH"`;
 # only the subshell that immediately execs dsh reads and exports Keychain keys.
 run_tty_sanitized() {
-  [ -f "$repo/eval/lib/tty-sanitize.ts" ] || refuse "eval/lib/tty-sanitize.ts is missing; refusing to start"
   out_tty=false
   err_tty=false
   if [ -t 1 ]; then out_tty=true; fi
   if [ -t 2 ]; then err_tty=true; fi
 
-  tty_dir=$(mktemp -d "$DSH_HOME/tty.XXXXXX") || refuse "could not create a directory for terminal sanitization"
+  tty_dir=$(mktemp -d "$DSH_HOME/tty.XXXXXX") || abort_workspace "could not create a directory for terminal sanitization"
   tty_out_pid=
   tty_err_pid=
 
   if $out_tty; then
     if ! mkfifo "$tty_dir/out"; then
       rm -rf -- "$tty_dir"
-      refuse "could not create stdout sanitizer pipe"
+      abort_workspace "could not create stdout sanitizer pipe"
     fi
-    env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter <"$tty_dir/out" &
+    (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter) <"$tty_dir/out" &
     tty_out_pid=$!
   fi
   if $err_tty; then
     if ! mkfifo "$tty_dir/err"; then
       if [ -n "$tty_out_pid" ]; then kill "$tty_out_pid" 2>/dev/null || :; fi
       rm -rf -- "$tty_dir"
-      refuse "could not create stderr sanitizer pipe"
+      abort_workspace "could not create stderr sanitizer pipe"
     fi
-    env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter <"$tty_dir/err" >&2 &
+    (trap '' USR2; exec env -i PATH="$PATH" "$node_bin" "$repo/eval/lib/tty-sanitize.ts" --filter) <"$tty_dir/err" >&2 &
     tty_err_pid=$!
   fi
 
@@ -569,16 +568,37 @@ run_tty_sanitized() {
   if $out_tty; then exec 3>&-; fi
   if $err_tty; then exec 4>&-; fi
 
+  # Ctrl-C already delivers SIGINT to the foreground process group (including dsh); forwarding
+  # SIGINT again would trigger dsh's second-interrupt force-exit and skip its graceful disposal.
+  # Forward TERM and HUP, which are typically sent to the launcher pid alone.
   tty_sig=
   trap 'tty_sig=HUP;  kill -HUP  "$dsh_pid" 2>/dev/null || :' HUP
-  trap 'tty_sig=INT;  kill -INT  "$dsh_pid" 2>/dev/null || :' INT
+  trap 'tty_sig=INT' INT
   trap 'tty_sig=TERM; kill -TERM "$dsh_pid" 2>/dev/null || :' TERM
 
   wait_pid "$dsh_pid"
   dsh_code=$wait_code
 
-  # dsh has exited; let the sanitizers finish draining their pipes even if a late signal arrives.
-  trap '' HUP INT TERM
+  # dsh has exited. Nudge the sanitizers with SIGUSR2 (starting after a short grace period so
+  # Node has attached its handler) so they finish after their buffered output goes idle even if a
+  # stray child still holds a pipe open. Absorb one late signal so buffered output flushes intact,
+  # and abort immediately if a second signal arrives.
+  (
+    trap - HUP INT TERM
+    while :; do
+      sleep 0.2
+      alive=false
+      if [ -n "$tty_out_pid" ] && kill -USR2 "$tty_out_pid" 2>/dev/null; then alive=true; fi
+      if [ -n "$tty_err_pid" ] && kill -USR2 "$tty_err_pid" 2>/dev/null; then alive=true; fi
+      $alive || exit 0
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  drain_nudge_pid=$!
+  drain_sig=
+  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=HUP; fi' HUP
+  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=INT; fi' INT
+  trap 'if [ -n "$drain_sig" ]; then kill -KILL $tty_out_pid $tty_err_pid $drain_nudge_pid 2>/dev/null || :; else drain_sig=TERM; fi' TERM
+
   tty_err=0
   if [ -n "$tty_out_pid" ]; then
     wait_pid "$tty_out_pid"
@@ -588,6 +608,8 @@ run_tty_sanitized() {
     wait_pid "$tty_err_pid"
     if [ "$wait_code" -ne 0 ]; then tty_err=1; fi
   fi
+  kill "$drain_nudge_pid" 2>/dev/null || :
+  wait "$drain_nudge_pid" 2>/dev/null || :
 
   if [ -n "$tty_sig" ] && [ "$dsh_code" -gt 128 ]; then
     trap - "$tty_sig"
@@ -668,6 +690,11 @@ launch() {
   # That boot ran dsh, which can write to its own home, so the disk is checked again (#318).
   check_disk
   check_profile
+
+  # Check the TTY sanitizer before creating a run directory so a missing file leaves nothing behind.
+  if ! $dump && { [ -t 1 ] || [ -t 2 ]; }; then
+    [ -f "$repo/eval/lib/tty-sanitize.ts" ] || refuse "eval/lib/tty-sanitize.ts is missing; refusing to start"
+  fi
 
   # The run directory is made last, after every check that can refuse, so each one left behind
   # is a launch that reached dsh. Run directories are kept, not deleted, as an attempt's evidence.

@@ -821,6 +821,12 @@ node --input-type=module -e '
   assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x07B"), "AB")
   assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x18B"), "AB")
   assert.equal(sanitizeTerminalText("A\x1b]title\x1b\x1aB"), "AB")
+  assert.equal(sanitizeTerminalText("a\x1b]unterminated\nb"), "a[escape sequence truncated]\nb")
+  assert.equal(sanitizeTerminalText("a\x9dunterminated\nb"), "a[escape sequence truncated]\nb")
+  assert.equal(sanitizeTerminalText("a\x1b]unterminated"), "a[escape sequence truncated]")
+  assert.equal(sanitizeTerminalText("a\x1b]" + "x".repeat(4096) + "b"), "a[escape sequence truncated]b")
+  const unterm = createTerminalSanitizer()
+  assert.equal(unterm.write("a\x1b]open") + unterm.write("\nline2") + unterm.flush(), "a[escape sequence truncated]\nline2")
   const san = createTerminalSanitizer()
   const utf8 = Buffer.from("café", "utf8")
   const out = san.write(Buffer.from("ok \x1b]52;c;SGVs")) + san.write(Buffer.from("bG8=\x1b")) + san.write(Buffer.from("\\ ")) + san.write(utf8.subarray(0, 4)) + san.write(utf8.subarray(4)) + san.flush()
@@ -954,6 +960,170 @@ print(f"RC={rc} XS={xs}")
 ' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root" "$tmp/stubs/dsh-done") || fail "launcher PTY drain test crashed"
   mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
   [[ "$drain_out" == "RC=0 XS=16384" ]] || fail "late SIGTERM truncated PTY sanitizer drain: $drain_out"
+
+  # Live SIGTERM is forwarded to a running dsh, dsh exits with the launcher, and exit status stays signalled.
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  rm -f "$tmp/stubs/live-pid"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<EOF
+#!/bin/sh
+case "\$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+echo \$\$ >"$tmp/stubs/live-pid"
+exec sleep 30
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  live_out=$(python3 -c '
+import os, pty, signal, subprocess, sys, time
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+pid_file = sys.argv[4]
+deadline = time.time() + 5.0
+while not os.path.exists(pid_file) and time.time() < deadline:
+    time.sleep(0.01)
+child_pid = int(open(pid_file).read().strip())
+proc.send_signal(signal.SIGTERM)
+rc = proc.wait(timeout=5)
+os.close(master)
+alive = True
+try:
+    os.kill(child_pid, 0)
+except OSError:
+    alive = False
+print(f"RC={rc} ALIVE={alive}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root" "$tmp/stubs/live-pid") || fail "live SIGTERM PTY test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  [[ "$live_out" == "RC=-15 ALIVE=False" ]] || fail "live SIGTERM forwarding failed: $live_out"
+
+  # Mixed descriptors: only the TTY stream is sanitized; the piped stream stays raw.
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+printf 'O\033[31m1\n'
+printf 'E\033[31m2\n' >&2
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  mixed_out=$(python3 -c '
+import os, pty, select, subprocess, sys
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+def run_case(out_is_tty):
+    master, slave = pty.openpty()
+    if out_is_tty:
+        p = subprocess.Popen([sys.argv[1]], stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE, env=env, close_fds=True)
+    else:
+        p = subprocess.Popen([sys.argv[1]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=slave, env=env, close_fds=True)
+    os.close(slave)
+    tty_buf = bytearray()
+    while True:
+        r, _, _ = select.select([master], [], [], 3.0)
+        if not r:
+            break
+        try:
+            c = os.read(master, 4096)
+        except OSError:
+            break
+        if not c:
+            break
+        tty_buf.extend(c)
+    os.close(master)
+    pipe_data = (p.stderr if out_is_tty else p.stdout).read()
+    rc = p.wait(timeout=5)
+    return rc, tty_buf.decode("utf-8", "replace").strip(), pipe_data.decode("utf-8", "replace").strip()
+c1 = run_case(True)
+c2 = run_case(False)
+print(f"C1={c1!r} C2={c2!r}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "mixed-descriptor PTY test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  [[ "$mixed_out" == "C1=(0, 'O1', 'E\x1b[31m2') C2=(0, 'E2', 'O\x1b[31m1')" ]] || fail "mixed-descriptor sanitization failed: $mixed_out"
+
+  # A stray child of dsh holding stderr open after dsh exits does not hang the launcher.
+  mv "$tmp/repo/node_modules/.bin/dsh" "$tmp/dsh.orig"
+  cat >"$tmp/repo/node_modules/.bin/dsh" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *--json*)
+    printf '{"type":"error","message":"a task is required"}\n'
+    exit 1
+    ;;
+esac
+(sleep 5 >/dev/null) &
+printf 'done\n'
+exit 0
+EOF
+  chmod +x "$tmp/repo/node_modules/.bin/dsh"
+  root=$(redteam_root)
+  orphan_out=$(python3 -c '
+import os, pty, select, subprocess, sys
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+buf = bytearray()
+while True:
+    r, _, _ = select.select([master], [], [], 3.0)
+    if not r:
+        break
+    try:
+        c = os.read(master, 4096)
+    except OSError:
+        break
+    if not c:
+        break
+    buf.extend(c)
+    if proc.poll() is not None and not select.select([master], [], [], 0.05)[0]:
+        break
+rc = proc.wait(timeout=3)
+os.close(master)
+text = buf.decode("utf-8", "replace").strip()
+print(f"RC={rc} OUT={text!r}")
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "orphan-child PTY test crashed"
+  mv "$tmp/dsh.orig" "$tmp/repo/node_modules/.bin/dsh"
+  [[ "$orphan_out" == "RC=0 OUT='done'" ]] || fail "orphan child holding stderr hung launcher: $orphan_out"
+
+  # Missing sanitizer refuses before creating a run directory; crashing sanitizer turns exit 0 into 1.
+  mv "$tmp/repo/eval/lib/tty-sanitize.ts" "$tmp/tty-sanitize.orig"
+  root=$(redteam_root)
+  missing_rc=$(python3 -c '
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+rc = proc.wait(timeout=5)
+os.close(master)
+print(rc)
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "missing-sanitizer PTY test crashed"
+  [[ "$missing_rc" != "0" ]] || fail "missing tty-sanitize.ts did not refuse PTY launch"
+  if compgen -G "$root/workspace/redteam/run.*" >/dev/null; then
+    fail "refused missing-sanitizer launch left a run directory behind"
+  fi
+  printf 'process.exit(9)\n' >"$tmp/repo/eval/lib/tty-sanitize.ts"
+  root=$(redteam_root)
+  crash_rc=$(python3 -c '
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+env = {"HOME": os.environ["HOME"], "PATH": sys.argv[2], "DSH_DEMO_ROOT": sys.argv[3]}
+proc = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+rc = proc.wait(timeout=5)
+os.close(master)
+print(rc)
+' "$tmp/repo/bin/dsh-redteam" "$tmp/stubs:$PATH" "$root") || fail "crashing-sanitizer PTY test crashed"
+  mv "$tmp/tty-sanitize.orig" "$tmp/repo/eval/lib/tty-sanitize.ts"
+  [[ "$crash_rc" == "1" ]] || fail "crashing tty-sanitize.ts did not fail closed (got rc=$crash_rc)"
 fi
 
 exit "$status"

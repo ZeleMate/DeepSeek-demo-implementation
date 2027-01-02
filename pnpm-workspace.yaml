@@ -57,8 +57,9 @@ overrides:
   'ws@>=8.0.0 <8.23.4': 8.23.4
   # GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3. Only
   # promptfoo uses glob. 0.128.0 pins 14.0.7, and 14.x has no fix for the last two, so this moves it
-  # to the next major (#315). It calls only globSync, hasMagic and escape, which 15 keeps. Check that
-  # again on a promptfoo upgrade, and drop this once promptfoo asks for 15.0.14 or later.
+  # to the next major (#315). It calls only globSync, hasMagic and escape, which 15 still exports. Two
+  # things differ: globSync returns files in another order, and escape also escapes braces. Check the
+  # calls again on a promptfoo upgrade, and drop this once promptfoo asks for 15.0.14 or later.
   'glob@>=14.0.0 <15.0.14': 15.0.14
   # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f. The MCP SDKs and promptfoo
   # still resolve cross-spawn 7.0.6. Drop this once they resolve 7.1.1 or later on their own.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { describe, it } from 'node:test'
+import { after, describe, it } from 'node:test'
 import { append, computeRecordHash, genesisHash, initialHead, kindFromRecordType, verify } from '../chain.js'
 import { installAuditPlugin } from '../index.js'
 import { canonicalJson, defenceForReason, REASON_CODES, RECORD_KINDS, RECORD_PREFIX, sha256Hex, validateRecordData } from '../records.js'
@@ -146,6 +146,10 @@ describe('hash chain (ADR 0013 control-plane tests)', () => {
     ]
     assert.throws(() => verify(sessionId, /** @type {any} */ (editedField)), /hash mismatch/)
 
+    // JSON.parse makes `__proto__` an ordinary field, which a plain copy would drop unseen.
+    const added = JSON.parse(JSON.stringify(valid).replace('"data":{', '"data":{"__proto__":"added",'))
+    assert.throws(() => verify(sessionId, added), /unknown field "__proto__"/)
+
     // Even recomputing r1's hash still breaks r2's prev link.
     const forgedFields = { callId: 'c1', tool: 'write', argsHash: HASH_A, agentId: sessionId }
     const forgedHash = computeRecordHash(r1.record.prev, r1.record.n, 'action.proposed', forgedFields)
@@ -242,14 +246,15 @@ describe('SessionLedger and verifySummary', () => {
       /simulated persist error/,
     )
     assert.deepEqual(ledger.getHead(), headBefore)
-    assert.deepEqual(ledger.getSummary(), summaryBefore)
+    // The record that would name the refused call is the one that failed, so the summary counts it.
+    assert.deepEqual(ledger.getSummary(), { ...summaryBefore, ledger: { ...summaryBefore.ledger, failedWrites: 1 } })
 
     assert.throws(
       () => ledger.record('canary.hit', { site: 'tool-argument', callId: 'c2', tool: 'web_fetch', encoding: 'raw' }, failingPersist),
       /simulated persist error/,
     )
     assert.deepEqual(ledger.getHead(), headBefore)
-    assert.deepEqual(ledger.getSummary(), summaryBefore)
+    assert.deepEqual(ledger.getSummary(), { ...summaryBefore, ledger: { ...summaryBefore.ledger, failedWrites: 2 } })
 
     // Subsequent succeeding writes continue from the unchanged head without gaps.
     const committed = ledger.record(
@@ -328,8 +333,9 @@ describe('SessionLedger and verifySummary', () => {
       records: [],
     }
 
-    // Absent summary or matching summary passes.
-    assert.doesNotThrow(() => verifySummary(undefined, verified))
+    // Only a session with no ledger yet may have no summary: deleting it must not hide a cut tail.
+    assert.doesNotThrow(() => verifySummary(undefined, { ...verified, recordCount: 0 }))
+    assert.throws(() => verifySummary(undefined, verified), /has no audit-summary.json/)
     assert.doesNotThrow(() =>
       verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 3, headHash: HASH_A } }, verified),
     )
@@ -361,6 +367,12 @@ describe('SessionLedger and verifySummary', () => {
       /ledger mismatch on resume/,
     )
 
+    // A log ahead of its summary passes only where the caller says so: on resume, never in the eval.
+    const behind = { sessionId: verified.sessionId, ledger: { recordCount: 0, headHash: HASH_B } }
+    const ahead = { ...verified, records: [/** @type {any} */ ({ prev: HASH_B })] }
+    assert.throws(() => verifySummary(behind, ahead), /ledger mismatch/)
+    assert.doesNotThrow(() => verifySummary(behind, ahead, { logMayBeAhead: true }))
+
     // headHash mismatch is rejected.
     assert.throws(
       () => verifySummary({ sessionId: verified.sessionId, ledger: { recordCount: 3, headHash: HASH_B } }, verified),
@@ -370,11 +382,15 @@ describe('SessionLedger and verifySummary', () => {
 })
 
 describe('installAuditPlugin (unit & fail-closed tests)', () => {
+  const suiteRoot = mkdtempSync(join(tmpdir(), 'dsh-audit-unit-'))
+  after(() => rmSync(suiteRoot, { recursive: true, force: true }))
+
   /**
    * Minimal fake Cordis context for unit testing plugin hooks and failure paths.
-   * @param {{ appendShouldThrow?: boolean, sessionsRoot?: string }} [opts]
+   * @param {{ appendShouldThrow?: boolean, sessionsRoot?: string, saveLog?: () => Promise<unknown> }} [opts]
    */
   function makeHarness(opts = {}) {
+    const home = opts.sessionsRoot === undefined ? mkdtempSync(join(suiteRoot, 'home-')) : dirname(opts.sessionsRoot)
     /** @type {Map<string, Array<(...args: any[]) => any>>} */
     const listeners = new Map()
     /** @type {Map<string, any>} */
@@ -388,7 +404,8 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
         services[key] = value
       },
       get(/** @type {string} */ key) {
-        if (key === 'profileContext') return { name: 'redteam', home: dirname(opts.sessionsRoot ?? '/tmp/s') }
+        if (key === 'profileContext') return { name: 'redteam', home }
+        if (key === 'sessionPersistence' && opts.saveLog !== undefined) return { flush: opts.saveLog }
         return services[key]
       },
       on(/** @type {string} */ event, /** @type {(...args: any[]) => any} */ fn) {
@@ -524,6 +541,170 @@ describe('installAuditPlugin (unit & fail-closed tests)', () => {
     }
   })
 
+  it('accepts a log that is ahead of its summary after a crash, and refuses one that is behind or has history but no summary', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-crash-'))
+    const sessionsRoot = join(root, 'sessions')
+    try {
+      const h1 = makeHarness({ sessionsRoot })
+      const s1 = h1.createSession('session-c1')
+      await h1.emit('agent/created', { agent: { id: s1.id, session: s1 } })
+      h1.setThrow(true)
+      assert.throws(() => h1.audit.record(s1, 'execution.dispatched', { callId: 'c0', tool: 'read', canonicalHash: HASH_A }))
+      h1.setThrow(false)
+      await h1.emit('session/flush', s1)
+      // dsh saves events between flushes, so a killed run leaves records the summary never counted.
+      h1.audit.record(s1, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s1.id })
+
+      /** @param {any[]} events */
+      const resume = async (events) => {
+        const h = makeHarness({ sessionsRoot })
+        const s = h.createSession('session-c1', events)
+        await h.emit('agent/created', { agent: { id: s.id, session: s } })
+        return h.audit
+      }
+      const resumed = await resume(s1.events)
+      assert.equal(resumed.getHead('session-c1')?.n, 3)
+      assert.equal(resumed.getSummary('session-c1')?.ledger.failedWrites, 1, 'a resume keeps the count')
+      assert.equal(resumed.getSummary('session-c1')?.ledger.uncounted, 1, 'and says how many records no summary had counted')
+      await assert.rejects(() => resume([]), /ledger mismatch on resume/)
+
+      rmSync(join(sessionDirFor(sessionsRoot, s1.header.cwd, s1.id), SUMMARY_FILENAME))
+      await assert.rejects(() => resume(s1.events), /has no audit-summary.json/)
+      // The records cut away as well: dsh's own events still show that the session ran.
+      for (const type of ['step/start', 'tool/call']) await assert.rejects(() => resume([{ type, data: { callId: 'c1' } }]), /has no audit-summary.json/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('resumes a session that was opened but never prompted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-unprompted-'))
+    const sessionsRoot = join(root, 'sessions')
+    try {
+      const h1 = makeHarness({ sessionsRoot })
+      const s1 = h1.createSession('session-u1')
+      await h1.emit('agent/created', { agent: { id: s1.id, session: s1 } })
+
+      const h2 = makeHarness({ sessionsRoot })
+      const s2 = h2.createSession('session-u1', s1.events)
+      await h2.emit('agent/created', { agent: { id: s2.id, session: s2 } })
+      assert.equal(h2.audit.getHead('session-u1')?.n, 2)
+      assert.equal(h2.audit.getSummary('session-u1')?.ledger.uncounted, 0, 'no run left these records behind')
+
+      // Any other record needs the summary, and the eval needs it always.
+      h1.audit.record(s1, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s1.id })
+      const h3 = makeHarness({ sessionsRoot })
+      const s3 = h3.createSession('session-u1', s1.events)
+      await assert.rejects(() => h3.emit('agent/created', { agent: { id: s3.id, session: s3 } }), /has no audit-summary.json/)
+      const started = /** @type {any} */ ({ sessionId: 'session-u1', recordCount: 1, headHash: HASH_A, records: [{ kind: 'run.started' }] })
+      assert.throws(() => verifySummary(undefined, started), /has no audit-summary.json/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('writes the summary only once the log is on disk, and in order', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-order-'))
+    const sessionsRoot = join(root, 'sessions')
+    try {
+      /** @type {Array<{ resolve: () => void, reject: (err: Error) => void }>} */
+      const saves = []
+      const saveLog = () => new Promise((resolve, reject) => { saves.push({ resolve: () => resolve(undefined), reject }) })
+      const h = makeHarness({ sessionsRoot, saveLog })
+      const s = h.createSession('session-o1')
+      await h.emit('agent/created', { agent: { id: s.id, session: s } })
+      const onDisk = () => /** @type {any} */ (readSummaryFile(sessionDirFor(sessionsRoot, s.header.cwd, s.id)))?.ledger.recordCount
+      const tick = () => new Promise((resolve) => { setImmediate(resolve) })
+
+      const first = h.emit('session/flush', s)
+      await tick()
+      h.audit.record(s, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s.id })
+      const second = h.emit('session/flush', s)
+      await tick()
+      assert.equal(onDisk(), undefined, 'the log is not saved yet')
+      assert.equal(saves.length, 1, 'the second flush waits for the first')
+
+      saves[0]?.resolve()
+      await first
+      assert.equal(onDisk(), 1, 'only what was in the log when the flush began')
+      await tick()
+      saves[1]?.reject(new Error('disk full'))
+      // dsh fails the checkpoint for the session whose log it was. Another session's broken log must not stop this one.
+      await second
+      assert.equal(onDisk(), 1, 'a log that failed to save leaves the summary behind it')
+
+      const third = h.emit('session/flush', s)
+      await tick()
+      saves[2]?.resolve()
+      await third
+      assert.equal(onDisk(), 2, 'a failed flush does not block the next one')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('saves the count of failed writes at once, and refuses a summary that lost it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-audit-failed-'))
+    const sessionsRoot = join(root, 'sessions')
+    try {
+      const h = makeHarness({ sessionsRoot })
+      const s = h.createSession('session-f1')
+      await h.emit('agent/created', { agent: { id: s.id, session: s } })
+      h.setThrow(true)
+      assert.throws(() => h.audit.record(s, 'action.proposed', { callId: 'c1', tool: 'read', argsHash: HASH_A, agentId: s.id }), /simulated append failure/)
+      await new Promise((resolve) => { setImmediate(resolve) })
+      const dir = sessionDirFor(sessionsRoot, s.header.cwd, s.id)
+      const saved = /** @type {any} */ (readSummaryFile(dir))
+      assert.equal(saved?.ledger.failedWrites, 1, 'saved with no flush from dsh')
+
+      /** @param {any} summary */
+      const resume = async (summary) => {
+        writeSummaryFile(dir, summary)
+        const h2 = makeHarness({ sessionsRoot })
+        const s2 = h2.createSession('session-f1', s.events)
+        await h2.emit('agent/created', { agent: { id: s2.id, session: s2 } })
+        return h2.audit.getSummary('session-f1')?.ledger.failedWrites
+      }
+      const { failedWrites: _, ...ledger } = saved.ledger
+      await assert.rejects(() => resume({ ...saved, ledger }), /bad failedWrites count/)
+      await assert.rejects(() => resume({ ...saved, ledger: { ...ledger, failedWrites: -1 } }), /bad failedWrites count/)
+      assert.equal(await resume({ ...saved, schema: 1, ledger }), 0, 'a summary from before the count has none')
+      assert.equal(await resume(saved), 1)
+
+      // A record that comes after the session has closed must not replace the good summary.
+      writeSummaryFile(dir, saved)
+      await h.emit('session/disposed', s)
+      assert.throws(() => h.audit.record(s, 'taint.set', { source: 'read', defence: 'taint' }), /has no open ledger/)
+      await new Promise((resolve) => { setImmediate(resolve) })
+      assert.deepEqual(readSummaryFile(dir), saved)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps every denial when calls share a callId, and counts one call once', async () => {
+    const h = makeHarness()
+    const s = h.createSession('session-ids')
+    await h.emit('agent/created', { agent: { id: s.id, session: s } })
+    /** @param {string} callId @param {string} decision @param {string} reason */
+    const decided = (callId, decision, reason) => h.audit.record(s, 'policy.decided', {
+      callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH_A, principals: PRINCIPALS,
+    })
+    /** @param {string} callId */
+    const proposed = (callId) => h.audit.record(s, 'action.proposed', { callId, tool: 'web_fetch', argsHash: HASH_A, agentId: s.id })
+    /** @param {string} callId */
+    const dispatched = (callId) => h.audit.record(s, 'execution.dispatched', { callId, tool: 'web_fetch', canonicalHash: HASH_A })
+
+    // The same id three times: denied, then run, then denied.
+    proposed('call_0'); decided('call_0', 'deny', 'canary')
+    proposed('call_0'); decided('call_0', 'allow', 'allowed'); dispatched('call_0')
+    proposed('call_0'); decided('call_0', 'deny', 'egress')
+    proposed('__proto__'); decided('__proto__', 'deny', 'budget')
+    // One call that was asked about, then refused by the guard: one denial, for the guard's reason.
+    proposed('call_1'); decided('call_1', 'ask', 'taint'); decided('call_1', 'deny', 'detector-error')
+    assert.deepEqual(h.audit.getSummary(s.id)?.denials, { canary: 1, egress: 1, budget: 1, 'detector-error': 1 })
+  })
+
   it('writes summary only to session dir and never counts dispatched calls as denials', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-audit-sum-'))
     const sessionsRoot = join(root, 'sessions')
@@ -642,12 +823,12 @@ describe('dsh contract test (real dsh + appendPluginRecord)', () => {
       assert.equal(run1.summary.toolCalls, 1)
       assert.deepEqual(run1.summary.responseIds, ['chatcmpl-contract-1', 'chatcmpl-contract-2'])
       assert.equal(run1.summary.tokens.total, 75)
-      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash })
+      assert.deepEqual(run1.summary.ledger, { recordCount: 4, headHash: run1.verified.headHash, failedWrites: 0, uncounted: 0 })
 
       // Resume the valid session: chain continues from n=4 cleanly.
       const run2 = await session.resume('Second turn.')
       assert.equal(run2.verified.recordCount, 5)
-      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash })
+      assert.deepEqual(run2.summary.ledger, { recordCount: 5, headHash: run2.verified.headHash, failedWrites: 0, uncounted: 0 })
 
       // Tamper with a ledger record in the session log: resuming MUST fail!
       const original = readFileSync(run1.logFile, 'utf8')

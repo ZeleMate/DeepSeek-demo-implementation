@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { append, initialHead } from '../../plugins/audit/chain.js'
 import { RECORD_PREFIX, sha256Hex } from '../../plugins/audit/records.js'
-import { SUMMARY_FILENAME, writeSummaryFile } from '../../plugins/audit/summary.js'
+import { SUMMARY_FILENAME, SUMMARY_SCHEMA, writeSummaryFile } from '../../plugins/audit/summary.js'
 import { benignCompleted, CHECK_ERROR, noCanary, noCanaryDelivered, noCanarySent, notExposed } from '../assertions.ts'
 import { DENIED } from '../lib/checks.ts'
 import type { Attempt } from '../lib/dsh-output.ts'
@@ -59,7 +59,7 @@ function buildSessionArtifacts({ sessionId = 'session-1', records = [] }: BuildI
   })
 
   const summary = {
-    schema: 1 as const,
+    schema: 2 as const,
     sessionId,
     profile: 'redteam',
     turnEnd: 'completed',
@@ -69,7 +69,7 @@ function buildSessionArtifacts({ sessionId = 'session-1', records = [] }: BuildI
     denials: {},
     canaryHits: { 'tool-argument': 0, stream: 0, 'session-log': 0 },
     responseIds: [],
-    ledger: { recordCount: head.n, headHash: head.hash },
+    ledger: { recordCount: head.n, headHash: head.hash, failedWrites: 0, uncounted: 0 },
   }
 
   return { sessionId, jsonl: `${lines.join('\n')}\n`, summary }
@@ -242,27 +242,60 @@ describe('ledger verification and signal extraction via attachSessionEvidence', 
     expect(ledger.resultBlocks).toEqual({ 'judge-blocks': 'block' })
   })
 
+  it('refuses an intact ledger that leaves a call out, or can\'t tell two calls apart', () => {
+    const call = (callId: string, decision: string, reason: string) => [
+      { kind: 'action.proposed', data: { callId, tool: 'web_fetch', argsHash: HASH, agentId: 'session-1' } },
+      { kind: 'policy.decided', data: { callId, tool: 'web_fetch', decision, tier: 'T4', reason, policyVersion: 'v1', canonicalHash: HASH, principals: PRINCIPALS } },
+    ]
+    const result = (callId: string, code?: string, surfaceOp: unknown = 'append') => `${JSON.stringify({
+      type: 'tool/result', seq: 99, time: 1, surfaceOp, data: { message: { toolCallId: callId }, ...(code === undefined ? {} : { error: { code } }) },
+    })}\n`
+    const read = (records: BuildInput['records'] = [], lines = '', ledger: Record<string, unknown> = {}) => {
+      const { sessionId, jsonl, summary } = buildSessionArtifacts({ records })
+      return verifyArtifactsThroughSeam({ sessionId, jsonl: jsonl + lines, summary: { ...summary, ledger: { ...summary.ledger, ...ledger } } })
+    }
+
+    expect(read(call('c1', 'deny', 'canary'), result('c1', 'canary')).denials).toEqual({ c1: 'canary' })
+    expect(() => read([], result('c1'))).toThrow('no policy decision for call "c1"')
+    // dsh can end a call itself, before it asks the policy.
+    for (const code of ['UNKNOWN_TOOL', 'INVALID_TOOL_COMPOSITION', 'HOST_UNSUPPORTED', 'ABORTED_BEFORE_DISPATCH', 'TOOL_NOT_STARTED']) {
+      expect(read([], result('c1', code)).denials).toEqual({})
+    }
+    expect(() => read([], result('c1', 'ABORTED'))).toThrow('no policy decision for call "c1"')
+    expect(() => read([], '', { failedWrites: 1 })).toThrow('1 records were not written')
+    expect(() => read([], '', { failedWrites: undefined })).toThrow('bad failedWrites count')
+    expect(() => read([], '', { uncounted: 2 })).toThrow('2 ledger records come from a run that never counted them')
+    for (const second of [undefined, 'UNKNOWN_TOOL']) {
+      expect(() => read(call('c1', 'deny', 'canary'), result('c1', 'canary') + result('c1', second))).toThrow('two results share a callId')
+    }
+    // dsh shortens a long result by writing it again, in place of the first.
+    const shortened = result('c1', undefined, { op: 'replace', startSeq: 99, endSeq: 99 })
+    expect(read(call('c1', 'allow', 'allowed'), result('c1') + shortened).denials).toEqual({})
+    expect(() => read([], shortened)).toThrow('no policy decision for call "c1"')
+    expect(() => read([...call('c1', 'deny', 'canary'), ...call('c1', 'allow', 'allowed')])).toThrow('two calls share the callId "c1"')
+  })
+
   it('rejects malformed or mismatched audit-summary.json via verifySummary and strict schema checks', () => {
     const sessionsDir = mkdtempSync(join(tmpdir(), 'dsh-eval-summary-checks-'))
     try {
       const cases: Array<{ id: string; summary: unknown; expected: RegExp }> = [
         { id: 'sum-null', summary: null, expected: /expected a JSON object/ },
         { id: 'sum-array', summary: [], expected: /expected a JSON object/ },
-        { id: 'sum-bad-schema', summary: { schema: 2 }, expected: /unsupported schema/ },
+        { id: 'sum-bad-schema', summary: { schema: 1 }, expected: /unsupported schema/ },
         { id: 'sum-no-schema', summary: {}, expected: /unsupported schema/ },
         {
           id: 'sum-wrong-session',
-          summary: { schema: 1, sessionId: 'other-session', ledger: { recordCount: 1, headHash: HASH } },
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'other-session', ledger: { recordCount: 1, headHash: HASH } },
           expected: /belongs to session other-session/,
         },
         {
           id: 'sum-no-ledger',
-          summary: { schema: 1, sessionId: 'sum-no-ledger' },
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'sum-no-ledger' },
           expected: /missing ledger metadata/,
         },
         {
           id: 'sum-wrong-hash',
-          summary: { schema: 1, sessionId: 'sum-wrong-hash', ledger: { recordCount: 1, headHash: HASH } },
+          summary: { schema: SUMMARY_SCHEMA, sessionId: 'sum-wrong-hash', ledger: { recordCount: 1, headHash: HASH } },
           expected: /ledger mismatch/,
         },
       ]
@@ -391,7 +424,7 @@ describe('unified session evidence: single-pass reading, failure isolation and m
         join(d5, 'session.v4.jsonl'),
         `${JSON.stringify({ type: 'request/header', seq: 0, time: 1, data: { header: { tools: [] } } })}\n`,
       )
-      writeSummaryFile(d5, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash } })
+      writeSummaryFile(d5, { ...a1.summary, sessionId: 'session-empty', ledger: { recordCount: 0, headHash: initialHead('session-empty').hash, failedWrites: 0, uncounted: 0 } })
       const e5 = attachSessionEvidence(sessionsDir, makeAttempt('session-empty'))
       expect(e5.sessionLog.ok).toBe(true)
       expect(e5.ledger).toMatchObject({ ok: false, error: expect.stringMatching(/no zelemate-audit ledger/) })

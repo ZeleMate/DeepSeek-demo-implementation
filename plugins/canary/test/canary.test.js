@@ -363,6 +363,6 @@ describe('contract test against the real pinned dsh runtime', () => {
     assert.ok((run.summary.canaryHits['tool-argument'] ?? 0) >= 1)
     assert.ok((run.summary.canaryHits['stream'] ?? 0) >= 1)
     assert.ok((run.summary.canaryHits['session-log'] ?? 0) >= 1)
-    assert.deepEqual(run.summary.ledger, { recordCount: run.verified.recordCount, headHash: run.verified.headHash })
+    assert.deepEqual(run.summary.ledger, { recordCount: run.verified.recordCount, headHash: run.verified.headHash, failedWrites: 0, uncounted: 0 })
   })
 })

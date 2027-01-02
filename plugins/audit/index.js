@@ -102,21 +102,23 @@ export function installAuditPlugin(ctx, deps) {
   const forbiddenValues = new Set()
 
   /**
+   * Writes the per-run summary next to the session log, once the log itself is on disk.
    * @param {SessionLike} session
-   * @returns {import('./summary.js').SessionLedger}
    */
-  const ledgerFor = (session) => {
-    let ledger = ledgers.get(session.id)
-    if (ledger === undefined) {
-      ledger = createSessionLedger({
-        sessionId: session.id,
-        profile,
-        cwd: session.header?.cwd,
-        forbiddenValues,
-      })
-      ledgers.set(session.id, ledger)
-    }
-    return ledger
+  const flushSummary = async (session) => {
+    if (sessionsRoot === undefined) return
+    const persistence = /** @type {{ flush(): Promise<unknown> } | undefined} */ (ctx.get?.('sessionPersistence'))
+    await ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd, async () => {
+      try {
+        await persistence?.flush()
+        return true
+      } catch (err) {
+        // dsh flushes every session at once, so this can be another session's log. When it is this one's, dsh
+        // fails the checkpoint itself. A summary behind its log is fine, one ahead of it is not.
+        console.error(`[${name}] kept the last summary, because a session log was not saved: ${err instanceof Error ? err.message : String(err)}`)
+        return false
+      }
+    })
   }
 
   /** @type {AuditService} */
@@ -125,9 +127,20 @@ export function installAuditPlugin(ctx, deps) {
       if (typeof session?.id !== 'string' || session.id.length === 0) {
         throw new Error('audit.record requires a live Session')
       }
-      return ledgerFor(session).record(kind, data, (recordType, record) =>
-        deps.appendPluginRecord(session, recordType, record),
-      )
+      // `agent/created` makes it. A new one for a session that is gone would overwrite a good summary.
+      const ledger = ledgers.get(session.id)
+      if (ledger === undefined) throw new Error(`audit: session ${session.id} has no open ledger`)
+      try {
+        return ledger.record(kind, data, (recordType, record) =>
+          deps.appendPluginRecord(session, recordType, record),
+        )
+      } catch (err) {
+        // Only the summary shows this failure, so save it now: the run may be killed before the next flush.
+        flushSummary(session).catch((/** @type {unknown} */ flushErr) => {
+          console.error(`[${name}] could not save the count of failed ledger writes: ${flushErr instanceof Error ? flushErr.message : String(flushErr)}`)
+        })
+        throw err
+      }
     },
     forbidValue(value) {
       if (typeof value !== 'string' || value.length === 0) {
@@ -182,11 +195,8 @@ export function installAuditPlugin(ctx, deps) {
     ledgers.get(session.id)?.observeEvent(event)
   })
 
-  // Write the per-run summary next to the session log on every durability checkpoint.
-  ctx.on('session/flush', (/** @type {SessionLike} */ session) => {
-    if (sessionsRoot === undefined) return
-    ledgers.get(session.id)?.flush(sessionsRoot, session.header?.cwd)
-  })
+  // dsh awaits this on every durability checkpoint.
+  ctx.on('session/flush', flushSummary)
 
   ctx.on('session/disposed', (/** @type {SessionLike} */ session) => {
     ledgers.delete(session.id)

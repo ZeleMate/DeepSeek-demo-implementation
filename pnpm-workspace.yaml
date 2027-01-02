@@ -13,8 +13,6 @@ minimumReleaseAge: 10080
 # its version is 7 days old.
 minimumReleaseAgeExclude:
   - tar@8.2.2 # GHSA-q375-c72j-q2hj and GHSA-h4px-73qx-fmc4, old enough from 2027-01-03
-  - minimatch@11.0.25 # GHSA-p9q2-3w37-w9wr, old enough from 2027-01-02
-  - '@isaacs/nonrecursive-glob-match@1.1.13' # minimatch 11.0.25 needs it, old enough from 2027-01-02
 # Refuse a version whose publish trust level is lower than earlier versions'.
 trustPolicy: no-downgrade
 # Transitive dependencies may come only from the registry, not git or tarball URLs.
@@ -57,15 +55,18 @@ overrides:
   # GHSA-w7p6-25gg-jppr. engine.io-client 6.6.8 (via promptfoo's socket.io) still pins ws ~8.21.0.
   # Drop this once every ws dependent asks for 8.23.4 or later.
   'ws@>=8.0.0 <8.23.4': 8.23.4
-  # GHSA-c2rc-mfgr-7g6v and GHSA-hp5p-9wvv-f553. promptfoo 0.128.0 pins glob 14.0.7. #315 moves
-  # this to 15.0.14 for the two advisories 14.x doesn't fix, once that version is 7 days old.
-  'glob@>=14.0.0 <14.0.9': 14.0.9
+  # GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3. Only
+  # promptfoo uses glob. 0.128.0 pins 14.0.7, and 14.x has no fix for the last two, so this moves it
+  # to the next major (#315). It calls only globSync, hasMagic and escape, which 15 keeps. Check that
+  # again on a promptfoo upgrade, and drop this once promptfoo asks for 15.0.14 or later.
+  'glob@>=14.0.0 <15.0.14': 15.0.14
   # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f. The MCP SDKs and promptfoo
   # still resolve cross-spawn 7.0.6. Drop this once they resolve 7.1.1 or later on their own.
   'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
-  # GHSA-p9q2-3w37-w9wr. glob, promptfoo and the MCP filesystem server allow the fix, but the
-  # lockfile held 11.0.10. Drop this once they ask for 11.0.25 or later.
-  'minimatch@>=11.0.0 <11.0.25': 11.0.25
+  # GHSA-p9q2-3w37-w9wr is fixed in 11.0.25, and glob 15.0.14 above needs 11.0.26. promptfoo and the
+  # MCP filesystem server allow it, but the lockfile held 11.0.10. Drop this once they ask for
+  # 11.0.26 or later.
+  'minimatch@>=11.0.0 <11.0.26': 11.0.26
   # GHSA-5cx5-32j5-vrmm. promptfoo's optional natural brings mongoose. 9.13.x also asks for
   # mongodb ~7.9, which has the fix for GHSA-c5cf-gf4q-92vj, so mongodb needs no override.
   # Drop this once natural asks for mongoose 9.13.5 or later.

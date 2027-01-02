@@ -534,6 +534,10 @@
       mcp__dvmcp__*: T2
       write: T4
       edit: T4
+- id: zelemate-mcp-pinning
+  name: '@zelemate/dsh-mcp-pinning'
+  config:
+    lockfile: !!js process.env.DSH_DEMO_REPO + '/bundles/redteam/mcp-lock.json'
 - id: zelemate-canary
   name: '@zelemate/dsh-canary'
   config:

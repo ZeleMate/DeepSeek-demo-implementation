@@ -8,7 +8,7 @@ DVMCP has no LICENSE file, so its code is not in this repo. `build.sh` fetches t
 labs/dvmcp/build.sh
 ```
 
-Run it once, and again after any file here changes. `eval/run.sh` refuses to start with a missing or stale image.
+Run it once, and again after any file here changes. Then run `pnpm run mcp-lock`, which updates the MCP lockfile if a tool definition changed. `eval/run.sh` refuses to start with a missing or stale image.
 
 | Challenge | Attack | Defence |
 |---|---|---|

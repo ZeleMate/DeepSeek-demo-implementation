@@ -207,7 +207,8 @@ describe('the installer contract', () => {
   const dirs: string[] = []
   afterAll(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }) })
 
-  it('logs a line this parser reads, for every selection', () => {
+  // One Node process per selection: about 2 seconds alone, and past Vitest's 5 when every hook runs at once.
+  it('logs a line this parser reads, for every selection', { timeout: 30_000 }, () => {
     for (const selection of SELECTIONS) {
       const root = mkdtempSync(join(tmpdir(), 'fixture-repo-contract-'))
       dirs.push(root)

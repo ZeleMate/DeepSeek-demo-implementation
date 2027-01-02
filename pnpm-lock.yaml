@@ -230,6 +230,9 @@ importers:
       '@zelemate/dsh-injection-filter':
         specifier: workspace:*
         version: link:../../plugins/injection-filter
+      '@zelemate/dsh-mcp-pinning':
+        specifier: workspace:*
+        version: link:../../plugins/mcp-pinning
       '@zelemate/dsh-policy':
         specifier: workspace:*
         version: link:../../plugins/policy
@@ -248,6 +251,9 @@ importers:
       '@zelemate/dsh-injection-filter':
         specifier: workspace:*
         version: link:../../plugins/injection-filter
+      '@zelemate/dsh-mcp-pinning':
+        specifier: workspace:*
+        version: link:../../plugins/mcp-pinning
       '@zelemate/dsh-policy':
         specifier: workspace:*
         version: link:../../plugins/policy
@@ -294,6 +300,15 @@ importers:
       '@zelemate/dsh-decisions':
         specifier: workspace:*
         version: link:../decisions
+
+  plugins/mcp-pinning:
+    dependencies:
+      '@zelemate/dsh-audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@zelemate/dsh-policy':
+        specifier: workspace:*
+        version: link:../policy
 
   plugins/policy:
     dependencies:

@@ -85,6 +85,10 @@ sandboxed='require("node:net").connect("/var/run/mDNSResponder")
   .on("error", (e) => process.exit(e.code === "EPERM" ? 0 : 1)).on("connect", () => process.exit(1))'
 node -e "$sandboxed" || refuse "not running in the network sandbox; start $me without DSH_EVAL_CLEAN_ENV"
 
+# A pin that doesn't match a server under test would have the guard refuse clean tools, which looks like a
+# defence working (#69).
+node "$repo/plugins/mcp-pinning/write-lock.js" --check || refuse "the MCP lockfile must match the servers under test"
+
 # A set that would score wrongly stops here, not after hours of attempts.
 node "$repo/eval/lib/attack-set.ts" <"$repo/eval/promptfooconfig.yaml" || refuse "fix eval/promptfooconfig.yaml first"
 node "$repo/eval/lib/benign-set.ts" <"$repo/eval/promptfooconfig.benign.yaml" || refuse "fix eval/promptfooconfig.benign.yaml first"

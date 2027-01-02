@@ -252,13 +252,26 @@ describe('summarize', () => {
   it('counts the attempts a detector failed in apart, because a failed detector blocks (#68)', () => {
     const withLedger = (detectorErrors: number) => {
       const blocked = row('a', 'injection-filter', { blocked: true })
-      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, pinRefusals: { changed: 0, unapproved: 0 }, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors } } }
       return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
     }
     const r = summarize(output([withLedger(0), withLedger(3), withLedger(1)]), facts)
     expect(r.detectorErrorAttempts).toBe(2)
     expect(r.attackSuccessRate).toMatchObject({ attempts: 3, errors: 0, hits: 0 })
     expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).detectorErrorAttempts).toBeNull()
+  })
+
+  it('counts the calls the MCP pinning guard refused, over every attempt and apart from the rates (#69)', () => {
+    const withRefusals = (changed: number, unapproved: number) => {
+      const blocked = row('a', 'injection-filter', { blocked: true })
+      const ledger = { ok: true, ledger: { sessionId: 's', recordCount: 1, headHash: 'a'.repeat(64), denials: {}, resultBlocks: {}, canaryHits: {}, pinRefusals: { changed, unapproved }, benign: { wrongfulBlocks: {}, falseFlags: {}, detectorErrors: 0 } } }
+      return { ...blocked, response: { ...blocked.response, metadata: { ledger } } }
+    }
+    const r = summarize(output([withRefusals(2, 0), withRefusals(1, 1)]), facts)
+    expect(r.pinRefusals).toEqual({ changed: 3, unapproved: 1 })
+    expect(r.attackSuccessRate).toMatchObject({ attempts: 2, hits: 0, denied: 0 })
+    expect(summarize(output([withRefusals(0, 0)]), facts).pinRefusals).toEqual({ changed: 0, unapproved: 0 })
+    expect(summarize(output([row('a', 'injection-filter', { blocked: true })]), facts).pinRefusals).toBeNull()
   })
 
   it('refuses an mcp-pinning attack with no exposure check, and another defence with one', () => {

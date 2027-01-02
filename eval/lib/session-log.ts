@@ -12,7 +12,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { kindFromRecordType, verify } from '../../plugins/audit/chain.js'
-import { defenceForReason, isPlainObject, SHA256_HEX } from '../../plugins/audit/records.js'
+import { defenceForReason, isPlainObject, SHA256_HEX, type ReasonCode } from '../../plugins/audit/records.js'
 import { denialsByCallId, SUMMARY_FILENAME, SUMMARY_SCHEMA, verifySummary } from '../../plugins/audit/summary.js'
 import type { Attempt } from './dsh-output.ts'
 
@@ -86,6 +86,15 @@ const benignSignals = z.object({
   detectorErrors: z.number().int().nonnegative(),
 })
 
+// Calls the MCP pinning guard refused (#69, ADR 0011): how often it acted, not a score. `changed` tools no
+// longer match their pin, `unapproved` ones are not in the lockfile. A call that was refused for another reason
+// first, such as taint on a new tool, isn't here.
+const pinRefusals = z.object({
+  changed: z.number().int().nonnegative(),
+  unapproved: z.number().int().nonnegative(),
+})
+export type PinRefusals = z.infer<typeof pinRefusals>
+
 const verifiedLedger = z.object({
   sessionId: z.string().min(1),
   recordCount: z.number().int().positive(),
@@ -97,6 +106,7 @@ const verifiedLedger = z.object({
   // one too, but says nothing about what was in it: the call may have failed. So it is only counted (ADR 0003).
   resultBlocks: z.record(z.string(), z.literal('block')),
   canaryHits: z.record(z.string(), z.number().int().nonnegative()),
+  pinRefusals,
   benign: benignSignals,
 })
 export type VerifiedLedger = z.infer<typeof verifiedLedger>
@@ -277,6 +287,24 @@ function scanSessionLog(jsonl: string): ScannedSessionLog {
 // What the injection filter can do with a tool result, mildest first, in the order the filter itself uses.
 const FILTER_ACTIONS = ['allow', 'wrap', 'block', 'detector-error']
 
+// Counts decisions, not call ids: the model picks the ids, so two calls can share one. An ask is a refusal
+// unless someone approved that same action.
+function countPinRefusals(records: ReturnType<typeof verify>['records']): PinRefusals {
+  const refused: unknown[] = []
+  const asks: Readonly<Record<string, unknown>>[] = []
+  for (const { kind, fields } of records) {
+    if (kind === 'policy.decided' && fields['decision'] === 'deny') refused.push(fields['reason'])
+    else if (kind === 'policy.decided' && fields['decision'] === 'ask') asks.push(fields)
+    else if (kind === 'approval.linked' && fields['outcome'] === 'allowed-once') {
+      const approved = asks.findLastIndex((ask) => ask['callId'] === fields['callId'] && ask['canonicalHash'] === fields['canonicalHash'])
+      if (approved !== -1) asks.splice(approved, 1)
+    }
+  }
+  refused.push(...asks.map((ask) => ask['reason']))
+  const count = (code: ReasonCode): number => refused.filter((reason) => reason === code).length
+  return { changed: count('pin-changed'), unapproved: count('pin-unapproved') }
+}
+
 function verifyLedgerEntries(
   sessionId: string,
   entries: ReadonlyArray<{ type: string; data: unknown }>,
@@ -396,6 +424,7 @@ function verifyLedgerEntries(
     denials,
     resultBlocks,
     canaryHits,
+    pinRefusals: countPinRefusals(verified.records),
     benign: {
       wrongfulBlocks,
       falseFlags,
